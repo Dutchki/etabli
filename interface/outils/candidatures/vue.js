@@ -227,13 +227,13 @@ export async function monter(vue, parametre) {
         ${c.web && html`<dt>Site</dt><dd>${lien(/^https?:/i.test(c.web) ? c.web : `https://${c.web}`, c.web.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</dd>`}</dl></section>
 
       <section class="ca-joints"><h3>Documents</h3>
-        ${courriers.length > 0 && html`<ul class="et-liste">${courriers.map((x) => html`<li class="et-ligne"><button class="et-ligne__texte" type="button" data-faire="document" data-id="${x.id}"><b>${x.sousTitre || x.titre}</b><span>${x.par === 'claude' ? 'Écrit par Claude, à relire' : 'Courrier à modifier dans Établi'} · ${quand(x.modifie, { heure: false })}</span></button>
+        ${courriers.length > 0 && html`<ul class="et-liste">${courriers.map((x) => html`<li class="et-ligne"><button class="et-ligne__texte" type="button" data-faire="document" data-id="${x.id}"><b>${x.outil === 'pdf' ? x.titre : x.sousTitre || x.titre}</b><span>${x.par === 'claude' ? 'Écrit par Claude, à relire' : x.outil === 'pdf' ? `PDF : ${x.sousTitre}` : 'Courrier à modifier dans Établi'} · ${quand(x.modifie, { heure: false })}</span></button>
           <div class="et-ligne__actions">${x.pdf && html`<button class="et-lien" type="button" data-faire="pdf-document" data-id="${x.id}">PDF</button>`}<button class="et-lien et-lien--doux" type="button" data-faire="envoye" data-id="${x.id}">Noter l’envoi</button></div></li>`)}</ul>`}
         ${c.fichiers.length > 0 && html`<ul class="et-liste" style="border-top:0">${c.fichiers.map((f) => html`<li class="et-ligne"><button class="et-ligne__texte" type="button" data-faire="fichier" data-chemin="${f.chemin}"><b>${c.documents.find((t) => nomCite(t) === f.nom) ?? f.nom}</b></button>
           <div class="et-ligne__actions"><button class="et-lien et-lien--doux" type="button" data-faire="montrer" data-chemin="${f.chemin}">Montrer</button><button class="et-lien et-lien--doux" type="button" data-faire="retirer" data-chemin="${f.chemin}">Retirer</button></div></li>`)}</ul>`}
         ${autres.length > 0 && html`<ul style="margin-top:var(--px-2)">${autres.map((t) => html`<li class="ca-doux">${t}</li>`)}</ul>`}
         ${!courriers.length && !c.fichiers.length && !autres.length && html`<p class="ca-doux">Aucun document pour l’instant.</p>`}
-        <p style="margin-top:var(--px-2)"><button class="et-lien" type="button" data-faire="joindre">Joindre un fichier</button></p></section>
+        <div class="et-actions" style="margin-top:var(--px-2)"><button class="et-lien" type="button" data-faire="reunir" title="La lettre, le CV et le reste, dans un seul fichier à envoyer">Réunir en un seul PDF</button><button class="et-lien" type="button" data-faire="joindre">Joindre un fichier</button></div></section>
 
       <section><h3>Historique</h3>
         <form class="ca-evenement" id="evenement" autocomplete="off"><label class="as-masque" for="ed">Date</label><input class="as-champ__saisie" type="date" id="ed" name="date" value="${m.aujourdhui()}" required>
@@ -280,11 +280,12 @@ export async function monter(vue, parametre) {
       'annuler-edition': () => { edition = false; rendreFiche() },
       dehors: (b) => appeler('app.lien', b.dataset.url),
       ecrire: () => nouveau('courriers', { candidature: ouverte }),
-      document: (b) => ouvrirDocument({ outil: 'courriers', id: b.dataset.id }),
+      document: (b) => ouvrirDocument({ outil: docs.find((x) => x.id === b.dataset.id)?.outil ?? 'courriers', id: b.dataset.id }),
+      reunir: () => nouveau('pdf', { candidature: ouverte }),
       'pdf-document': tenter((b) => appeler('documents.ouvrirPdf', b.dataset.id)),
       envoye: (b) => {
         const d = docs.find((x) => x.id === b.dataset.id)
-        const nouveauStatut = modifier(() => m.ajouterEvenement(c(), { date: m.aujourdhui(), type: 'envoi', texte: `Courrier envoyé${d?.pdf ? ` (${d.pdf.nom})` : ''}` }))
+        const nouveauStatut = modifier(() => m.ajouterEvenement(c(), { date: m.aujourdhui(), type: 'envoi', texte: `${d?.outil === 'pdf' ? 'Dossier' : 'Courrier'} envoyé${d?.pdf ? ` (${d.pdf.nom})` : ''}` }))
         message(`Envoi noté${nouveauStatut ? ` · statut : ${m.STATUTS[nouveauStatut]}` : ''}`, ['Annuler', annuler])
       },
       fichier: tenter((b) => appeler('candidatures.ouvrirFichier', ouverte, b.dataset.chemin)),

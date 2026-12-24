@@ -44,12 +44,12 @@ export async function lancer({ dossier = dossierJetable('donnees'), config = dos
   }
   // Une fenêtre chargée mais cachée ne sert à personne : sous Wayland, « ready-to-show » n'arrive pas.
   const affichees = () => quand(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().every((f) => f.isVisible())), 'l’affichage de chaque fenêtre')
-  const fenetre = async (debut) => {
-    const p = await quand(() => app.context().pages().find((x) => x.url().startsWith(debut)), debut)
+  const fenetre = async (debut, delai) => {
+    const p = await quand(() => app.context().pages().find((x) => x.url().startsWith(debut)), debut, delai)
     await affichees()
     return p
   }
-  const accueil = await fenetre('etabli://app/index.html')
+  const accueil = await fenetre('etabli://app/index.html', 40000) // une machine chargée met du temps à lancer Chromium
   ecouter(accueil)
   await accueil.waitForSelector('#vue > *')
 

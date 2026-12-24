@@ -2,6 +2,16 @@
 
 La version d'un paquet est la date de son dernier commit (UTC), par exemple `2026.12.24.1900`.
 
+## Fin décembre 2026, l'atelier PDF
+
+- **Réunir, ordonner, tourner** des PDF et des photos ; extraire des pages ; mettre un recto et un verso sur une même feuille.
+- **Remplir** un formulaire sur la page même, ou écrire, cocher et dater là où il n'y a pas de case.
+- **Signer** : la signature se dessine ou se prend en photo, et reste dans la fiche.
+- **Filigrane** pour la copie d'une pièce d'identité, fondu dans l'image.
+- **Passer sous une limite de taille**, sans toucher au texte.
+- **Une candidature, un seul PDF** : la lettre et le CV sont déjà cochés ; quand l'un d'eux change, le dossier le signale.
+- Un PDF ou une photo déposé sur l'accueil s'ouvre dans l'atelier ; « Ouvrir avec Établi » aussi.
+
 ## Décembre 2026, première version
 
 - **Accueil** : une recherche partout, une tuile par outil, les prochaines actions, les derniers documents.

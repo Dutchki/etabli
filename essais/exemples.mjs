@@ -5,6 +5,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { crc32, deflateRawSync } from 'node:zlib'
+import { PDFDocument, PDFName } from '../interface/moteur-pdf/pdf-lib.min.mjs'
 import { nouveauCV } from '../interface/outils/cv/donnees.js'
 
 export const dossierJetable = (nom = 'essai') => mkdtempSync(join(tmpdir(), `etabli-${nom}-`))
@@ -60,6 +61,33 @@ $('telecharger').onclick = () => { const a = document.createElement('a'); a.href
 $('imprimer').onclick = () => window.print()
 $('demander').onclick = () => { $('reponse').textContent = prompt('Votre nom ?', 'Ada') }
 `)}</body></html>`
+
+/** Un PDF d'une page, protégé par le mot de passe « secret ». */
+export const PDF_PROTEGE = Buffer.from('JVBERi0xLjcKJb/3ov4KMSAwIG9iago8PCAvRXh0ZW5zaW9ucyA8PCAvQURCRSA8PCAvQmFzZVZlcnNpb24gLzEuNyAvRXh0ZW5zaW9uTGV2ZWwgOCA+PiA+PiAvUGFnZXMgMiAwIFIgL1R5cGUgL0NhdGFsb2cgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL0NvdW50IDEgL0tpZHMgWyAzIDAgUiBdIC9UeXBlIC9QYWdlcyA+PgplbmRvYmoKMyAwIG9iago8PCAvQ29udGVudHMgNCAwIFIgL01lZGlhQm94IFsgMCAwIDMwMCAyMDAgXSAvUGFyZW50IDIgMCBSIC9SZXNvdXJjZXMgPDwgL0ZvbnQgPDwgL0YxIDUgMCBSID4+ID4+IC9UeXBlIC9QYWdlID4+CmVuZG9iago0IDAgb2JqCjw8IC9MZW5ndGggOTYgL0ZpbHRlciAvRmxhdGVEZWNvZGUgPj4Kc3RyZWFtCs1iadyB7PkXRnjKUrwWTDRxnKm4ya3X+GhR9s/eOWmxs2GbcixWSw5JVSkF0aiAWDVRqtecto8faDUfCjJivgIl6wOHDBlr8xYsd19C2maIuOiDg1kGURP2ZRq4nAGI72VuZHN0cmVhbQplbmRvYmoKNSAwIG9iago8PCAvQmFzZUZvbnQgL0hlbHZldGljYSAvU3VidHlwZSAvVHlwZTEgL1R5cGUgL0ZvbnQgPj4KZW5kb2JqCjYgMCBvYmoKPDwgL0NGIDw8IC9TdGRDRiA8PCAvQXV0aEV2ZW50IC9Eb2NPcGVuIC9DRk0gL0FFU1YzIC9MZW5ndGggMzIgPj4gPj4gL0ZpbHRlciAvU3RhbmRhcmQgL0xlbmd0aCAyNTYgL08gPDNjYjIyY2YzZDRkYzE3YzVhNGQwNTI0ZDMzMzBjMGUzN2E0MDZkMTdkZGU4OWM3MTBhOTEzMzRlZmY0NjM5MGRlNGJlODQ0NDg3N2UwNzg2ZDA3YjlmNTZhYzc3ODQxOD4gL09FIDxjM2NmMDM1Nzk5ZDY3NDllY2NjZDBjYThhNjNmNTBlYWVkNGE5OWIzYWY4MmMxZDhiNTQxOWUwYmZhNDczYzk2PiAvUCAtNCAvUGVybXMgPGQzYWIzMGM2N2U3MDE3Njg4ZDUzMGViYmIzOWQ5Y2QwPiAvUiA2IC9TdG1GIC9TdGRDRiAvU3RyRiAvU3RkQ0YgL1UgPGEwYTQwYmYyNDRlZTM1ODgyYTRkMmEyMTA1M2VlYjdlYTk4MzZiZjQ5NWZlZTNiYWE1MmVjY2YzYWE3ODRjYzQzMTEyOTIzMjAzMjkwZjUxZmU1NThjY2UwMzYyYTE3OT4gL1VFIDxiNWJjYWM2OTAxYzA0MTE3NmRiNTU2YmFjZGQzY2U3M2NkZTc1NTYzOWFkMjE1YWNiYzNmZmI2NWRkNDljZjFjPiAvViA1ID4+CmVuZG9iagp4cmVmCjAgNwowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwMTUgMDAwMDAgbiAKMDAwMDAwMDEzMCAwMDAwMCBuIAowMDAwMDAwMTg5IDAwMDAwIG4gCjAwMDAwMDAzMTcgMDAwMDAgbiAKMDAwMDAwMDQ4MyAwMDAwMCBuIAowMDAwMDAwNTUzIDAwMDAwIG4gCnRyYWlsZXIgPDwgL1Jvb3QgMSAwIFIgL0lEIFs8ZDE5NTJlNWM5MDBjYjQyMjIyZGQ4OTU5ZjY2MTA4Yzk+PGQxOTUyZTVjOTAwY2I0MjIyMmRkODk1OWY2NjEwOGM5Pl0gL0VuY3J5cHQgNiAwIFIgPj4Kc3RhcnR4cmVmCjExMDAKJSVFT0YK', 'base64')
+
+const T = (taille) => ({ size: taille })
+/** Un formulaire inventé : deux pages, des champs de chaque sorte. `demander` : le lecteur doit dessiner les réponses. */
+export async function formulaire({ demander = false } = {}) {
+  const doc = await PDFDocument.create(), page = doc.addPage([595.28, 841.89]), f = doc.getForm()
+  page.drawText('Convention de stage (essai)', { x: 60, y: 770, ...T(18) })
+  for (const [i, nom] of ['nom', 'entreprise'].entries()) { page.drawText(nom, { x: 60, y: 720 - i * 40, ...T(11) }); f.createTextField(nom).addToPage(page, { x: 200, y: 712 - i * 40, width: 300, height: 20, borderWidth: 0.5 }) }
+  f.createCheckBox('accord').addToPage(page, { x: 200, y: 600, width: 16, height: 16 })
+  const c = f.createRadioGroup('civilite')
+  c.addOptionToPage('Mme', page, { x: 200, y: 560, width: 15, height: 15 })
+  c.addOptionToPage('M.', page, { x: 280, y: 560, width: 15, height: 15 })
+  const d = f.createDropdown('duree')
+  d.addOptions(['6 semaines', '3 mois'])
+  d.addToPage(page, { x: 200, y: 520, width: 140, height: 20 })
+  doc.addPage([595.28, 841.89]).drawText('Page 2 de la convention', { x: 60, y: 770, ...T(12) })
+  if (demander) doc.catalog.lookup(PDFName.of('AcroForm')).set(PDFName.of('NeedAppearances'), doc.context.obj(true))
+  return Buffer.from(await doc.save())
+}
+/** Des pages d'une taille reconnaissable, avec un texte. */
+export async function pages(textes, format = [595.28, 841.89]) {
+  const doc = await PDFDocument.create()
+  for (const t of textes) doc.addPage(format).drawText(t, { x: 60, y: format[1] - 80, ...T(16) })
+  return Buffer.from(await doc.save())
+}
 
 export const pdf = (texte = 'essai') => Buffer.from(`%PDF-1.4\n% ${texte}\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n`)
 

@@ -1,4 +1,4 @@
-// La bibliothèque : chaque courrier et chaque CV est un fichier JSON à son nom, avec le PDF à côté.
+// La bibliothèque : chaque courrier, chaque CV et chaque assemblage PDF est un fichier JSON à son nom, avec le PDF à côté.
 //   Courriers/Lettre de motivation - Prénom NOM - Entreprise.json   ce qu'on rouvre et modifie
 //   Courriers/Lettre de motivation - Prénom NOM - Entreprise.pdf    ce qu'on envoie
 //   .historique/<id>/pdf-….pdf et .json                             chaque PDF fait, avec son contenu
@@ -8,11 +8,14 @@ import { mkdir, readdir, rename, stat } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { basename, join, relative } from 'node:path'
 import { resume as resumeCV } from '../interface/outils/cv/resume.js'
+import { resume as resumePdf } from '../interface/outils/pdf/resume.js'
 import { HISTORIQUE, cheminLibre, dateApres, ecrireFichier, ecrireJSON, existe, horodatage, lireJSON, nomSur } from './dossier.js'
+import { Sources } from './sources.js'
 
 export const OUTILS = {
   courriers: { dossier: 'Courriers', nom: 'Courrier' },
   cv: { dossier: 'CV', nom: 'CV' },
+  pdf: { dossier: 'PDF', nom: 'PDF' },
 }
 
 const maintenant = () => new Date().toISOString()
@@ -23,6 +26,7 @@ export class Bibliotheque {
   constructor(dossier, jeter) {
     this.dossier = dossier
     this.jeter = jeter
+    this.sources = new Sources(dossier)
     this.index = new Map() // id → { chemin, mtime, doc sans ses données }
     this.partis = new Map() // ceux dont le fichier a été enlevé sans nous : un document ouvert le remettra
     this.abimes = []
@@ -80,7 +84,7 @@ export class Bibliotheque {
     return {
       ...champs(doc, ['id', 'outil', 'titre', 'sousTitre', 'cree', 'modifie', 'candidature', 'source', 'par', 'recherche']),
       fichier: basename(chemin),
-      pdf: dernier && { date: dernier.date, nom: basename(dernier.fichier) },
+      pdf: dernier && { date: dernier.date, nom: basename(dernier.fichier), ...champs(dernier, ['taille']) },
       exports: doc.exports?.length ?? 0,
       copies: doc.copies ?? 0,
     }
@@ -180,12 +184,12 @@ export class Bibliotheque {
     await this.poser(cible, doc)
   }
 
-  /** Un CV de plus, à partir de celui-ci, sous un autre nom. */
+  /** Un CV ou un assemblage de plus, à partir de celui-ci, sous un autre nom. */
   async dupliquer(id, titre) {
     const { outil, donnees, titre: avant } = await this.lire(id)
-    if (outil !== 'cv') throw new Error('Un courrier ne se duplique pas : repartez de lui pour quelqu’un d’autre.')
-    const nom = titre || `${avant} (copie)`
-    return this.creer('cv', { ...resumeCV(nom, donnees.cv), donnees: { ...donnees, nom } })
+    if (outil === 'courriers') throw new Error('Un courrier ne se duplique pas : repartez de lui pour quelqu’un d’autre.')
+    const nom = titre || `${avant} (copie)`, neuves = { ...donnees, nom }
+    return this.creer(outil, { ...(outil === 'cv' ? resumeCV(nom, donnees.cv) : resumePdf(neuves)), donnees: neuves })
   }
 
   /** À la corbeille du bureau, avec ses PDF : on peut toujours les en ressortir. */
@@ -196,6 +200,20 @@ export class Bibliotheque {
     await this.jeter(chemin)
     this.index.delete(id)
     this.partis.delete(id)
+    if (doc.outil === 'pdf') await this.oublierPages(id)
+  }
+
+  /** Une pièce d'identité ne doit pas rester dans un coin : les copies des pages et les versions gardées partent aussi. */
+  async oublierPages(id) {
+    const garde = this.dossier.chemin(HISTORIQUE, id)
+    if (await existe(garde)) await this.jeter(garde)
+    await this.rangerSources()
+  }
+
+  /** Les copies de fichiers qu'aucun assemblage n'emploie plus vont à la corbeille. */
+  async rangerSources(options) {
+    const ids = [...this.index.values()].filter((x) => x.doc.outil === 'pdf').map((x) => x.doc.id)
+    for (const cle of await this.sources.inutiles(ids, options)) await this.jeter(this.sources.chemin(cle))
   }
 
   /** Range un PDF : le dernier, à son nom, à côté du document ; et une copie datée, avec le contenu exact (`donnees`). */
@@ -213,10 +231,10 @@ export class Bibliotheque {
       await ecrireFichier(this.dossier.chemin(fichier), octets)
       await ecrireFichier(this.dossier.chemin(`${copie}.pdf`), octets)
       await ecrireJSON(this.dossier.chemin(`${copie}.json`), donnees ?? doc.donnees)
-      doc.exports = [...(doc.exports ?? []), { date: maintenant(), fichier, copie }]
+      doc.exports = [...(doc.exports ?? []), { date: maintenant(), fichier, copie, taille: octets.length }]
       delete doc.par // relu : le PDF est fait
       await this.poser(chemin, doc)
-      return { chemin: this.dossier.chemin(fichier), nom: basename(fichier) }
+      return { chemin: this.dossier.chemin(fichier), nom: basename(fichier), taille: octets.length }
     })
   }
 

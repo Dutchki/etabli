@@ -13,6 +13,7 @@ export function creerMenu(fenetres) {
         { label: 'Rechercher', accelerator: 'Ctrl+K', click: aller('recherche') },
         { type: 'separator' },
         { label: 'Nouveau courrier', accelerator: 'Ctrl+N', click: () => fenetres.ouvrirDocument('courriers', { nouveau: 1 }) },
+        { label: 'Nouveau PDF', accelerator: 'Ctrl+Shift+N', click: () => fenetres.ouvrirDocument('pdf', { nouveau: 1 }) },
         { label: 'Enregistrer en PDF', accelerator: 'Ctrl+P', click: demander('pdf') },
         { type: 'separator' },
         { label: 'Fermer la fenêtre', accelerator: 'Ctrl+W', role: 'close' },

@@ -1,7 +1,7 @@
 // Tout ce que l'interface peut demander, et rien de plus.
 
 import { app, clipboard, dialog, ipcMain, nativeTheme, net, shell } from 'electron'
-import { readdir } from 'node:fs/promises'
+import { readFile, readdir } from 'node:fs/promises'
 import { basename, join, sep } from 'node:path'
 import { Candidatures } from './candidatures.js'
 import { ecrireFichier } from './dossier.js'
@@ -16,6 +16,10 @@ const FILTRES = {
   tout: [{ name: 'Outils, exports et PDF', extensions: ['html', 'htm', 'json', 'pdf', 'zip'] }],
   html: [{ name: 'Pages HTML', extensions: ['html', 'htm'] }],
 }
+
+/** Ce que l'assemblage PDF sait ouvrir. */
+export const POUR_PDF = /\.(pdf|jpe?g|png|webp)$/i
+const enOctets = (x) => { if (!(x instanceof Uint8Array) || !x.length) throw new Error('Ce fichier est vide.'); return Buffer.from(x.buffer, x.byteOffset, x.byteLength) }
 
 export function brancherActions({ dossier, bibliotheque, candidatures, fiche, pages, reglages, fenetres, version, jeter }) {
   const services = { dossier, bibliotheque, candidatures, fiche, pages }
@@ -58,18 +62,19 @@ export function brancherActions({ dossier, bibliotheque, candidatures, fiche, pa
       return { id: doc.id, modifie: doc.modifie }
     },
     'documents.ecrire': async (e, id, champs, vu) => { const r = await bibliotheque.ecrire(id, champs, { vu }); change('documents', e); return r },
-    'documents.dupliquer': async (e, id, champs) => { const doc = await bibliotheque.dupliquer(id, champs); change('documents'); return { id: doc.id, outil: doc.outil } },
+    'documents.dupliquer': async (e, id, titre) => { const doc = await bibliotheque.dupliquer(id, titre); change('documents'); return { id: doc.id, outil: doc.outil } },
     'documents.supprimer': async (e, id) => {
       const f = fenetres.documents.get(id)
       if (f && !f.isDestroyed()) f.destroy()
       await bibliotheque.supprimer(id)
       change('documents')
     },
-    'documents.pdf': async (e, id, nom, donnees) => {
-      const octets = await e.sender.printToPDF({ preferCSSPageSize: true, printBackground: true })
+    // La fenêtre telle qu'elle s'imprime ; ou `faits`, le PDF que l'outil a assemblé lui-même.
+    'documents.pdf': async (e, id, nom, donnees, faits) => {
+      const octets = faits ? enOctets(faits) : await e.sender.printToPDF({ preferCSSPageSize: true, printBackground: true })
       const r = await bibliotheque.ajouterPdf(id, octets, nom, donnees)
       change('documents')
-      return { nom: r.nom }
+      return { nom: r.nom, taille: r.taille }
     },
     'documents.ouvrirPdf': async (e, id, rang) => lancer(await bibliotheque.pdf(id, rang)),
     'documents.montrer': async (e, id) => {
@@ -79,6 +84,35 @@ export function brancherActions({ dossier, bibliotheque, candidatures, fiche, pa
     'documents.versions': (e, id) => bibliotheque.versions(id),
     'documents.reprendre': async (e, id, quoi) => { const donnees = await bibliotheque.reprendre(id, quoi); change('documents'); return donnees },
     'documents.carnet': async () => Candidatures.carnet(await candidatures.lire(), (await bibliotheque.lister()).filter((d) => d.outil === 'courriers')),
+
+    // ---------- les assemblages PDF ----------
+    'pdf.ouvrir': (e, chemins) => { fenetres.ouvrirPdf(chemins.map(String).filter((c) => POUR_PDF.test(c))) },
+    'pdf.recus': async (e) => {
+      const f = fenetreDe(e), chemins = f?.recus ?? []
+      if (f) f.recus = []
+      return Promise.all(chemins.map(async (c) => ({ nom: basename(c), octets: await readFile(c) })))
+    },
+    /** Un assemblage de plus, à ouvrir dans sa propre fenêtre : celle-ci garde le sien. */
+    'pdf.creer': async (e, champs) => { const doc = await bibliotheque.creer('pdf', champs); change('documents'); return { id: doc.id } },
+    'pdf.garder': (e, octets) => bibliotheque.sources.garder(enOctets(octets)),
+    'pdf.source': (e, cle) => bibliotheque.sources.lire(String(cle)),
+    // Ce qui est posé sur les pages, sans rien d'autre : ni fond, ni couleur de l'interface.
+    'pdf.couches': (e) => e.sender.printToPDF({ preferCSSPageSize: true, printBackground: false }),
+    /** Tout ce qui, dans Établi, peut entrer dans un PDF : les documents qui ont le leur, les fichiers joints, les fichiers. */
+    'pdf.disponibles': async (e, moi) => {
+      const [docs, etat] = await Promise.all([bibliotheque.lister(), candidatures.lire()])
+      const orgs = new Map(etat.candidatures.map((c) => [c.id, c.org]))
+      return [
+        ...docs.filter((d) => d.id !== moi).map((d) => ({ quoi: 'document', id: d.id, genre: d.outil, nom: d.titre, detail: d.sousTitre, candidature: d.candidature ?? '', org: orgs.get(d.candidature) ?? '', date: d.pdf?.date ?? '', modifie: d.modifie, perime: !!d.pdf && d.modifie > d.pdf.date })),
+        ...etat.candidatures.flatMap((c) => c.fichiers.filter((f) => POUR_PDF.test(f.nom)).map((f) => ({ quoi: 'joint', id: f.chemin, genre: 'joint', nom: f.nom, detail: '', candidature: c.id, org: c.org, date: f.date ?? '' }))),
+        ...(await actions['fichiers.lister']()).filter((f) => POUR_PDF.test(f.nom)).map((f) => ({ quoi: 'fichier', id: f.relatif, genre: 'fichier', nom: f.nom, detail: f.groupe, candidature: '', org: '', date: f.date })),
+      ]
+    },
+    'pdf.prendre': async (e, { quoi, id, candidature }) => {
+      const chemin = quoi === 'document' ? await bibliotheque.pdf(id) : quoi === 'joint' ? await candidatures.fichier(candidature, id) : dansDossier(join('Fichiers', String(id)))
+      const d = quoi === 'document' && (await bibliotheque.lister()).find((x) => x.id === id)
+      return { nom: basename(chemin), octets: await readFile(chemin), ...(d ? { de: { document: id, titre: d.titre, date: d.pdf.date } } : {}) }
+    },
 
     // ---------- les candidatures ----------
     'candidatures.lire': () => candidatures.lire(),
@@ -116,6 +150,7 @@ export function brancherActions({ dossier, bibliotheque, candidatures, fiche, pa
     // ---------- la fiche ----------
     'fiche.lire': () => fiche.lire(),
     'fiche.ecrire': async (e, f) => { const r = await fiche.ecrire(f); change('fiche', e); return r },
+    'fiche.signer': async (e, signature) => { const r = await fiche.ecrire({ ...(await fiche.lire()), signature }); change('fiche', e); return r.signature },
 
     // ---------- les pages ----------
     'pages.lister': () => pages.lister(),

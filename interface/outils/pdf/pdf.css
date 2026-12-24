@@ -1,0 +1,124 @@
+/* L'atelier PDF. `--k` : combien de points d'écran pour un point de la page. Une page est du papier : blanche, même la nuit. */
+.pd-nom { max-width: none; padding: var(--px-5) 0; border-bottom: 1px solid var(--line-hairline); }
+#avis > .et-note { margin-top: var(--px-4); font-size: 14.5px; }
+
+/* ---------- une page, à toute échelle ----------
+   <div class="pd-cadre" data-theme="jour" data-tour="90" style="--l:595;--h:842"><div class="pd-feuille"><canvas>, .annotationLayer, .pd-poses */
+.pd-cadre { position: relative; width: calc(var(--l) * var(--k) * 1px); height: calc(var(--h) * var(--k) * 1px); overflow: hidden; background: var(--asalas-blanc); color: var(--asalas-encre); }
+.pd-cadre:is([data-tour='90'], [data-tour='270']) { width: calc(var(--h) * var(--k) * 1px); height: calc(var(--l) * var(--k) * 1px); }
+.pd-feuille { position: absolute; left: 0; top: 0; width: calc(var(--l) * var(--k) * 1px); height: calc(var(--h) * var(--k) * 1px); transform-origin: 0 0; }
+[data-tour='90'] > .pd-feuille { transform: translateX(calc(var(--h) * var(--k) * 1px)) rotate(90deg); }
+[data-tour='180'] > .pd-feuille { transform: translate(calc(var(--l) * var(--k) * 1px), calc(var(--h) * var(--k) * 1px)) rotate(180deg); }
+[data-tour='270'] > .pd-feuille { transform: translateY(calc(var(--l) * var(--k) * 1px)) rotate(270deg); }
+.pd-feuille canvas { display: block; width: 100%; height: 100%; }
+.pd-poses { position: absolute; inset: 0; pointer-events: none; }
+
+/* ---------- la grille des pages ---------- */
+.pd-grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: var(--px-3); margin: var(--px-4) 0 0; }
+.pd-grille:empty { display: none; }
+.pd-vignette { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: end; gap: 6px; padding: var(--px-2) 4px 6px; border: 1px solid transparent; cursor: grab; user-select: none; }
+.pd-vignette .pd-cadre { outline: 1px solid var(--line-hairline); pointer-events: none; }
+.pd-vignette p { width: 100%; overflow: hidden; font-size: 13px; line-height: 1.3; text-align: center; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pd-vignette small { color: var(--text-muted); font-size: 12px; }
+.pd-vignette:hover { background: var(--etat-survol-surface); }
+.pd-vignette[aria-selected='true'] { border-color: var(--text-titre); background: var(--surface-bloc); }
+.pd-vignette[aria-selected='true'] p { font-weight: var(--poids-appuye); }
+.pd-vignette--partie { opacity: 0.4; }
+/* Là où la page tombera : le filet rouge. */
+.pd-vignette--avant::before, .pd-vignette--apres::before { content: ''; position: absolute; top: 0; bottom: 0; width: 3px; background: var(--line-filet); }
+.pd-vignette--avant::before { left: calc(var(--px-3) / -2 - 2px); }
+.pd-vignette--apres::before { right: calc(var(--px-3) / -2 - 2px); }
+.pd-choix { display: flex; align-items: baseline; gap: 2px var(--px-4); flex-wrap: wrap; min-height: 32px; margin-top: var(--px-3); color: var(--text-muted); font-size: 13.5px; }
+.pd-choix b { color: var(--text-body); font-weight: var(--poids-appuye); }
+
+/* ---------- les outils ---------- */
+.pd-outils { display: flex; align-items: baseline; gap: var(--px-4); }
+.pd-outils button[aria-pressed='true'] { border-bottom: 2px solid var(--line-filet); }
+/* Par-dessus les pages, sans les pousser : ce qu'on vient de choisir ne bouge pas sous la main. */
+.pd-reglages, .pd-astuce { position: absolute; left: 0; right: 0; top: 44px; z-index: 5; }
+.pd-reglages { gap: var(--px-2) var(--px-4); border-top: 1px solid var(--line-hairline); border-bottom: 1px solid var(--line-hairline); background: var(--surface-bloc); }
+.pd-reglages > span { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.pd-reglages span button { width: 26px; height: 26px; border: 1px solid var(--bordure-champ); background: var(--surface-page); color: var(--text-body); line-height: 1; cursor: pointer; }
+.pd-reglages .et-choix button { width: auto; padding: 0 11px; font-size: 13px; }
+.pd-reglages .et-choix button[aria-pressed='true'] { background: var(--surface-inverse); color: var(--text-inverse); }
+
+/* ---------- les pages en grand ---------- */
+.pd-feuilles { margin: 0; padding: 0; list-style: none; }
+.pd-page { display: flex; flex-direction: column; align-items: center; margin-bottom: var(--px-6); }
+.pd-page__tete { display: flex; align-items: baseline; gap: var(--px-4); width: calc(var(--large) * var(--k) * 1px); min-width: 260px; margin-bottom: 6px; color: var(--text-muted); font-size: 13px; }
+.pd-page__tete > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-page__tete .et-lien { padding: 0; font-size: 13px; }
+.pd-page > .pd-cadre { flex: none; box-shadow: 0 0 0 1px var(--line-hairline); }
+.pd-scene--pose .pd-cadre { cursor: crosshair; }
+.pd-manque { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--px-6); color: var(--gris-600); font-size: 14px; text-align: center; }
+
+/* ---------- ce qui est posé dessus ---------- */
+.pd-pose { position: absolute; transform-origin: 0 0; text-rendering: geometricPrecision; white-space: pre; font-kerning: normal; }
+.pd-pose :is(svg, img) { display: block; width: 100%; height: 100%; }
+.pd-page .pd-pose { pointer-events: auto; outline: 1px dashed transparent; outline-offset: 3px; cursor: move; touch-action: none; }
+.pd-page .pd-pose:hover { outline-color: var(--gris-400); }
+.pd-page .pd-pose--prise, .pd-page .pd-pose:focus-visible { outline: 1px solid var(--line-filet); }
+.pd-page .pd-pose--ecrite { cursor: text; }
+.pd-texte { display: block; min-width: 0.4em; outline: none; }
+.pd-poignee { position: absolute; right: -9px; bottom: -9px; width: 12px; height: 12px; border: 2px solid var(--asalas-blanc); background: var(--line-filet); cursor: nwse-resize; touch-action: none; }
+.pd-filigrane { position: absolute; overflow: hidden; rotate: -32deg; color: var(--asalas-encre); font-family: Arial, 'Liberation Sans', sans-serif; font-weight: 700; opacity: 0.2; white-space: pre; pointer-events: none; }
+.pd-filigrane p { margin: 0; overflow: hidden; }
+
+/* Une réponse de formulaire, écrite par Établi dans le PDF. */
+.pd-reponse { position: absolute; display: grid; align-content: center; padding: 0 calc(2px * var(--k)); font-family: Arial, 'Liberation Sans', sans-serif; line-height: 1.2; white-space: pre; }
+.pd-reponse--lignes { align-content: start; padding-top: calc(1px * var(--k)); white-space: pre-wrap; overflow-wrap: anywhere; }
+.pd-reponse b { position: absolute; top: 0; bottom: 0; display: grid; place-content: center; font-weight: 400; }
+
+/* ---------- les champs d'un formulaire (la couche de PDF.js) ---------- */
+.annotationLayer { --champ: color-mix(in srgb, var(--surface-appui) 75%, transparent); position: absolute; left: 0; top: 0; pointer-events: none; transform-origin: 0 0; color-scheme: only light; }
+.pd-feuille { --scale-factor: var(--k); --total-scale-factor: var(--k); --user-unit: 1; --scale-round-x: 1px; --scale-round-y: 1px; }
+/* Une page tournée dans son fichier : ses champs tournent avec elle. */
+.pd-feuille [data-main-rotation='90'] { transform: rotate(90deg) translateY(-100%); }
+.pd-feuille [data-main-rotation='180'] { transform: rotate(180deg) translate(-100%, -100%); }
+.pd-feuille [data-main-rotation='270'] { transform: rotate(270deg) translateX(-100%); }
+.annotationLayer section { position: absolute; box-sizing: border-box; margin: 0; pointer-events: auto; text-align: initial; transform-origin: 0 0; user-select: none; }
+.annotationLayer .annotationContent { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.annotationLayer :is(.textWidgetAnnotation :is(input, textarea), .choiceWidgetAnnotation select, .buttonWidgetAnnotation:is(.checkBox, .radioButton) input) { box-sizing: border-box; width: 100%; height: 100%; margin: 0; padding: 0 2px; border: 1px solid transparent; background: var(--champ) !important; font: calc(9px * var(--total-scale-factor)) Arial, 'Liberation Sans', sans-serif; vertical-align: top; }
+.annotationLayer .textWidgetAnnotation textarea { resize: none; }
+.annotationLayer .buttonWidgetAnnotation:is(.checkBox, .radioButton) input { appearance: none; padding: 0; cursor: pointer; }
+.annotationLayer .buttonWidgetAnnotation.radioButton input { border-radius: var(--rayon-cercle); }
+.annotationLayer :is(input, textarea, select):hover { border-color: var(--gris-400); }
+.annotationLayer :is(.textWidgetAnnotation, .choiceWidgetAnnotation) :is(input, textarea, select):focus { border-color: var(--line-filet); outline: 1px solid var(--line-filet); background: var(--asalas-blanc) !important; }
+.annotationLayer .buttonWidgetAnnotation input:focus-visible { border-color: var(--line-filet); outline: 1px solid var(--line-filet); }
+.annotationLayer :is(input, textarea, select):required { border-bottom-color: var(--line-filet); }
+.annotationLayer :is(input, textarea, select)[disabled] { background: none !important; cursor: not-allowed; }
+/* Une case : son dessin coché ou vide vient du fichier. */
+.annotationLayer [data-canvas-name='checked']:has(~ input:not(:checked)), .annotationLayer [data-canvas-name='unchecked']:has(~ input:checked) { display: none; }
+.annotationLayer .buttonWidgetAnnotation:has(canvas) { border-color: transparent !important; }
+.annotationLayer .buttonWidgetAnnotation:not(:has([data-canvas-name='checked'])) input:checked { background: var(--asalas-encre) !important; }
+.annotationLayer .textWidgetAnnotation input.comb { --comb-width: 0px; --comb-letter-spacing: calc(var(--comb-width) - 1ch); padding: 0; overflow-x: hidden; font-family: monospace; letter-spacing: var(--comb-letter-spacing); text-indent: calc(var(--comb-offset, 0) * var(--comb-width) + var(--comb-letter-spacing) / 2); }
+.annotationLayer .hasOwnCanvas:not(.sandboxModified) :is(input, textarea) { display: none; }
+.annotationLayer .hasOwnCanvas.sandboxModified canvas.annotationContent { display: none; }
+.pd-scene--pose .annotationLayer section { pointer-events: none; }
+
+/* ---------- rien encore ---------- */
+.pd-depot { display: grid; gap: var(--px-3); justify-items: center; max-width: 560px; margin: 12vh auto 0; padding: var(--px-10) var(--px-6); border: 1px dashed var(--bordure-champ); background: var(--surface-page); text-align: center; }
+.pd-depot__titre { font-family: var(--font-display); font-size: 27px; font-weight: var(--poids-display-reduit); font-variation-settings: var(--bodoni-opsz-reduit); line-height: 1.15; color: var(--text-titre); }
+.pd-depot p { color: var(--text-muted); }
+.pd-depot .pd-depot__titre { color: var(--text-titre); }
+.pd-depot .et-actions { justify-content: center; margin-top: var(--px-2); }
+.pd-survol .pd-scene, .pd-survol .pd-depot { outline: 2px dashed var(--line-filet); outline-offset: -6px; }
+
+/* ---------- la fenêtre « Prendre dans Établi » ---------- */
+.pd-prendre li label { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 0 var(--px-3); align-items: baseline; padding: 9px 0; border-bottom: 1px solid var(--line-hairline); cursor: pointer; }
+.pd-prendre li label:hover { background: var(--etat-survol-surface); }
+.pd-prendre input[type='checkbox'] { width: 17px; height: 17px; margin: 0; translate: 0 3px; accent-color: var(--asalas-rouge-profond); }
+.pd-prendre small { display: block; color: var(--text-muted); }
+.pd-prendre .pd-refaire { color: var(--text-accent-actif); }
+.pd-prendre h3 { margin: var(--px-4) 0 0; }
+
+/* ---------- à l'impression : seulement ce qui est posé sur les pages ---------- */
+#couches { display: none; }
+@media print {
+  html, body { display: block; height: auto; overflow: visible; background: none; }
+  body > *:not(#couches) { display: none !important; }
+  #couches { display: block; print-color-adjust: exact; }
+  /* `contain` : une couche est d'un seul tenant. Sans lui, les lignes en biais du filigrane se décalent au bord de la page. */
+  .pd-couche { position: relative; contain: strict; break-after: page; break-inside: avoid; }
+  .pd-couche:last-child { break-after: auto; }
+}

@@ -185,3 +185,13 @@ test('l’extension dit quel programme lancer', () => {
   assert.equal(x.server.mcp_config.command, '/usr/bin/etabli-connecteur')
   assert.deepEqual(x.tools.map((t) => t.name), Object.keys(outils()))
 })
+
+test('les PDF assemblés restent hors de portée : ni trouvés, ni lus, ni changés', async () => {
+  const { b, claude } = await essai()
+  const { id } = await b.creer('pdf', { titre: 'Dossier Fabrique du Rhône', sousTitre: '2 pages', candidature: 'a', donnees: { nom: 'Dossier', sources: [{ id: 's', cle: 'c'.repeat(64), nom: 'Carte d’identité.pdf', pages: 1, texte: 'IDFRA MARTIN CAMILLE' }], pages: [{ id: 'p', s: 's', n: 0, tour: 0 }], champs: { s: { 1: { value: 'une réponse' } } }, poses: [] } })
+  for (const texte of ['carte', 'idfra', 'dossier']) assert.ok(!JSON.stringify(await claude.outil('chercher', { texte })).includes(id), texte)
+  assert.ok(!JSON.stringify(await claude.outil('chercher', {})).includes('Dossier'))
+  assert.ok(!JSON.stringify(await claude.outil('lire_candidature', { id: 'a' })).includes(id))
+  for (const [outil, plus] of [['lire_document', {}], ['modifier_courrier', { objet: 'x' }], ['modifier_cv', { contenu: { profil: 'x' } }]]) await assert.rejects(claude.outil(outil, { id, ...plus }), /hors de portée/)
+  assert.ok(!JSON.stringify(await claude.outil('chercher', { texte: 'camille' })).includes('IDFRA'))
+})

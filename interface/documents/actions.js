@@ -4,7 +4,7 @@ import { appeler, quand } from '../commun/api.js'
 import { confirmer, message, saisir, tenter } from '../commun/dialogue.js'
 import { $, boutons, html, pluriel, poser } from '../commun/html.js'
 
-export const GENRES = { courriers: 'Courrier', cv: 'CV' }
+export const GENRES = { courriers: 'Courrier', cv: 'CV', pdf: 'PDF' }
 
 export const ouvrir = tenter((d) => appeler('documents.ouvrir', d.outil, { id: d.id }))
 export const nouveau = tenter((outil, params = {}) => appeler('documents.ouvrir', outil, { nouveau: 1, ...params }))
@@ -25,9 +25,10 @@ export const ligne = (d, { date = true } = {}) => html`
         <button type="button" data-faire="montrer">Montrer dans le dossier</button>
         ${d.outil === 'courriers' && html`<button type="button" data-faire="repartir">Repartir de ce courrier<small>Le même texte, pour quelqu’un d’autre</small></button>`}
         ${d.outil === 'cv' && html`<button type="button" data-faire="dupliquer">Dupliquer<small>Pour une autre version de ce CV</small></button>`}
+        ${d.outil === 'pdf' && html`<button type="button" data-faire="dupliquer">Dupliquer<small>Le même dossier, pour quelqu’un d’autre</small></button>`}
         <button type="button" data-faire="versions" ${d.exports || d.copies ? '' : 'disabled'}>Versions gardées<small>${[d.exports && `${d.exports} PDF`, d.copies && pluriel(d.copies, 'autre version', 'autres versions')].filter(Boolean).join(', ') || 'Une à chaque PDF'}</small></button>
         <hr>
-        <button type="button" data-faire="supprimer">Supprimer<small>Le document et ses PDF vont à la corbeille</small></button>
+        <button type="button" data-faire="supprimer">Supprimer<small>${d.outil === 'pdf' ? 'Le PDF et les copies de ses pages vont à la corbeille' : 'Le document et ses PDF vont à la corbeille'}</small></button>
       </div></details>
     </div>
   </li>`
@@ -47,14 +48,13 @@ export function brancher(racine, trouver) {
 }
 
 async function dupliquer(d) {
-  const titre = await saisir({ titre: 'Dupliquer ce CV', libelle: 'Nom du nouveau CV', valeur: `${d.titre} (copie)`, oui: 'Dupliquer' })
+  const titre = await saisir({ titre: `Dupliquer ce ${GENRES[d.outil]}`, libelle: `Nom du nouveau ${GENRES[d.outil]}`, valeur: `${d.titre} (copie)`, oui: 'Dupliquer' })
   if (!titre) return
-  const n = await appeler('documents.dupliquer', d.id, titre)
-  await ouvrir({ id: n.id, outil: 'cv' })
+  await ouvrir(await appeler('documents.dupliquer', d.id, titre))
 }
 
 async function supprimer(d) {
-  const oui = await confirmer({ titre: `Supprimer « ${d.titre} »`, texte: d.exports ? 'Le document et son PDF vont à la corbeille. Ils peuvent encore en être ressortis.' : 'Le document va à la corbeille. Il peut encore en être ressorti.', oui: 'Supprimer', danger: true })
+  const oui = await confirmer({ titre: `Supprimer « ${d.titre} »`, texte: d.outil === 'pdf' ? 'Le PDF, ses versions gardées et les copies de ses pages vont à la corbeille. Videz-la pour les effacer vraiment.' : d.exports ? 'Le document et son PDF vont à la corbeille. Ils peuvent encore en être ressortis.' : 'Le document va à la corbeille. Il peut encore en être ressorti.', oui: 'Supprimer', danger: true })
   if (!oui) return
   await appeler('documents.supprimer', d.id)
   message(`« ${d.titre} » est à la corbeille`)

@@ -2,6 +2,18 @@
 
 Ce qui a été choisi, et pourquoi. Une décision qui change se corrige ici.
 
+## 24 décembre 2026, l'atelier PDF
+
+- **PDF.js pour lire, pdf-lib pour écrire.** Aucun des deux ne suffit : pdf-lib seul rate les fichiers protégés ou abîmés, PDF.js seul ne pose rien sur une page. PDF.js, le moteur de Firefox, réunit les pages et rend un fichier propre ; pdf-lib y ajoute le reste. Essayé sur 1 126 PDF difficiles, ceux des essais de Mozilla : 1 100 se réunissent, 11 demandent un mot de passe, le reste est dit ou repris en images.
+- **Pas de modification du texte d'un PDF.** Un PDF n'a pas de paragraphes, seulement des lettres posées : le résultat serait souvent faux, sans que cela se voie.
+- **Ce qui est posé est imprimé par Chromium**, avec les mêmes styles qu'à l'écran : ce qu'on voit est ce qu'on envoie, dans toutes les écritures.
+- **Une réponse que le fichier ne sait pas dessiner est dessinée ici.** « Łukasz », ou un formulaire qui laisse le lecteur faire : Chrome y montre une case vide.
+- **Une page qui manque arrête tout.** Le nombre de pages est vérifié à l'entrée et à la sortie : jamais un dossier incomplet sans le dire.
+- **Le filigrane d'une pièce d'identité devient une image avec elle.** Posé par-dessus, il s'enlève en deux clics.
+- **Les fichiers apportés sont copiés**, sous leur empreinte, au premier enregistrement. L'original peut être déplacé ou supprimé. Les copies partent avec le dernier assemblage qui les emploie.
+- **Les PDF assemblés sont fermés à Claude** : ils portent des pièces d'identité, et ce qu'il lit entre dans la conversation.
+- **Les programmes d'un PDF ne sont jamais lancés**, et ses liens ne mènent nulle part. Seuls les décodeurs d'images de PDF.js ont le droit au code compilé.
+
 ## 24 décembre 2026, première version
 
 - **Une application, pas un site.** Les outils HTML posaient un problème de fichiers : plusieurs copies, des données dans le navigateur, des PDF dispersés. Une application écrit où il faut.

@@ -14,6 +14,7 @@
     "test": "node --test essais/*.test.mjs",
     "parcours": "node --test --test-concurrency=1 essais/parcours/*.test.mjs",
     "polices": "node outils/polices.mjs",
+    "pdf": "node outils/pdf.mjs",
     "icone": "electron outils/icone.mjs",
     "apercu": "node outils/apercu.mjs",
     "deb": "bash paquet/deb.sh",
@@ -33,6 +34,8 @@
     "@fontsource/pt-sans": "^5.3.1",
     "@fontsource/tinos": "^5.3.1",
     "electron": "^45.8.2",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
     "playwright-core": "^1.66.1"
   },
   "desktopName": "etabli.desktop"

@@ -1,6 +1,6 @@
 # Établi
 
-Application de bureau Linux (Electron, JavaScript sans étape de construction) : courriers, CV, candidatures et pages HTML. Tout est en français : fichiers, classes, commentaires, commits.
+Application de bureau Linux (Electron, JavaScript sans étape de construction) : courriers, CV, PDF, candidatures et pages HTML. Tout est en français : fichiers, classes, commentaires, commits.
 
 ## La règle qui passe avant tout
 
@@ -13,6 +13,7 @@ Application de bureau Linux (Electron, JavaScript sans étape de construction) :
 - `bash outils/sous-wayland.sh npm run parcours` : la même chose sous Wayland, la session de GNOME et de KDE. Les fenêtres s'y comportent autrement : lancer les deux.
 - `npm run deb` : le paquet, dans `sortie/`. `ETABLI_COMPRESSION=gzip` va plus vite.
 - `npm run apercu`, `npm run icone`, `npm run polices` : refont les images du README, l'icône et `interface/polices/`.
+- `npm run pdf` : refait `interface/moteur-pdf/` (PDF.js et pdf-lib) après un changement de version. Ne rien y modifier à la main.
 - `npm run asalas -- <clone du dépôt ASALAS>` : recopie le système de design. `npm run dictionnaires` : après un changement de version d'Electron.
 - Après `npm ci`, télécharger Electron : `npx --no install-electron`.
 
@@ -27,6 +28,8 @@ Un changement poussé sur `main` est publié : essais, paquet, dépôt apt. La v
 | `pont/` | `etabli.cjs` pour l'interface, `page.cjs` pour les pages ajoutées, qui ne voient rien d'Établi |
 | `interface/commun/` | `html.js` (gabarits protégés), `api.js`, `dialogue.js`, `atelier.js` (enregistrement et PDF d'un document), `fusion.js` (réunir deux changements faits en même temps), les styles |
 | `interface/outils/<outil>/` | Un outil. `resume.js` et `modele.js` n'affichent rien : le processus principal et les essais s'en servent aussi |
+| `interface/outils/pdf/` | L'atelier PDF. `donnees.js` et `objets.js` marchent sans écran ; `travail.js` est l'ouvrier, `moteur.js` parle à PDF.js, `fabrique.js` va du plan au fichier |
+| `interface/moteur-pdf/` | PDF.js et pdf-lib, copiés par `npm run pdf` |
 | `interface/asalas/` | Copie du système ASALAS. Ne rien y modifier : le changer dans son dépôt, puis `npm run asalas` |
 | `dictionnaires/` | Le correcteur orthographique, livré pour marcher hors connexion |
 | `essais/`, `essais/parcours/` | Le code, puis l'application |
@@ -39,7 +42,8 @@ Un changement poussé sur `main` est publié : essais, paquet, dépôt apt. La v
 - **Un format enregistré se relit toujours.** Les champs des courriers (`dst_org`, `win_x`…), des CV et du suivi sont ceux des anciens outils. L'ordre d'`APPELS` et de `POLITESSES` ne change pas : une formule nouvelle va à la fin.
 - **Les feuilles A4** (`feuille.css`, `lettre.js`, `rendu.js`) sont au millimètre : adresse dans la fenêtre de l'enveloppe, plis à 99 et 198 mm, nombre de pages. Après un changement, comparer un PDF d'avant et un PDF d'après.
 - **Insérer du texte par `` html`…` ``**, qui le protège. Jamais de texte tapé dans `innerHTML` sans passer par lui.
-- **L'interface suit ASALAS** : jetons sémantiques, classes `as-`, préfixes `et-` (partagé), `at-` (atelier), `ca-`, `cv-`, `im-`, `pa-`. Ni dégradé, ni flou, ni icône ; ombre et arrondi par leurs jetons. Vouvoiement, impératif, pas de point d'exclamation. Vérifier le jour et la nuit : `essais/parcours/ecrans.test.mjs` mesure les contrastes.
+- **L'interface suit ASALAS** : jetons sémantiques, classes `as-`, préfixes `et-` (partagé), `at-` (atelier), `ca-`, `cv-`, `im-`, `pa-`, `pd-`. Ni dégradé, ni flou, ni icône ; ombre et arrondi par leurs jetons. Vouvoiement, impératif, pas de point d'exclamation. Vérifier le jour et la nuit : `essais/parcours/ecrans.test.mjs` mesure les contrastes.
+- **Un PDF est du papier** : `.pd-cadre` reste blanc la nuit. Ce qui se pose dessus se dessine une seule fois (`poses.js`), pour l'écran et pour le fichier. Comparer la sortie dans deux lecteurs, PDFium et Poppler.
 - **Une page ajoutée est étrangère** : sa session, son adresse `page://<id>/`, aucun accès à Établi. Une demande nouvelle passe par `pont/page.cjs`, et par une vérification dans `fenetres.js`.
 
 ## Ajouter un outil

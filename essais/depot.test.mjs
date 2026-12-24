@@ -10,7 +10,9 @@ const RACINE = resolve(import.meta.dirname, '..')
 const IGNORES = new Set(['node_modules', '.git', 'sortie', 'site'])
 const fichiers = (d = RACINE) => readdirSync(d).filter((n) => !IGNORES.has(n)).flatMap((n) => { const c = join(d, n); return statSync(c).isDirectory() ? fichiers(c) : [c] })
 const TEXTE = ['.js', '.mjs', '.cjs', '.css', '.html', '.md', '.json', '.sh', '.yml', '.desktop', '.txt', '']
-const textes = fichiers().filter((f) => TEXTE.includes(extname(f))).map((f) => ({ nom: relative(RACINE, f), t: readFileSync(f, 'utf8') }))
+// Le moteur PDF est pris tel quel chez Mozilla et pdf-lib : du code en une ligne, où des lettres au hasard ressemblent à une adresse.
+const AILLEURS = join('interface', 'moteur-pdf')
+const textes = fichiers().filter((f) => TEXTE.includes(extname(f)) && !relative(RACINE, f).startsWith(AILLEURS)).map((f) => ({ nom: relative(RACINE, f), t: readFileSync(f, 'utf8') }))
 const interface_ = textes.filter((f) => f.nom.startsWith('interface/') && !f.nom.startsWith('interface/asalas/'))
 
 test('aucun numéro de téléphone réel', () => {
@@ -50,6 +52,13 @@ test('le système ASALAS : ni dégradé, ni flou, ni arrondi, ni ombre hors des 
 test('les dictionnaires sont ceux de la version d’Electron', () => {
   const { packages } = JSON.parse(readFileSync(join(RACINE, 'package-lock.json'), 'utf8'))
   assert.equal(readFileSync(join(RACINE, 'dictionnaires', 'VERSION'), 'utf8').trim(), packages['node_modules/electron'].version, 'refaire : npm run dictionnaires')
+})
+
+test('le moteur PDF est celui des versions choisies, licences comprises', () => {
+  const { packages } = JSON.parse(readFileSync(join(RACINE, 'package-lock.json'), 'utf8')), d = join(RACINE, AILLEURS)
+  assert.equal(readFileSync(join(d, 'VERSIONS'), 'utf8'), ['pdfjs-dist', 'pdf-lib'].map((n) => `${n} ${packages[`node_modules/${n}`].version}\n`).join(''), 'refaire : npm run pdf')
+  for (const f of ['pdf.min.mjs', 'pdf.worker.min.mjs']) assert.ok(readFileSync(join(d, f), 'utf8').includes(packages['node_modules/pdfjs-dist'].version), f)
+  assert.match(readFileSync(join(d, 'LICENCES.txt'), 'utf8'), /Apache License[\s\S]*MIT License/)
 })
 
 test('chaque écran est en français, et porte un titre', () => {

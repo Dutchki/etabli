@@ -28,6 +28,7 @@ export async function monter(vue, parametre) {
   boutons(contenu, {
     'nouveau-courrier': () => nouveau('courriers'),
     'nouveau-cv': tenter(nouveauCV),
+    'nouveau-pdf': () => nouveau('pdf'),
     'nouvelle-candidature': () => { location.hash = 'candidatures/nouvelle' },
     aller: (b) => { location.hash = b.dataset.ou },
     page: tenter((b) => appeler('pages.ouvrir', b.dataset.id)),
@@ -54,6 +55,7 @@ export async function monter(vue, parametre) {
       <section class="et-tuiles" aria-label="Vos outils">
         ${tuile('Outil', 'Courriers', etat(parOutil('courriers'), 'courrier'), html`<button class="et-lien" type="button" data-faire="nouveau-courrier">Nouveau courrier</button><a class="et-lien et-lien--doux" href="#documents/courriers">Tout voir</a>`, html`data-faire="aller" data-ou="documents/courriers"`)}
         ${tuile('Outil', 'CV', etat(parOutil('cv'), 'CV', 'CV'), html`<button class="et-lien" type="button" data-faire="nouveau-cv">Nouveau CV</button><a class="et-lien et-lien--doux" href="#documents/cv">Tout voir</a>`, html`data-faire="aller" data-ou="documents/cv"`)}
+        ${tuile('Outil', 'PDF', parOutil('pdf').length ? etat(parOutil('pdf'), 'PDF', 'PDF') : 'Réunir, remplir, signer, alléger', html`<button class="et-lien" type="button" data-faire="nouveau-pdf">Nouveau PDF</button><a class="et-lien et-lien--doux" href="#documents/pdf">Tout voir</a>`, parOutil('pdf').length ? html`data-faire="aller" data-ou="documents/pdf"` : html`data-faire="nouveau-pdf"`)}
         ${tuile('Outil', 'Candidatures', c.length ? [pluriel(c.length, 'fiche'), discussion && `${discussion} en discussion`, retard && `${pluriel(retard, 'relance')} en retard`].filter(Boolean).join(' · ') : 'Aucune pour l’instant', html`<button class="et-lien" type="button" data-faire="nouvelle-candidature">Nouvelle fiche</button><a class="et-lien et-lien--doux" href="#candidatures">Tout voir</a>`, html`data-faire="aller" data-ou="candidatures"`)}
         ${pages.map((p) => tuile('Page', p.titre, p.fichiers ? pluriel(p.fichiers, 'fichier produit', 'fichiers produits') : `Version du ${dateCourte(p.modifiee.slice(0, 10))}`, html`<button class="et-lien" type="button" data-faire="page" data-id="${p.id}">Ouvrir</button>`, html`data-faire="page" data-id="${p.id}"`))}
         <button class="et-tuile et-tuile--ajout" type="button" data-faire="ajouter-page"><span><b>Ajouter une page HTML</b> Elle aura sa tuile, et ses fichiers seront rangés.</span></button>

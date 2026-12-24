@@ -52,13 +52,14 @@ sur('avant-fermeture', async () => {
 document.addEventListener('click', (e) => { for (const m of $$('details.et-menu[open]')) if (!m.contains(e.target) || e.target.closest('.et-menu__volet button')) m.open = false })
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') for (const m of $$('details.et-menu[open]')) m.open = false })
 
-// Un fichier lâché n'importe où : la rubrique ouverte s'en charge, sinon l'import.
+// Un fichier lâché n'importe où : la rubrique ouverte s'en charge ; sinon, un PDF ou une photo ouvre un assemblage, et le reste va à l'import.
 document.addEventListener('dragover', (e) => e.preventDefault())
 document.addEventListener('drop', tenter(async (e) => {
   e.preventDefault()
   const chemins = window.etabli.chemins(e.dataTransfer.files)
   if (!chemins.length) return
   if (actuelle?.vue?.deposer) return actuelle.vue.deposer(chemins)
+  if (chemins.every((c) => /\.(pdf|jpe?g|png|webp)$/i.test(c))) return appeler('pdf.ouvrir', chemins)
   window.etabliDepose = chemins
   location.hash = 'importer'
 }))

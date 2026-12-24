@@ -1,18 +1,19 @@
 // Ce que partagent les fenêtres d'un document : l'enregistrement tout seul, le PDF, la fermeture propre.
 
-import { appeler, sur } from './api.js'
+import { appeler, sur, taille } from './api.js'
 import { message } from './dialogue.js'
 import { fusionner } from './fusion.js'
 import { $$, attendre } from './html.js'
 
 /**
- * @param {string} outil  « courriers » ou « cv »
+ * @param {string} outil  « courriers », « cv » ou « pdf »
  * @param {() => { titre: string, sousTitre: string, nomFichier: string, donnees: object, candidature?: string }} contenu
  * @param {(donnees: object) => void} options.recevoir  affiche un contenu venu d'ailleurs : Claude a écrit dans ce document
+ * @param {() => Promise<void>} [options.avant]  ce qui doit être rangé avant d'enregistrer
  */
 export class Atelier {
-  constructor(outil, contenu, { id = null, surEtat = () => {}, recevoir } = {}) {
-    Object.assign(this, { outil, contenu, id, surEtat, recevoir })
+  constructor(outil, contenu, { id = null, surEtat = () => {}, recevoir, avant } = {}) {
+    Object.assign(this, { outil, contenu, id, surEtat, recevoir, avant })
     this.vu = null // le document tel qu'il était dans le dossier la dernière fois : { modifie, donnees }
     this.change = false
     this.tour = Promise.resolve()
@@ -37,6 +38,7 @@ export class Atelier {
     this.change = false
     this.tour = this.tour.catch(() => {}).then(async () => {
       try {
+        await this.avant?.()
         if (this.id) await this.ecrire()
         else {
           const c = this.contenu(), doc = await appeler('documents.creer', this.outil, c)
@@ -89,8 +91,8 @@ export class Atelier {
     if (place && a.isConnected) a.setSelectionRange(...place)
   }
 
-  /** Le PDF : rangé à côté du document, et gardé dans l'historique avec son contenu. */
-  async pdf(nom, ...actions) {
+  /** Le PDF : rangé à côté du document, et gardé dans l'historique avec son contenu. Ce qui est à l'écran, ou `faits`, déjà assemblé. */
+  async pdf(nom, actions = [], faits = null) {
     if (!this.id) this.change = true
     await this.enregistrer()
     if (!this.id) return null
@@ -98,8 +100,8 @@ export class Atelier {
     const avant = document.title
     document.title = nom
     try {
-      const r = await appeler('documents.pdf', this.id, nom, this.contenu().donnees)
-      message(`${r.nom} est rangé`, ['Ouvrir', () => appeler('documents.ouvrirPdf', this.id)], ['Montrer', () => appeler('documents.montrer', this.id)], ...actions)
+      const r = await appeler('documents.pdf', this.id, nom, this.contenu().donnees, ...(faits ? [faits] : []))
+      message(`${r.nom} est rangé${faits ? ` (${taille(r.taille)})` : ''}`, ['Ouvrir', () => appeler('documents.ouvrirPdf', this.id)], ['Montrer', () => appeler('documents.montrer', this.id)], ...actions)
       return r
     } finally { document.title = avant }
   }

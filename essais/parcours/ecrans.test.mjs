@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { FICHE, FICHES, courrier, cv } from '../exemples.mjs'
+import { FICHE, FICHES, courrier, cv, formulaire } from '../exemples.mjs'
 import { lancer } from './lancer.mjs'
 
 // De jour comme de nuit : tout texte se lit (4,5:1), rien ne dépasse, tout bouton a un nom.
@@ -11,7 +11,7 @@ const LUISANCE = `(() => {
   const fond = (e) => { for (; e; e = e.parentElement) { const c = lire(getComputedStyle(e).backgroundColor); if (c.length === 3 || c[3] > 0.98) return c } return [255, 255, 255] }
   const faibles = []
   for (const e of document.querySelectorAll('body *')) {
-    if (e.closest('.sheet, [disabled], svg, option, datalist') || ![...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) continue
+    if (e.closest('.sheet, .pd-cadre, [disabled], svg, option, datalist') || ![...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) continue
     const s = getComputedStyle(e)
     if (!e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || e.closest('.as-masque') || e.matches('.as-point')) continue
     const a = L(lire(s.color)), b = L(fond(e)), c = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05), gros = parseFloat(s.fontSize) >= 24
@@ -45,6 +45,27 @@ for (const nuit of [false, true]) {
         await juger(w, outil)
         await w.close()
       }
+      const w = await e.ouvrant(() => e.appeler('documents.ouvrir', 'pdf', { nouveau: 1 }))
+      await w.waitForSelector('body[data-pret]')
+      await juger(w, 'PDF vide')
+      await w.evaluate(async (o) => { const { octets } = o, d = new DataTransfer(); d.items.add(new File([new Uint8Array(octets)], 'formulaire.pdf', { type: 'application/pdf' })); document.dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })) }, { octets: [...await formulaire()] })
+      await w.waitForSelector('.pd-vignette:nth-child(2)')
+      await w.evaluate(() => { for (const d of document.querySelectorAll('details.at-bloc:not([hidden])')) d.open = true })
+      await w.click('.pd-vignette')
+      await juger(w, 'PDF')
+      await w.click('[data-outil=date]')
+      await juger(w, 'PDF, où cliquer')
+      await w.click('.pd-page .pd-cadre')
+      await juger(w, 'PDF, une date posée')
+      await w.click('[data-outil=signature]')
+      await w.waitForSelector('.pd-signer canvas')
+      await juger(w, 'PDF, la signature')
+      await w.keyboard.press('Escape')
+      await w.click('[data-faire=etabli]')
+      await w.waitForSelector('.pd-prendre[open]')
+      await juger(w, 'PDF, prendre dans Établi')
+      await w.keyboard.press('Escape')
+      await w.close()
       assert.deepEqual(e.erreurs, [])
     } finally { await e.fermer() }
   })

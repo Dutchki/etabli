@@ -27,6 +27,7 @@ export async function veiller({ dossier, bibliotheque, candidatures }, prevenir,
   }
   await surveiller('Courriers', documents)
   await surveiller('CV', documents)
+  await surveiller('PDF', documents)
   await surveiller('Candidatures', async () => { if (await candidatures.aChange()) prevenir('candidatures') })
   return () => { for (const v of veilles) v.close() }
 }

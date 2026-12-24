@@ -19,10 +19,12 @@ export function ouvrirDehors(url) {
 }
 
 export class Fenetres {
-  constructor({ reglages, pages, prevenir }) {
+  /** `surFermeture` reçoit l'outil dont une fenêtre vient de se fermer. */
+  constructor({ reglages, pages, prevenir, surFermeture = () => {} }) {
     this.reglages = reglages
     this.pages = pages
     this.prevenir = prevenir
+    this.surFermeture = surFermeture
     this.accueil = null
     this.documents = new Map() // id du document → fenêtre
     this.vues = new Map() // id de la page → { fenetre, vue }
@@ -88,8 +90,15 @@ export class Fenetres {
     const f = this.nouvelle(outil, `outils/${outil}/index.html?${requete}`, { largeur: 1360, hauteur: 920, min: [900, 600], decalage: (this.documents.size % 5) * 28 })
     f.documentId = params.id ?? null
     if (params.id) this.documents.set(params.id, f)
-    fermerProprement(f)
-    f.on('closed', () => { if (f.documentId) this.documents.delete(f.documentId) })
+    fermerProprement(f, outil === 'pdf' ? 15000 : undefined)
+    f.on('closed', () => { if (f.documentId) this.documents.delete(f.documentId); this.surFermeture(outil) })
+    return f
+  }
+
+  /** Des PDF ou des photos donnés à Établi : une fenêtre d'assemblage, qui vient les chercher. */
+  ouvrirPdf(chemins) {
+    const f = this.ouvrirDocument('pdf', { nouveau: 1, recus: chemins.length || null })
+    f.recus = chemins
     return f
   }
 
@@ -218,8 +227,8 @@ function montrer(f) {
   f.focus()
 }
 
-/** Avant de fermer, l'interface finit d'enregistrer ce qui vient d'être tapé (deux secondes au plus). */
-function fermerProprement(f) {
+/** Avant de fermer, l'interface finit d'enregistrer ce qui vient d'être tapé (deux secondes au plus, sauf pour un gros PDF). */
+function fermerProprement(f, delai = 2000) {
   let pret = false
   f.on('close', (e) => {
     if (pret || f.webContents.isCrashed()) return
@@ -227,7 +236,7 @@ function fermerProprement(f) {
     const finir = () => { if (!pret) { pret = true; if (!f.isDestroyed()) f.close() } }
     f.fini = finir
     f.webContents.send('etabli:avant-fermeture')
-    setTimeout(finir, 2000)
+    setTimeout(finir, delai)
   })
 }
 

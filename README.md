@@ -1,11 +1,12 @@
 # Établi
 
-Vos outils et vos documents au même endroit, sous Linux : un rédacteur de courriers, un atelier de CV, un suivi de candidatures, et n'importe quelle page HTML qui a sa tuile, ses données et ses fichiers.
+Vos outils et vos documents au même endroit, sous Linux : un rédacteur de courriers, un atelier de CV, un atelier PDF, un suivi de candidatures, et n'importe quelle page HTML qui a sa tuile, ses données et ses fichiers.
 
 ![L'accueil d'Établi : une recherche, une tuile par outil, les prochaines actions et les derniers documents](docs/apercu.png)
 
 - **Un outil, une tuile.** Une seule version en service ; les précédentes restent gardées.
 - **Chaque document a son PDF à côté**, à son nom. Chaque PDF déjà fait est gardé avec le contenu qui a servi à le faire.
+- **Un dossier en un seul fichier** : d'une candidature, « Réunir en un seul PDF » prend la lettre, le CV et le reste, dans l'ordre.
 - **Une recherche** dans le texte des courriers et des CV, les fiches, les pages et les noms de fichiers.
 - **Une adresse saisie une fois** : d'une candidature, « Écrire un courrier » ouvre la lettre avec le destinataire rempli.
 - **Claude peut y travailler avec vous** : il cherche dans vos documents, écrit un brouillon à sa place, et note un appel dans le suivi.
@@ -54,6 +55,25 @@ Il montre ce qu'il a trouvé, met de côté les doubles et les versions plus anc
 
 **Une page modifiée dans Firefox après son téléchargement** garde ces modifications dans Firefox, pas dans le fichier : exportez-la d'abord, puis importez l'export.
 
+## L'atelier PDF
+
+**Nouveau PDF**, sur l'accueil ; ou déposez-y des PDF et des photos ; ou clic droit sur un PDF, « Ouvrir avec Établi ».
+
+| Pour | Comment |
+| --- | --- |
+| Réunir, mettre dans l'ordre | Ajoutez des fichiers, glissez les pages dans la grille |
+| Remplir un formulaire | Tapez dans les cases, sur la page même. Sans cases : « Écrire », « Cocher », « Dater » |
+| Signer | Dessinez votre signature, ou prenez en photo celle que vous avez faite sur papier |
+| Copier une pièce d'identité | Recto et verso « sur une même feuille », puis un filigrane « Copie réservée à… », fondu dans l'image |
+| Passer sous la limite d'un site | « Taille du fichier » : les images sont allégées juste ce qu'il faut |
+| Ouvrir un PDF protégé | Son mot de passe est demandé ; la copie n'en a plus |
+
+Vos fichiers d'origine ne changent pas, et l'assemblage se rouvre : les pages, les réponses et la signature restent modifiables ici. Le PDF envoyé, lui, est figé. Une photo y entre sans le lieu ni l'heure de sa prise de vue.
+
+Ce qu'il ne fait pas : changer le texte déjà écrit dans un PDF, signer avec un certificat, remplir un formulaire Adobe XFA.
+
+Les fichiers apportés sont copiés dans `PDF/.sources`, en clair, tant qu'un assemblage les emploie. Supprimer l'assemblage les met à la corbeille.
+
 ## Travailler avec Claude
 
 Dans **Réglages → Claude**, « Ajouter Établi à Claude » ouvre l'[application Claude pour Linux](https://code.claude.com/docs/en/desktop-linux), qui propose d'installer le connecteur. Ensuite, depuis une conversation, Claude peut :
@@ -64,7 +84,7 @@ Dans **Réglages → Claude**, « Ajouter Établi à Claude » ouvre l'[applicat
 
 Il ne peut rien supprimer ni envoyer, et ne fait pas de PDF : ce qu'il écrit est marqué « par Claude, à relire ». Avant chaque modification, la version d'avant est gardée : dans **Plus → Versions gardées** pour un document, dans `.historique/candidatures` pour le suivi. Si le document est ouvert, sa fenêtre suit, et ce que vous tapez en même temps reste.
 
-Le connecteur tourne sur votre ordinateur : il répond quand l'ordinateur est allumé et l'application Claude ouverte. **Ce que Claude lit entre dans la conversation**, comme si vous l'aviez collé. Les pages ajoutées restent hors de sa portée.
+Le connecteur tourne sur votre ordinateur : il répond quand l'ordinateur est allumé et l'application Claude ouverte. **Ce que Claude lit entre dans la conversation**, comme si vous l'aviez collé. Les pages ajoutées, les PDF assemblés et votre signature restent hors de sa portée.
 
 <details><summary>Sans l'extension, ou avec Claude Code</summary>
 
@@ -84,6 +104,7 @@ Dans `~/Documents/Etabli`, en fichiers ordinaires :
 ```
 Courriers/      un .json à rouvrir dans Établi, un .pdf à envoyer
 CV/             de la même façon
+PDF/            de la même façon, avec une copie des fichiers réunis
 Candidatures/   le suivi, et les fichiers joints aux fiches
 Pages/          les pages ajoutées, avec leurs données et leurs versions
 Fichiers/       ce que les pages ont produit, et les PDF importés
@@ -139,4 +160,4 @@ Les règles du dépôt sont dans [CLAUDE.md](CLAUDE.md), les choix dans [DECISIO
 
 ## Licences
 
-L'interface suit le système de design ASALAS : le nom et le logotype ASALAS sont réservés. Les polices sont sous licence SIL OFL 1.1 ([documents](interface/polices/LICENCES.txt), [interface](interface/asalas/polices/LICENCES.txt)). Les [dictionnaires](dictionnaires/LICENCES.txt) du correcteur sont ceux que publie Electron, lui-même sous licence MIT.
+L'interface suit le système de design ASALAS : le nom et le logotype ASALAS sont réservés. Les polices sont sous licence SIL OFL 1.1 ([documents](interface/polices/LICENCES.txt), [interface](interface/asalas/polices/LICENCES.txt)). Le [moteur PDF](interface/moteur-pdf/LICENCES.txt) réunit PDF.js, de Mozilla (Apache 2.0), et pdf-lib (MIT). Les [dictionnaires](dictionnaires/LICENCES.txt) du correcteur sont ceux que publie Electron, lui-même sous licence MIT.

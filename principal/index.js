@@ -2,12 +2,12 @@
 
 import { Menu, app, nativeTheme, protocol, session, shell } from 'electron'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
-import { mkdir, rename } from 'node:fs/promises'
+import { mkdir, readFile, rename } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
-import { brancherActions } from './actions.js'
+import { POUR_PDF, brancherActions } from './actions.js'
 import { Candidatures } from './candidatures.js'
 import { Bibliotheque } from './documents.js'
-import { Dossier, HISTORIQUE, ecrireJSON, horodatage } from './dossier.js'
+import { Dossier, HISTORIQUE, ecrireFichier, ecrireJSON, horodatage } from './dossier.js'
 import { Fenetres, corriger } from './fenetres.js'
 import { Fiche } from './fiche.js'
 import { creerMenu } from './menu.js'
@@ -30,7 +30,7 @@ app.commandLine.appendSwitch('lang', 'fr')
 protocol.registerSchemesAsPrivileged(SCHEMAS)
 
 /** Les fichiers donnés au lancement : « Ouvrir avec Établi ». */
-const fichiersDe = (argv, ou = process.cwd()) => argv.slice(app.isPackaged ? 1 : 2).filter((a) => !a.startsWith('-')).map((a) => resolve(ou, a)).filter((c) => /\.(html?|json|pdf|zip)$/i.test(c) && existsSync(c))
+const fichiersDe = (argv, ou = process.cwd()) => argv.slice(app.isPackaged ? 1 : 2).filter((a) => !a.startsWith('-')).map((a) => resolve(ou, a)).filter((c) => (/\.(html?|json|zip)$/i.test(c) || POUR_PDF.test(c)) && existsSync(c))
 
 /** Le correcteur orthographique est livré avec Établi : Chromium le trouve déjà là, et ne le demande pas à Google. */
 function poserDictionnaires() {
@@ -52,6 +52,7 @@ const LISEZ_MOI = `Ce dossier est celui d'Établi. Tout ce que vous y faites est
 
 Courriers/      vos courriers : un .json à rouvrir dans Établi, un .pdf à envoyer
 CV/             vos CV, de la même façon
+PDF/            vos PDF assemblés, remplis ou signés, de la même façon
 Candidatures/   le suivi des candidatures, et les fichiers joints aux fiches
 Pages/          les pages HTML ajoutées, avec leurs données et leurs versions
 Fichiers/       les fichiers produits par les pages, et les PDF importés
@@ -59,6 +60,8 @@ Fichiers/       les fichiers produits par les pages, et les PDF importés
 
 Pour sauvegarder, copiez ce dossier. Pour changer d'ordinateur, copiez-le au même endroit.
 `
+
+let rangement = null // ce qui se range à la fermeture : on l'attend avant de quitter
 
 if (!app.requestSingleInstanceLock()) app.quit()
 else demarrer()
@@ -71,6 +74,8 @@ async function demarrer() {
 
   const dossier = new Dossier(process.env.ETABLI_DOSSIER ? resolve(process.env.ETABLI_DOSSIER) : join(app.getPath('documents'), 'Etabli'))
   await dossier.preparer({ 'Lisez-moi.txt': LISEZ_MOI })
+  // Celui des versions d'avant ne parlait pas du dossier PDF : il est complété, sauf si vous l'avez changé.
+  if (await readFile(dossier.chemin('Lisez-moi.txt'), 'utf8').catch(() => '') === LISEZ_MOI.replace(/^PDF\/.*\n/m, '')) await ecrireFichier(dossier.chemin('Lisez-moi.txt'), LISEZ_MOI)
 
   /** À la corbeille du bureau ; sans corbeille, dans l'historique du dossier. Rien n'est effacé pour de bon. */
   const jeter = async (chemin) => {
@@ -92,7 +97,11 @@ async function demarrer() {
   const pages = new Pages(dossier, jeter)
   const candidatures = new Candidatures(dossier)
   const fiche = new Fiche(dossier)
-  fenetres = new Fenetres({ reglages, pages, prevenir: (quoi) => fenetres.diffuser(quoi) })
+  fenetres = new Fenetres({
+    reglages, pages, prevenir: (quoi) => fenetres.diffuser(quoi),
+    // Un fichier apporté puis retiré : sa copie ne reste pas dans un coin du dossier.
+    surFermeture: (outil) => { if (outil === 'pdf') rangement = bibliotheque.rangerSources({ age: 2 * 60 * 1000 }).catch(() => {}) },
+  })
 
   protocol.handle('etabli', servirInterface)
   corriger(session.defaultSession)
@@ -106,12 +115,13 @@ async function demarrer() {
   await veiller({ dossier, bibliotheque, candidatures }, (quoi) => fenetres.diffuser(quoi))
 }
 
-/** Au lancement : l'accueil, ou l'import si des fichiers sont donnés. L'écran d'import vient les chercher. */
+/** Au lancement : l'accueil ; l'assemblage si on donne des PDF ou des photos ; l'import pour le reste, qu'il vient chercher. */
 function recevoir(fenetres, chemins) {
+  if (chemins.length && chemins.every((c) => POUR_PDF.test(c))) return void fenetres.ouvrirPdf(chemins)
   fenetres.recus = chemins
   fenetres.ouvrirAccueil(chemins.length ? 'importer' : '')
   if (chemins.length) fenetres.diffuser('recevoir')
 }
 
-app.on('window-all-closed', () => app.quit())
+app.on('window-all-closed', async () => { await rangement; app.quit() })
 app.on('web-contents-created', (_e, wc) => { wc.on('will-attach-webview', (e) => e.preventDefault()) })

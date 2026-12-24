@@ -208,7 +208,7 @@ const pdf = tenter(async () => {
     const r = await appeler('candidatures.noterEnvoi', candidature.id, `Courrier envoyé (${nomPdf(S)}.pdf)`)
     message(`Envoi noté dans la candidature ${r.org}`)
   })]] : []
-  await atelier.pdf(nomPdf(S), ...suite)
+  await atelier.pdf(nomPdf(S), suite)
 })
 sur('pdf', pdf)
 

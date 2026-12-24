@@ -1,0 +1,10 @@
+/* La fenêtre où l'on signe : dans l'atelier PDF, et dans les réglages. Le cadre est une feuille : blanc, même la nuit. */
+.pd-signer { position: relative; border: 1px solid var(--bordure-champ); background: var(--asalas-blanc); }
+.pd-signer canvas { display: block; width: 100%; height: 220px; cursor: crosshair; touch-action: none; }
+.pd-signer::after { content: ''; position: absolute; left: 8%; right: 8%; bottom: 56px; border-bottom: 1px solid var(--gris-300); pointer-events: none; }
+.pd-signer__apercu { display: grid; place-items: center; height: 220px; }
+.pd-signer__apercu :is(svg, img) { max-width: 80%; max-height: 170px; }
+.pd-signer--faite::after { display: none; }
+/* La signature gardée, montrée dans la fiche. */
+.re-signature { display: grid; place-items: center; width: 132px; height: 58px; padding: 6px; border: 1px solid var(--bordure-champ); background: var(--asalas-blanc); }
+.re-signature :is(svg, img) { max-width: 100%; max-height: 44px; }

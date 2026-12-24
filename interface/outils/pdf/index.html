@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>PDF</title>
+<script src="../../commun/theme.js"></script>
+<link rel="stylesheet" href="../../asalas/css/asalas.css">
+<link rel="stylesheet" href="../../commun/etabli.css">
+<link rel="stylesheet" href="../../commun/atelier.css">
+<link rel="stylesheet" href="../../polices/polices.css">
+<link rel="stylesheet" href="pdf.css">
+<link rel="stylesheet" href="signature.css">
+<script type="module" src="ecran.js"></script>
+</head>
+<body>
+<header class="at-barre">
+  <button class="at-marque" type="button" data-faire="accueil" title="Revenir à l’accueil d’Établi"><span class="as-logotype as-logotype--petit">Établi<span class="as-point">.</span></span></button>
+  <div class="at-nom"><h1 id="nom">Nouveau PDF</h1><p id="etat" role="status"></p></div>
+  <div class="et-actions">
+    <details class="et-menu"><summary class="et-lien">Plus</summary><div class="et-menu__volet">
+      <button type="button" data-faire="dupliquer">Dupliquer<small>Le même dossier, pour quelqu’un d’autre</small></button><hr>
+      <button type="button" data-faire="versions">Versions gardées</button>
+      <button type="button" data-faire="montrer">Montrer dans le dossier</button>
+    </div></details>
+    <button class="as-bouton" type="button" data-faire="pdf" id="b-pdf">Enregistrer en PDF</button>
+  </div>
+</header>
+
+<div class="at-poste">
+<form class="at-formulaire" id="formulaire" autocomplete="off">
+  <label class="as-champ pd-nom"><span class="as-champ__libelle">Nom de ce PDF <small>celui du fichier que vous enverrez</small></span><input class="as-champ__saisie" id="nom-pdf"></label>
+  <div id="avis"></div>
+
+  <details class="at-bloc" open><summary>Pages <small id="r-pages"></small></summary><div>
+    <div class="et-actions"><button class="as-bouton as-bouton--ouvert as-bouton--petit" type="button" data-faire="ajouter">Ajouter des fichiers</button><button class="et-lien" type="button" data-faire="etabli">Prendre dans Établi</button></div>
+    <ul class="pd-grille" id="grille" role="listbox" aria-multiselectable="true" aria-label="Pages, dans l’ordre du PDF"></ul>
+    <div class="pd-choix" id="choix"></div>
+  </div></details>
+
+  <details class="at-bloc" id="b-formulaire" hidden><summary>Formulaire <small id="r-formulaire"></small></summary><div>
+    <label class="as-case" style="font-size:14.5px"><input type="checkbox" id="figer">Figer les réponses dans la page</label>
+    <p class="at-aide" style="margin-top:var(--px-2)">Le destinataire les lit dans n’importe quel lecteur, et ne peut pas les modifier. Vous, si : elles restent ici.</p>
+  </div></details>
+
+  <details class="at-bloc"><summary>Filigrane <small id="r-filigrane"></small></summary><div>
+    <label class="as-champ" style="max-width:none"><span class="as-champ__libelle">Texte répété en biais sur la page</span><input class="as-champ__saisie" id="f-texte" placeholder="Copie réservée à la Fabrique du Rhône, décembre 2026"></label>
+    <div class="et-actions" id="propose"></div>
+    <div class="et-choix" id="f-pages" role="group" aria-label="Pages à marquer" style="margin-top:var(--px-3)"><button type="button" data-faire="filigrane-toutes">Toutes les pages</button><button type="button" data-faire="filigrane-choisies">Les pages choisies</button></div>
+    <label class="as-case" style="font-size:14.5px;margin-top:var(--px-3)"><input type="checkbox" id="f-fondre">Le fondre dans la page</label>
+    <p class="at-aide" style="margin-top:var(--px-2)">Pour une pièce d’identité : dites à qui elle est destinée. Fondu, le filigrane ne se retire plus ; la page devient une image.</p>
+  </div></details>
+
+  <details class="at-bloc"><summary>Taille du fichier <small id="r-taille"></small></summary><div>
+    <label class="as-champ"><span class="as-champ__libelle">Limite à respecter</span><select class="as-champ__saisie" id="limite"></select></label>
+    <p class="at-aide" style="margin-top:var(--px-2)">Pour un site qui refuse les gros fichiers. Établi allège les images juste ce qu’il faut ; le texte ne change pas.</p>
+  </div></details>
+</form>
+
+<aside class="at-apercu" aria-label="Pages du PDF">
+  <div class="at-outils" id="outils">
+    <span class="pd-outils" role="group" aria-label="Écrire sur les pages">
+      <button class="et-lien" type="button" data-faire="outil" data-outil="texte">Écrire</button>
+      <button class="et-lien" type="button" data-faire="outil" data-outil="croix">Cocher</button>
+      <button class="et-lien" type="button" data-faire="outil" data-outil="date">Dater</button>
+      <button class="et-lien" type="button" data-faire="outil" data-outil="signature">Signer</button>
+      <button class="et-lien et-lien--doux" type="button" data-faire="signature">Ma signature</button>
+    </span>
+    <span class="at-zoom"><button type="button" data-faire="reduire" aria-label="Réduire">−</button><span id="zoom">100 %</span><button type="button" data-faire="agrandir" aria-label="Agrandir">+</button></span>
+  </div>
+  <div class="at-outils pd-reglages" id="reglages" hidden></div>
+  <div class="at-alerte pd-astuce" id="astuce" hidden><p id="astuce-texte" role="status"></p><button class="et-lien" type="button" data-faire="ranger-outil">Arrêter</button></div>
+  <div class="at-scene pd-scene" id="scene">
+    <div class="pd-depot" id="depot">
+      <p class="pd-depot__titre">Déposez ici vos PDF et vos photos</p>
+      <p>Réunissez-les, mettez les pages dans l’ordre, remplissez, signez. Vos fichiers d’origine ne changent pas.</p>
+      <div class="et-actions"><button class="as-bouton" type="button" data-faire="ajouter">Choisir des fichiers</button><button class="as-bouton as-bouton--ouvert" type="button" data-faire="etabli">Prendre dans Établi</button></div>
+    </div>
+    <ol class="pd-feuilles" id="feuilles"></ol>
+  </div>
+</aside>
+</div>
+<div id="couches" aria-hidden="true"></div>
+</body>
+</html>

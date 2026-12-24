@@ -3,6 +3,7 @@
 import { appeler, quand } from '../commun/api.js'
 import { message, tenter } from '../commun/dialogue.js'
 import { $, attendre, boutons, html, poser } from '../commun/html.js'
+import { dessinSignature } from '../outils/pdf/poses.js'
 
 const CHAMPS = [
   ['prenom', 'Prénom', 'et-3'], ['nom', 'Nom', 'et-3'], ['qualite', 'Qualité ou fonction', '', 'Facultatif'],
@@ -53,7 +54,8 @@ export async function monter(vue) {
   const form = $('#fiche', vue)
   function rendreFiche() {
     poser(form, html`${CHAMPS.map(([k, nom, classe, precision]) => html`<label class="as-champ ${classe}"><span class="as-champ__libelle">${nom}${precision && html` <small>${precision}</small>`}</span>${k === 'adresse' ? html`<textarea class="as-champ__saisie" style="min-height:0" name="${k}" rows="2">${fiche[k]}</textarea>` : html`<input class="as-champ__saisie" name="${k}" value="${fiche[k]}">`}</label>`)}
-      <div class="as-champ"><span class="as-champ__libelle">Photo <small>Pour les CV qui en ont une</small></span><div class="et-actions">${fiche.photo && html`<img src="${fiche.photo.src}" alt="Votre photo" style="width:64px;height:78px;object-fit:cover">`}<button class="et-lien" type="button" data-faire="photo">${fiche.photo ? 'Changer' : 'Choisir une photo'}</button>${fiche.photo && html`<button class="et-lien et-lien--doux" type="button" data-faire="sans-photo">Retirer</button>`}</div></div>`)
+      <div class="as-champ"><span class="as-champ__libelle">Photo <small>Pour les CV qui en ont une</small></span><div class="et-actions">${fiche.photo && html`<img src="${fiche.photo.src}" alt="Votre photo" style="width:64px;height:78px;object-fit:cover">`}<button class="et-lien" type="button" data-faire="photo">${fiche.photo ? 'Changer' : 'Choisir une photo'}</button>${fiche.photo && html`<button class="et-lien et-lien--doux" type="button" data-faire="sans-photo">Retirer</button>`}</div></div>
+      <div class="as-champ"><span class="as-champ__libelle">Signature <small>Pour signer un PDF</small></span><div class="et-actions">${fiche.signature && html`<span class="re-signature" data-theme="jour">${dessinSignature(fiche.signature)}</span>`}<button class="et-lien" type="button" data-faire="signature">${fiche.signature ? 'Changer' : 'Ajouter votre signature'}</button></div></div>`)
   }
   rendreFiche()
 
@@ -83,6 +85,11 @@ export async function monter(vue) {
       if (src) { fiche.photo = { src, shape: 'round', zoom: 1, x: 50, y: 35 }; await enregistrer(); rendreFiche() }
     }),
     'sans-photo': tenter(async () => { fiche.photo = null; await enregistrer(); rendreFiche() }),
+    signature: tenter(async () => {
+      const { demanderSignature } = await import('../outils/pdf/signature.js')
+      const r = await demanderSignature(fiche.signature, { fiche: true })
+      if (r) { fiche.signature = r.signature; await enregistrer(); rendreFiche() }
+    }),
   })
 
   appeler('app.maj').then((m) => poser($('#maj', vue), m.nouvelle
@@ -90,7 +97,12 @@ export async function monter(vue) {
     : html`<p>${m.publiee ? `Établi est à jour (version ${m.installee}).` : 'Pas de réponse du site d’Établi : la vérification se refera au prochain lancement.'} Les mises à jour arrivent avec celles du système : <code>sudo apt update && sudo apt upgrade</code>.</p>`)).catch(() => {})
 
   return {
-    actualiser: async (quoi) => { if (quoi === 'fiche' && !attente && !form.contains(document.activeElement)) { fiche = await appeler('fiche.lire'); rendreFiche() } },
+    actualiser: async (quoi) => {
+      if (quoi !== 'fiche') return
+      const neuve = await appeler('fiche.lire')
+      if (attente || form.contains(document.activeElement)) fiche.signature = neuve.signature // enregistrée depuis un PDF : ne pas l'effacer
+      else { fiche = neuve; rendreFiche() }
+    },
     finir: async () => { bientot.annuler(); if (attente) await enregistrer() },
     quitter: () => window.removeEventListener('focus', retour),
   }

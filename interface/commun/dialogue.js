@@ -33,8 +33,8 @@ function fenetre({ chemin = 'etabli', titre, corps, oui = 'Continuer', non = 'An
 export const confirmer = async ({ titre, texte = '', ...reste }) => (await fenetre({ titre, corps: html`${[texte].flat().filter(Boolean).map((t) => html`<p>${t}</p>`)}`, ...reste })) === true
 
 /** @returns {Promise<string | null>} */
-export async function saisir({ titre, libelle, valeur = '', aide = '', ...reste }) {
-  const r = await fenetre({ titre, corps: html`<label class="as-champ"><span class="as-champ__libelle">${libelle}</span><input class="as-champ__saisie" name="valeur" value="${valeur}" required autocomplete="off">${aide && html`<span class="as-champ__aide">${aide}</span>`}</label>`, ...reste })
+export async function saisir({ titre, libelle, valeur = '', aide = '', secret = false, ...reste }) {
+  const r = await fenetre({ titre, corps: html`<label class="as-champ"><span class="as-champ__libelle">${libelle}</span><input class="as-champ__saisie" name="valeur" type="${secret ? 'password' : 'text'}" value="${valeur}" required autocomplete="off">${aide && html`<span class="as-champ__aide">${aide}</span>`}</label>`, ...reste })
   return typeof r === 'string' && r.trim() ? r.trim() : null
 }
 

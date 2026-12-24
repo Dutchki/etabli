@@ -61,6 +61,8 @@ Chromium : /usr/lib/etabli/LICENSES.chromium.html
 Polices  : licence SIL OFL 1.1, /usr/lib/etabli/resources/app/interface/polices/LICENCES.txt
            et /usr/lib/etabli/resources/app/interface/asalas/polices/LICENCES.txt
 Correcteur orthographique : /usr/lib/etabli/resources/app/dictionnaires/LICENCES.txt
+PDF.js   : licence Apache 2.0 ; pdf-lib : licence MIT,
+           /usr/lib/etabli/resources/app/interface/moteur-pdf/LICENCES.txt
 FIN
 
 find "$R" -type d -exec chmod 755 {} +
@@ -81,9 +83,10 @@ Section: editors
 Priority: optional
 Homepage: https://github.com/Dutchki/etabli
 Description: vos outils et vos documents au même endroit
- Établi réunit un rédacteur de courriers au format français, un atelier de CV
- et un suivi de candidatures. Il accueille aussi n'importe quelle page HTML,
- qui garde ses données et range ce qu'elle produit.
+ Établi réunit un rédacteur de courriers au format français, un atelier de CV,
+ un atelier PDF (réunir, remplir, signer, alléger) et un suivi de candidatures.
+ Il accueille aussi n'importe quelle page HTML, qui garde ses données et range
+ ce qu'elle produit.
  .
  Chaque document est un fichier ordinaire dans ~/Documents/Etabli, avec son
  PDF à côté. Un connecteur permet à l'application Claude d'y chercher et d'y
