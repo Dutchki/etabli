@@ -27,18 +27,9 @@ li + li { margin-top: 6px; }
   <img src="apercu.png" alt="L’accueil d’Établi : une recherche, une tuile par outil, les prochaines actions et les derniers documents" width="1280" height="860">
   <h2 class="as-titre as-titre--section-ecran">Installer</h2>
   <div class="as-lecture">
-  <!-- si apt -->
-  <p>Sous Debian 13 ou Ubuntu 24.04, et plus récents, en 64 bits :</p>
-<pre class="as-code"><code>sudo wget -O /etc/apt/sources.list.d/etabli.sources __URL__/etabli.sources
-sudo apt update
-sudo apt install etabli</code></pre>
-  <p>Établi se met ensuite à jour avec le système.</p>
-  <!-- fin apt -->
-  <!-- si deb -->
-  <p>Sous Debian 13 ou Ubuntu 24.04, et plus récents, en 64 bits :</p>
-<pre class="as-code"><code>wget -O /tmp/etabli.deb __URL__/etabli.deb
-sudo apt install /tmp/etabli.deb</code></pre>
-  <!-- fin deb -->
+  <p>Sous Debian 13 ou Ubuntu 24.04, et plus récents, en 64 bits. Dans un terminal :</p>
+<pre class="as-code"><code>wget -qO- __URL__/install | bash</code></pre>
+  <p><code>wget -qO-</code> télécharge le <a href="https://github.com/Dutchki/etabli/blob/main/paquet/install">script d’installation</a>, et <code>bash</code> l’exécute. Il ajoute le dépôt d’Établi aux sources d’apt, puis l’installe. Établi se met ensuite à jour avec le système.</p>
   <p>Version __VERSION__.</p></div>
   <h2 class="as-titre as-titre--section-ecran">Vos données restent chez vous</h2>
   <div class="as-lecture"><p>Chaque document est un fichier ordinaire dans <code>~/Documents/Etabli</code>, avec son PDF à côté. Établi ne se connecte que pour demander sa dernière version.</p></div>

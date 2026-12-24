@@ -11,3 +11,4 @@ La version d'un paquet est la date de son dernier commit (UTC), par exemple `202
 - **Pages** : n'importe quel fichier HTML, avec ses données, ses versions et ses fichiers.
 - **Import** des anciens outils, de leurs exports et des PDF.
 - **Paquet Debian** et dépôt apt signé.
+- **Une ligne pour l'installer** : `wget -qO- https://etabli.aslak.fr/install | bash`.

@@ -1,7 +1,7 @@
 // Les mises à jour : Établi demande au site du projet quelle est la dernière version publiée.
 // Rien n'est envoyé. L'installation passe par apt, comme le reste du système.
 
-export const SITE = process.env.ETABLI_SITE_URL ?? 'https://dutchki.github.io/etabli' // la variable sert aux essais
+export const SITE = process.env.ETABLI_SITE_URL ?? 'https://etabli.aslak.fr' // la variable sert aux essais
 const PAR_APT = 'sudo apt update && sudo apt install --only-upgrade etabli'
 const A_LA_MAIN = `wget -O /tmp/etabli.deb ${SITE}/etabli.deb && sudo apt install /tmp/etabli.deb`
 

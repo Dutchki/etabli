@@ -11,10 +11,18 @@ Vos outils et vos documents au même endroit, sous Linux : un rédacteur de cour
 
 ## Installer
 
-Debian 13, Ubuntu 24.04 ou plus récents, en 64 bits :
+Debian 13, Ubuntu 24.04 ou plus récents, en 64 bits. Dans un terminal :
 
 ```bash
-sudo wget -O /etc/apt/sources.list.d/etabli.sources https://dutchki.github.io/etabli/etabli.sources
+wget -qO- https://etabli.aslak.fr/install | bash
+```
+
+`wget -qO-` télécharge le [script d'installation](paquet/install) et le donne à `bash`, qui l'exécute. Il ajoute le dépôt d'Établi aux sources d'apt, puis installe l'application ; `sudo` demande votre mot de passe.
+
+<details><summary>Le faire à la main</summary>
+
+```bash
+sudo wget -O /etc/apt/sources.list.d/etabli.sources https://etabli.aslak.fr/etabli.sources
 sudo apt update
 sudo apt install etabli
 ```
@@ -22,6 +30,8 @@ sudo apt install etabli
 - La première ligne ajoute le dépôt d'Établi aux sources d'apt : son adresse, et la clé publique qui vérifie la signature des paquets.
 - `sudo apt update` relit les listes de paquets, dont celle d'Établi.
 - `sudo apt install etabli` installe l'application, avec son lanceur et ses icônes.
+
+</details>
 
 Établi se met ensuite à jour avec le système : `sudo apt update && sudo apt upgrade`. L'accueil prévient quand une version plus récente est publiée.
 
@@ -57,7 +67,7 @@ fiche.json      votre identité, reprise par chaque nouveau document
 .historique/    chaque PDF fait, avec son contenu, et les versions d'avant
 ```
 
-Pour sauvegarder, copiez ce dossier. Pour changer d'ordinateur, copiez-le au même endroit. Rien n'est envoyé nulle part : Établi ne se connecte que pour demander sa dernière version. Le correcteur orthographique marche hors connexion.
+Pour sauvegarder, copiez ce dossier. Pour changer d'ordinateur, copiez-le au même endroit. Établi n'envoie rien : il ne se connecte que pour demander sa dernière version. Le correcteur orthographique marche hors connexion.
 
 ## Ajouter une page HTML
 
@@ -70,10 +80,11 @@ Déposez un fichier `.html` sur la rubrique **Pages**, ou ouvrez-le avec Établi
 
 ## Publier
 
-Chaque changement sur `main` lance les essais, fabrique le paquet, l'installe, le conduit comme une personne, puis publie le site et le dépôt apt sur GitHub Pages. À faire une fois :
+Chaque changement sur `main` lance les essais, fabrique le paquet, l'installe avec la ligne ci-dessus, le conduit comme une personne, puis publie le site et le dépôt apt sur GitHub Pages. À faire une fois :
 
-1. **Activer Pages** : Settings → Pages → Source : **GitHub Actions**.
-2. **Créer la clé qui signe les paquets**, sur votre ordinateur :
+1. **L'adresse** : dans les réglages DNS d'`aslak.fr`, un enregistrement CNAME `etabli` vers `dutchki.github.io`. Chez Cloudflare, en « DNS only » : sinon GitHub ne peut pas créer le certificat HTTPS.
+2. **Activer Pages** : Settings → Pages → Source : **GitHub Actions**, puis Custom domain : `etabli.aslak.fr`.
+3. **Créer la clé qui signe les paquets**, sur votre ordinateur :
 
    ```bash
    gpg --batch --passphrase '' --quick-gen-key "Établi APT (Dutchki)" ed25519 sign never
@@ -81,10 +92,10 @@ Chaque changement sur `main` lance les essais, fabrique le paquet, l'installe, l
    ```
 
    La première commande crée une clé sans mot de passe, qui ne sert qu'à signer et n'expire pas. La seconde affiche sa partie privée.
-3. **La donner à GitHub** : Settings → Secrets and variables → Actions → New repository secret, nom `ETABLI_GPG_KEY`, et comme valeur tout ce que la seconde commande a affiché.
-4. **Relancer** : Actions → Essais et publication → Run workflow.
+4. **La donner à GitHub** : Settings → Secrets and variables → Actions → New repository secret, nom `ETABLI_GPG_KEY`, et comme valeur tout ce que la seconde commande a affiché.
+5. **Relancer** : Actions → Essais et publication → Run workflow.
 
-Sans la clé, seul le paquet est publié : `wget -O /tmp/etabli.deb https://dutchki.github.io/etabli/etabli.deb && sudo apt install /tmp/etabli.deb`.
+Sans la clé, le dépôt apt n'est pas publié : la même ligne installe alors le paquet seul, et il faut la relancer pour mettre à jour. Une autre adresse : `ETABLI_SITE_URL`, dans `paquet/site.sh` et `principal/maj.js`.
 
 ## Développer
 

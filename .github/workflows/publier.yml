@@ -45,10 +45,12 @@ jobs:
           command -v apt-ftparchive >/dev/null || sudo apt-get install -y apt-utils
           bash paquet/site.sh site
 
-      - name: Installer le paquet
+      - name: L’installer avec la ligne du README, depuis ce site
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y ./site/etabli.deb weston
+          python3 -m http.server 8123 --directory site >/dev/null 2>&1 &
+          timeout 20 sh -c 'until wget -qO- http://localhost:8123/version.json; do sleep 0.3; done'
+          wget -qO- http://localhost:8123/install | ETABLI_SITE=http://localhost:8123 bash
+          sudo apt-get install -y weston
           etabli --version
 
       - name: Conduire l’application installée, comme une personne

@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# ------------------------------------------------------------------
+#  Installe Établi, vos outils et vos documents au même endroit :
+#    wget -qO- __URL__/install | bash
+#
+#  Ajoute le dépôt d'Établi aux sources d'apt (son adresse, et la clé qui
+#  vérifie la signature des paquets), puis installe l'application. Elle se
+#  met ensuite à jour avec le système. Relancer cette ligne ne gêne rien.
+#
+#  Debian 13, Ubuntu 24.04 ou plus récents, en 64 bits.
+# ------------------------------------------------------------------
+set -euo pipefail
+SITE="${ETABLI_SITE:-__URL__}"   # la variable sert aux essais
+B=$'\e[1m'; R=$'\e[1;31m'; N=$'\e[0m'
+[ -t 1 ] || { B=""; R=""; N=""; }
+dire() { printf '%s\n' "$*"; }
+stop() { printf '%sErreur :%s %s\n' "$R" "$N" "$*" >&2; exit 1; }
+
+dl() { # dl <adresse> <fichier>
+  if command -v wget >/dev/null; then wget -q -O "$2" "$1"
+  elif command -v curl >/dev/null; then curl -fsSL -o "$2" "$1"
+  else stop "il faut wget ou curl : sudo apt install wget"; fi
+}
+
+# Tout est dans une fonction : avec « wget … | bash », bash lit ainsi le script
+# en entier avant de lancer quoi que ce soit (apt ne peut pas en avaler la suite).
+main() {
+  command -v apt-get >/dev/null && command -v dpkg >/dev/null \
+    || stop "Établi s'installe avec apt, sous Debian ou Ubuntu."
+  [ "$(dpkg --print-architecture)" = amd64 ] || stop "Établi n'existe que pour les ordinateurs 64 bits (amd64)."
+  # Avant la 2.4, apt ne lit pas une clé écrite dans le fichier du dépôt.
+  dpkg --compare-versions "$(dpkg-query -W -f='${Version}' apt)" ge 2.4~ \
+    || stop "ce système est trop ancien : il faut Debian 13, Ubuntu 24.04 ou plus récents."
+
+  TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+  dl "$SITE/version.json" "$TMP/version.json" || stop "le site d'Établi ne répond pas : $SITE"
+
+  if [ "$(id -u)" = 0 ]; then SUDO=""
+  else
+    command -v sudo >/dev/null || stop "sudo n'est pas installé. Relancez cette ligne en root."
+    dire "${B}sudo${N} va demander votre mot de passe, pour installer Établi sur cet ordinateur."
+    sudo -n true 2>/dev/null || sudo -v || stop "sudo refusé : rien n'a été changé."
+    SUDO="sudo"
+  fi
+
+  if grep -q '"apt": *true' "$TMP/version.json"; then
+    dl "$SITE/etabli.sources" "$TMP/etabli.sources" || stop "téléchargement impossible : $SITE/etabli.sources"
+    grep -q '^Types: deb' "$TMP/etabli.sources" && grep -q 'BEGIN PGP PUBLIC KEY BLOCK' "$TMP/etabli.sources" \
+      || stop "etabli.sources n'a pas le bon contenu : rien n'a été changé."
+    sed -i "s|^URIs: .*|URIs: $SITE/apt/|" "$TMP/etabli.sources"
+    $SUDO install -m 644 "$TMP/etabli.sources" /etc/apt/sources.list.d/etabli.sources
+    dire "Dépôt ajouté : /etc/apt/sources.list.d/etabli.sources"
+    # Une erreur d'un autre dépôt n'empêche pas d'installer celui-ci.
+    $SUDO apt-get update -q </dev/null || dire "apt a signalé une erreur (lignes « E: » au-dessus) ; l'installation continue."
+    $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y etabli </dev/null
+    SUITE="Il se met à jour avec le système : sudo apt update && sudo apt upgrade"
+  else
+    # Le dépôt signé n'est pas publié : le paquet seul, qu'apt installe avec ses dépendances.
+    dl "$SITE/etabli.deb" "$TMP/etabli.deb" || stop "téléchargement impossible : $SITE/etabli.deb"
+    chmod 755 "$TMP"; chmod 644 "$TMP/etabli.deb"
+    $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y "$TMP/etabli.deb" </dev/null
+    SUITE="Pour le mettre à jour, relancez cette ligne."
+  fi
+
+  dire ""
+  dire "${B}Établi est installé${N} (version $(dpkg-query -W -f='${Version}' etabli)). Il est dans le menu des applications ; dans un terminal : etabli"
+  dire "$SUITE"
+}
+
+main "$@"
