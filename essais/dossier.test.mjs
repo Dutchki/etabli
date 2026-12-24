@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { Dossier, cheminLibre, ecrireFichier, ecrireJSON, lireJSON, nomSur } from '../principal/dossier.js'
@@ -47,4 +47,17 @@ test('une copie par jour, et les plus vieilles s’effacent', async () => {
   assert.ok(await d.garderCopie(f, 'x'))
   for (let i = 0; i < 5; i++) await d.garderCopie(f, 'x', { toujours: true, garder: 3 })
   assert.equal(readdirSync(d.chemin('.historique', 'x')).length, 3)
+})
+
+test('une seule écriture à la fois, et un verrou oublié ne bloque pas', async () => {
+  const d = new Dossier(dossierJetable()), autre = new Dossier(d.racine), verrou = d.chemin('.historique', '.verrou')
+  let dedans = 0
+  const action = async () => { assert.equal(++dedans, 1); await new Promise((ok) => { setTimeout(ok, 2) }); dedans-- }
+  await Promise.all(Array.from({ length: 20 }, (_, i) => (i % 2 ? d : autre).seul(action)))
+  await assert.rejects(d.seul(async () => { throw new Error('raté') }), /raté/)
+  assert.equal(existsSync(verrou), false, 'rien ne reste après une erreur')
+  mkdirSync(d.chemin('.historique'), { recursive: true })
+  writeFileSync(verrou, '')
+  utimesSync(verrou, new Date(Date.now() - 60000), new Date(Date.now() - 60000))
+  assert.equal(await d.seul(async () => 'passé'), 'passé')
 })

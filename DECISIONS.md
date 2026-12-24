@@ -16,3 +16,12 @@ Ce qui a été choisi, et pourquoi. Une décision qui change se corrige ici.
 - **Les CV et les courriers gardent leur propre dessin.** Le système ASALAS habille l'interface, pas les documents envoyés.
 - **Le correcteur orthographique est livré** : sans cela, Chromium irait chercher ses dictionnaires chez Google.
 - **Les polices des documents sont livrées** (équivalents libres de mêmes dimensions) : un courrier tombe pareil sur tous les ordinateurs, sans connexion.
+
+## 24 décembre 2026, Claude dans Établi
+
+- **Un connecteur sur l'ordinateur, pas une adresse sur Internet.** Une adresse marcherait aussi ordinateur éteint, mais il faudrait une copie des CV et des contacts sur un serveur, un compte pour y entrer, et deux copies à tenir égales : le problème qu'Établi règle. Les actions seraient les mêmes ; l'adresse peut venir plus tard.
+- **Claude travaille sur les fichiers, sans ouvrir Établi.** L'application Claude lance ses connecteurs sans écran. Le même programme (Electron, en mode Node) lit les mêmes fichiers, avec le même code.
+- **Il ne supprime rien, n'envoie rien, ne fait pas de PDF.** Le PDF reste le moment où la personne relit. Une copie est gardée avant chaque changement.
+- **Deux changements en même temps se réunissent.** L'écran dit quelle version il avait lue ; si le fichier a changé depuis, les deux sont fusionnés, case par case. Là où les deux ont touché la même case, ce qui est tapé l'emporte, et l'autre version est gardée.
+- **Le protocole est écrit ici, sans dépendance** : une centaine de lignes pour un connecteur d'outils, contre une centaine de paquets. Il est essayé avec les clients officiels à chaque changement de protocole.
+- **L'extension ne contient que l'adresse du programme.** Le connecteur se met à jour avec le paquet, sans rien réinstaller dans Claude.

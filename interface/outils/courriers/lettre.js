@@ -2,6 +2,7 @@
 // Les noms des champs (exp_nom, dst_org, win_x…) sont ceux de l'ancien outil : ses exports se relisent tels quels.
 
 import { proteger } from '../../commun/html.js'
+import { versCourrier } from '../candidatures/modele.js'
 import { APPELS, POLITESSES } from './textes.js'
 import { dateFR, estCandidature } from './resume.js'
 
@@ -44,6 +45,24 @@ export const depuisFiche = (f) => ({
   exp_nom: [f.prenom, f.nom].filter(Boolean).join(' '), exp_qualite: f.qualite, exp_adresse: f.adresse, exp_cp: f.cp, exp_ville: f.ville,
   exp_tel: f.tel, exp_mail: f.mail, exp_web: f.site, sig_nom: [f.prenom, f.nom].filter(Boolean).join(' '),
 })
+
+/** La formule d'appel que demande une civilité : son rang dans APPELS, ou null si le nom n'en a pas. */
+export const appelSelon = (nom) => (/^(madame|mme)\s/i.test(nom) ? 1 : /^(monsieur|m\.|mr)\s/i.test(nom) ? 2 : null)
+/** Un nom de personne sans « Madame » ni « Monsieur » : la lettre et l'enveloppe en ont besoin. */
+export const sansCivilite = (S) => !!S.dst_attn && !!S.dst_attn_first && !/^(madame|monsieur|mme|m\.|mr|maître|me|docteur|dr|mesdames|messieurs)\b/i.test(S.dst_attn.trim())
+
+/** Une adresse de `n` lignes dépasse-t-elle sous la fenêtre de l'enveloppe ? Le calcul suit celui de la feuille. */
+export const adresseDepasse = (S, n) => S.envoi === 'fenetre' && S.win_y + n * Math.min(S.lh, 1.25) * S.fs * (25.4 / 72) > POSTE.zone.y2 + 0.3
+
+/** Un courrier neuf : les habitudes du dernier, l'expéditeur de la fiche, la date du jour ; le destinataire, depuis une candidature. */
+export function nouveauCourrier({ fiche, dernier = null, candidature = null, date }) {
+  const S = normaliser()
+  for (const k of HABITUDES) if (dernier?.[k] !== undefined) S[k] = dernier[k]
+  Object.assign(S, depuisFiche(fiche), { date })
+  if (!S.lieu) S.lieu = fiche.ville
+  return candidature ? pourCandidature(S, candidature) : S
+}
+export const pourCandidature = (S, candidature) => Object.assign(S, versCourrier(candidature), { kind: 'candidature' })
 
 /** Espaces insécables avant : ; ! ?, guillemets français, apostrophes courbes. Le texte tapé ne change pas. */
 export function typoFR(t) {

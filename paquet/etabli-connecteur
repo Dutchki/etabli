@@ -1,0 +1,4 @@
+#!/bin/sh
+# Le connecteur de Claude : ce qu'il peut faire dans Établi, sans ouvrir l'application.
+# L'application Claude lance ce programme et lui parle ; il ne sert à rien dans un terminal.
+ELECTRON_RUN_AS_NODE=1 exec /usr/lib/etabli/etabli /usr/lib/etabli/resources/app/connecteur/serveur.js "$@"

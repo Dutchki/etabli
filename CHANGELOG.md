@@ -12,3 +12,4 @@ La version d'un paquet est la date de son dernier commit (UTC), par exemple `202
 - **Import** des anciens outils, de leurs exports et des PDF.
 - **Paquet Debian** et dépôt apt signé.
 - **Une ligne pour l'installer** : `wget -qO- https://etabli.aslak.fr/install | bash`.
+- **Claude** : un connecteur pour l'application Claude du même ordinateur. Il cherche, lit, écrit un courrier ou un CV, et tient le suivi, sans pouvoir supprimer ni envoyer. Les versions d'avant sont dans « Versions gardées ».

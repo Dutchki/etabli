@@ -2,7 +2,7 @@
 // Tout ce qui est personnel vit ici, en fichiers ordinaires (JSON et PDF) : lisibles sans
 // Établi, faciles à copier. Rien de personnel n'est dans le code ni dans le dépôt.
 
-import { copyFile, mkdir, open, readFile, readdir, rename, rm, stat } from 'node:fs/promises'
+import { copyFile, mkdir, open, readFile, readdir, rename, rm, stat, utimes } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { basename, dirname, extname, join } from 'node:path'
 
@@ -90,8 +90,16 @@ export async function lireJSON(chemin, defaut = null) {
   }
 }
 
+const pause = (ms) => new Promise((ok) => { setTimeout(ok, ms) })
+
+/** Une date, toujours après celle d'avant : deux écritures dans la même milliseconde se distinguent quand même. */
+export const dateApres = (avant) => new Date(Math.max(Date.now(), (Date.parse(avant) || 0) + 1)).toISOString()
+
 export class Dossier {
-  constructor(racine) { this.racine = racine }
+  constructor(racine) {
+    this.racine = racine
+    this.tour = Promise.resolve()
+  }
 
   chemin(...morceaux) { return join(this.racine, ...morceaux) }
 
@@ -99,6 +107,39 @@ export class Dossier {
     await mkdir(this.racine, { recursive: true, mode: 0o700 })
     for (const [nom, texte] of Object.entries(textes)) {
       if (!(await existe(this.chemin(nom)))) await ecrireFichier(this.chemin(nom), texte)
+    }
+  }
+
+  /**
+   * Lire, changer, écrire : une seule fois à la fois dans ce dossier, même entre deux programmes,
+   * l'application et le connecteur de Claude. Ne pas en imbriquer deux : le second attendrait le premier.
+   */
+  seul(action) {
+    const suite = this.tour.then(async () => {
+      const rendre = await this.verrou()
+      try { return await action() } finally { await rendre() }
+    })
+    this.tour = suite.catch(() => {})
+    return suite
+  }
+
+  async verrou() {
+    const chemin = this.chemin(HISTORIQUE, '.verrou')
+    await mkdir(dirname(chemin), { recursive: true })
+    for (const debut = Date.now(); ;) {
+      try {
+        const f = await open(chemin, 'wx', 0o600)
+        await f.close()
+        const vivant = setInterval(() => { const d = new Date(); utimes(chemin, d, d).catch(() => {}) }, 3000)
+        return () => { clearInterval(vivant); return rm(chemin, { force: true }) }
+      } catch (e) {
+        if (e.code !== 'EEXIST') throw e
+      }
+      // Une écriture dure quelques millisecondes : un verrou plus vieux est celui d'un programme arrêté net.
+      const age = await stat(chemin).then((s) => Date.now() - s.mtimeMs, () => 0)
+      if (Math.abs(age) > 10000) await rm(chemin, { force: true })
+      else if (Date.now() - debut > 15000) throw new Error('Le dossier est occupé par une autre écriture : réessayez dans un instant.')
+      else await pause(5 + Math.random() * 15)
     }
   }
 

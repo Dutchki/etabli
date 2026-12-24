@@ -5,6 +5,7 @@ import { readdir } from 'node:fs/promises'
 import { basename, join, sep } from 'node:path'
 import { Candidatures } from './candidatures.js'
 import { ecrireFichier } from './dossier.js'
+import { EXTENSION, ajouterAClaude, etatClaude } from './claude.js'
 import { ouvrirDehors } from './fenetres.js'
 import { analyser, ouvrir } from './import.js'
 import { dejaLa, importer } from './importer.js'
@@ -54,9 +55,9 @@ export function brancherActions({ dossier, bibliotheque, candidatures, fiche, pa
       const doc = await bibliotheque.creer(outil, champs)
       fenetres.adopter(e.sender, doc.id)
       change('documents')
-      return { id: doc.id }
+      return { id: doc.id, modifie: doc.modifie }
     },
-    'documents.ecrire': async (e, id, champs) => { const r = await bibliotheque.ecrire(id, champs); change('documents', e); return r },
+    'documents.ecrire': async (e, id, champs, vu) => { const r = await bibliotheque.ecrire(id, champs, { vu }); change('documents', e); return r },
     'documents.dupliquer': async (e, id, champs) => { const doc = await bibliotheque.dupliquer(id, champs); change('documents'); return { id: doc.id, outil: doc.outil } },
     'documents.supprimer': async (e, id) => {
       const f = fenetres.documents.get(id)
@@ -64,9 +65,9 @@ export function brancherActions({ dossier, bibliotheque, candidatures, fiche, pa
       await bibliotheque.supprimer(id)
       change('documents')
     },
-    'documents.pdf': async (e, id, nom) => {
+    'documents.pdf': async (e, id, nom, donnees) => {
       const octets = await e.sender.printToPDF({ preferCSSPageSize: true, printBackground: true })
-      const r = await bibliotheque.ajouterPdf(id, octets, nom)
+      const r = await bibliotheque.ajouterPdf(id, octets, nom, donnees)
       change('documents')
       return { nom: r.nom }
     },
@@ -76,20 +77,14 @@ export function brancherActions({ dossier, bibliotheque, candidatures, fiche, pa
       montrer(pdf ?? await bibliotheque.chemin(id))
     },
     'documents.versions': (e, id) => bibliotheque.versions(id),
-    'documents.reprendre': async (e, id, rang) => {
-      const donnees = await bibliotheque.reprendre(id, rang)
-      const f = fenetres.documents.get(id)
-      if (f && !f.isDestroyed() && f.webContents !== e.sender) f.webContents.reload()
-      change('documents')
-      return donnees
-    },
+    'documents.reprendre': async (e, id, quoi) => { const donnees = await bibliotheque.reprendre(id, quoi); change('documents'); return donnees },
     'documents.carnet': async () => Candidatures.carnet(await candidatures.lire(), (await bibliotheque.lister()).filter((d) => d.outil === 'courriers')),
 
     // ---------- les candidatures ----------
     'candidatures.lire': () => candidatures.lire(),
-    'candidatures.ecrire': async (e, etat) => {
-      const r = await candidatures.modifier((avant) => { for (const k of Object.keys(avant)) delete avant[k]; Object.assign(avant, etat) })
-      change('candidatures', e)
+    'candidatures.ecrire': async (e, etat, vu) => {
+      const r = await candidatures.remplacer(etat, vu)
+      if (!r.conflit) change('candidatures', e)
       return r
     },
     'candidatures.noterEnvoi': async (e, id, texte) => { const r = await candidatures.noterEnvoi(id, { texte }); change('candidatures'); return r },
@@ -187,6 +182,11 @@ export function brancherActions({ dossier, bibliotheque, candidatures, fiche, pa
       for (const quoi of ['documents', 'candidatures', 'pages', 'fichiers', 'fiche']) change(quoi)
       return r
     },
+
+    // ---------- Claude ----------
+    'claude.etat': () => etatClaude(app.getPath('userData')),
+    'claude.ajouter': () => ajouterAClaude(),
+    'claude.montrer': () => montrer(EXTENSION),
 
     // ---------- l'application ----------
     'app.infos': async () => ({ version, electron: process.versions.electron, dossier: dossier.racine.replace(app.getPath('home'), '~'), theme: reglages.lire('theme', 'auto'), abimes: bibliotheque.abimes }),

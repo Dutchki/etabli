@@ -2,6 +2,7 @@
 
 import { appeler, quand } from '../../commun/api.js'
 import { confirmer, erreur, message, saisir, tenter } from '../../commun/dialogue.js'
+import { fusionner } from '../../commun/fusion.js'
 import { $, attendre, boutons, html, pluriel, poser } from '../../commun/html.js'
 import { nouveau, ouvrir as ouvrirDocument } from '../../documents/actions.js'
 import * as m from './modele.js'
@@ -15,17 +16,36 @@ const nomCite = (t) => /^(.+?\.pdf)\b/i.exec(String(t).trim())?.[1] ?? null
 
 export async function monter(vue, parametre) {
   let etat = await appeler('candidatures.lire')
+  let vu = structuredClone(etat) // le suivi tel qu'il était dans le dossier la dernière fois
   let docs = [], fiche = await appeler('fiche.lire')
   const lireDocs = async () => { docs = (await appeler('documents.lister')).filter((d) => d.candidature) }
   await lireDocs()
   const filtre = { groupe: 'tout', q: '', categorie: '', tri: 'suivi' }
   let toutVoir = false
   let ouverte = null, edition = false, tiroir = null
+  let depart = null // la fiche quand son formulaire s'est ouvert
 
   // ---------- l'état : chaque changement s'enregistre tout de suite, et peut s'annuler ----------
   const pile = []
   let enCours = Promise.resolve(), enAttente = false
-  const enregistrer = () => { enAttente = false; enCours = appeler('candidatures.ecrire', etat).catch(erreur); return enCours }
+  const enregistrer = () => { enAttente = false; enCours = enCours.then(ecrire).catch(erreur); return enCours }
+  async function ecrire() {
+    for (;;) {
+      const r = await appeler('candidatures.ecrire', etat, vu.savedAt ?? null)
+      if (!r.conflit) { vu = r; return }
+      reunir(r.conflit)
+    }
+  }
+  /** Le dossier a changé (Claude a noté un appel) : on garde ce qui est à l'écran, et on y ajoute ce qui vient d'arriver. */
+  function reunir(dossier) {
+    etat = m.normaliser(fusionner(vu, etat, dossier))
+    vu = dossier
+    pile.length = 0 // « Annuler » reviendrait aussi sur ce que Claude vient d'écrire
+    rendre()
+    rafraichirFiche()
+  }
+  /** Redessine la fiche ouverte, sauf si on est en train d'y écrire. */
+  const rafraichirFiche = () => { if (ouverte && !edition && !tiroir.contains(document.activeElement?.closest('input, textarea'))) rendreFiche() }
   const dansUnInstant = attendre(enregistrer, 500)
   const enregistrerBientot = () => { enAttente = true; dansUnInstant() }
   const trouver = (id) => etat.candidatures.find((c) => c.id === id)
@@ -41,7 +61,7 @@ export async function monter(vue, parametre) {
   }
   function annuler() {
     const avant = pile.pop()
-    if (!avant) return
+    if (!avant) return message('Le suivi a changé depuis : modifiez la fiche à la main.')
     etat = m.normaliser(JSON.parse(avant))
     enregistrer()
     rendre()
@@ -174,6 +194,7 @@ export async function monter(vue, parametre) {
   function rendreFiche() {
     const c = trouver(ouverte)
     if (!c) return fermer()
+    if (edition) depart = structuredClone(c)
     const defile = $('.as-fenetre__corps', tiroir)?.scrollTop ?? 0
     poser(tiroir, html`<div class="as-fenetre__barre"><p class="as-fenetre__chemin">${[c.code, c.categorie, c.priorite && `priorité ${c.priorite}`].filter(Boolean).join(' · ') || 'candidature'}</p><button class="as-fenetre__fermer" type="button" data-faire="fermer">Fermer (Échap)</button></div>
       <div class="as-fenetre__corps"><h2 id="fiche-titre">${c.org || 'Sans nom'}</h2>${c.entite && html`<p class="ca-doux" style="margin-top:var(--px-1)">${c.entite}</p>`}${edition ? formulaire(c) : lecture(c)}</div>`)
@@ -206,7 +227,7 @@ export async function monter(vue, parametre) {
         ${c.web && html`<dt>Site</dt><dd>${lien(/^https?:/i.test(c.web) ? c.web : `https://${c.web}`, c.web.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</dd>`}</dl></section>
 
       <section class="ca-joints"><h3>Documents</h3>
-        ${courriers.length > 0 && html`<ul class="et-liste">${courriers.map((x) => html`<li class="et-ligne"><button class="et-ligne__texte" type="button" data-faire="document" data-id="${x.id}"><b>${x.sousTitre || x.titre}</b><span>Courrier à modifier dans Établi · ${quand(x.modifie, { heure: false })}</span></button>
+        ${courriers.length > 0 && html`<ul class="et-liste">${courriers.map((x) => html`<li class="et-ligne"><button class="et-ligne__texte" type="button" data-faire="document" data-id="${x.id}"><b>${x.sousTitre || x.titre}</b><span>${x.par === 'claude' ? 'Écrit par Claude, à relire' : 'Courrier à modifier dans Établi'} · ${quand(x.modifie, { heure: false })}</span></button>
           <div class="et-ligne__actions">${x.pdf && html`<button class="et-lien" type="button" data-faire="pdf-document" data-id="${x.id}">PDF</button>`}<button class="et-lien et-lien--doux" type="button" data-faire="envoye" data-id="${x.id}">Noter l’envoi</button></div></li>`)}</ul>`}
         ${c.fichiers.length > 0 && html`<ul class="et-liste" style="border-top:0">${c.fichiers.map((f) => html`<li class="et-ligne"><button class="et-ligne__texte" type="button" data-faire="fichier" data-chemin="${f.chemin}"><b>${c.documents.find((t) => nomCite(t) === f.nom) ?? f.nom}</b></button>
           <div class="et-ligne__actions"><button class="et-lien et-lien--doux" type="button" data-faire="montrer" data-chemin="${f.chemin}">Montrer</button><button class="et-lien et-lien--doux" type="button" data-faire="retirer" data-chemin="${f.chemin}">Retirer</button></div></li>`)}</ul>`}
@@ -318,13 +339,15 @@ export async function monter(vue, parametre) {
         message(`Ajouté à l’historique${nouveauStatut ? ` · statut : ${m.STATUTS[nouveauStatut]}` : ''}`, ['Annuler', annuler])
       } else if (e.target.id === 'edition') {
         edition = false
-        modifier(() => Object.assign(c(), {
+        const saisie = {
           org: f.org.value.trim() || 'Sans nom', destinataire: { nom: f.nom.value.trim(), fonction: f.fonction.value.trim() }, statut: f.statut.value,
           ...Object.fromEntries(['entite', 'categorie', 'code', 'priorite', 'adresse', 'web', 'canal', 'notes', 'resumeBilan'].map((k) => [k, f[k].value.trim()])),
           tels: avecPrecision(f.tels.value, 'num'), emails: avecPrecision(f.emails.value, 'addr'), envoi: f.envoi.value, envoiApprox: f.envoiApprox.checked && !!f.envoi.value,
           documents: lignes(f.documents.value), verifier: lignes(f.verifier.value),
           sources: lignes(f.sources.value).map((l) => { const i = l.lastIndexOf(' | '); return i < 0 ? { titre: '', url: l } : { titre: l.slice(0, i).trim(), url: l.slice(i + 3).trim() } }),
-        }), 'Fiche enregistrée')
+        }
+        // Seulement ce qui a été changé dans le formulaire : la fiche a pu bouger pendant qu'il était ouvert.
+        modifier(() => Object.assign(c(), fusionner(depart, { ...depart, ...saisie }, c())), 'Fiche enregistrée')
       }
     })
   }
@@ -382,10 +405,10 @@ export async function monter(vue, parametre) {
   return {
     pdf,
     actualiser: async (quoi) => {
-      if (quoi === 'candidatures') { await enCours; etat = await appeler('candidatures.lire'); rendre() }
+      if (quoi === 'candidatures') { await enCours; const dossier = await appeler('candidatures.lire'); if (dossier.savedAt !== vu.savedAt) reunir(dossier) }
       if (quoi === 'documents') await lireDocs()
       if (quoi === 'fiche') { fiche = await appeler('fiche.lire'); rendre() }
-      if (ouverte && !edition && !tiroir.contains(document.activeElement?.closest('input, textarea'))) rendreFiche()
+      rafraichirFiche()
     },
     finir: async () => { document.activeElement?.blur?.(); dansUnInstant.annuler(); await (enAttente ? enregistrer() : enCours) },
     quitter: () => { tiroir?.remove() },

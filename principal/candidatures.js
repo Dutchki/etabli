@@ -4,34 +4,56 @@
 import { copyFile, mkdir, stat } from 'node:fs/promises'
 import { basename, extname, relative, sep } from 'node:path'
 import { ajouterEvenement, aujourdhui, normaliser } from '../interface/outils/candidatures/modele.js'
-import { cheminLibre, ecrireFichier, ecrireJSON, existe, lireJSON, nomSur } from './dossier.js'
+import { cheminLibre, dateApres, ecrireFichier, ecrireJSON, existe, lireJSON, nomSur } from './dossier.js'
 
 export class Candidatures {
   constructor(dossier) {
     this.dossier = dossier
     this.chemin = dossier.chemin('Candidatures', 'candidatures.json')
-    this.tour = Promise.resolve()
+    this.mtime = null // celui de notre dernière écriture : le reste vient d'ailleurs
   }
 
   async lire() { return normaliser(await lireJSON(this.chemin)) }
 
+  /** Écrit tel quel. Pour changer ce qui est là : `modifier`, `remplacer`. */
   async ecrire(etat) {
-    const propre = { ...normaliser(etat), savedAt: new Date().toISOString() }
+    const propre = normaliser(etat)
+    propre.savedAt = dateApres(propre.savedAt)
     await this.dossier.garderCopie(this.chemin, 'candidatures')
     await ecrireJSON(this.chemin, propre)
+    this.mtime = (await stat(this.chemin)).mtimeMs
     return propre
   }
 
   /** Lire, changer, écrire : l'un après l'autre, jamais deux à la fois. */
-  modifier(action) {
-    const suite = this.tour.catch(() => {}).then(async () => {
+  modifier(action, { pourClaude = false } = {}) {
+    return this.dossier.seul(async () => {
       const etat = await this.lire()
       const retour = await action(etat)
+      if (pourClaude) await this.dossier.garderCopie(this.chemin, 'candidatures', { toujours: true, motif: 'avant-claude', garder: 50 })
       await this.ecrire(etat)
       return retour
     })
-    this.tour = suite
-    return suite
+  }
+
+  /**
+   * Tout le suivi, tel que l'écran l'a. `vu` : la date de celui qu'il avait lu. S'il a changé depuis (Claude y a écrit),
+   * rien n'est enregistré : l'état du fichier est renvoyé dans `conflit`, pour que l'écran réunisse les deux.
+   */
+  remplacer(etat, vu) {
+    return this.dossier.seul(async () => {
+      const avant = await this.lire()
+      if (vu !== undefined && (avant.savedAt ?? null) !== vu) return { conflit: avant }
+      return this.ecrire({ ...etat, savedAt: avant.savedAt })
+    })
+  }
+
+  /** Le fichier a-t-il changé sans passer par nous, depuis la dernière fois ? */
+  async aChange() {
+    const mtime = await stat(this.chemin).then((s) => s.mtimeMs, () => null)
+    if (mtime === this.mtime) return false
+    this.mtime = mtime
+    return true
   }
 
   /** Un courrier envoyé à cette structure : une ligne d'historique, et le statut qui suit. */

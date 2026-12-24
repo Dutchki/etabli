@@ -8,6 +8,7 @@ Vos outils et vos documents au même endroit, sous Linux : un rédacteur de cour
 - **Chaque document a son PDF à côté**, à son nom. Chaque PDF déjà fait est gardé avec le contenu qui a servi à le faire.
 - **Une recherche** dans le texte des courriers et des CV, les fiches, les pages et les noms de fichiers.
 - **Une adresse saisie une fois** : d'une candidature, « Écrire un courrier » ouvre la lettre avec le destinataire rempli.
+- **Claude peut y travailler avec vous** : il cherche dans vos documents, écrit un brouillon à sa place, et note un appel dans le suivi.
 
 ## Installer
 
@@ -52,6 +53,29 @@ Au premier lancement, **Importer** cherche dans Téléchargements, Documents et 
 Il montre ce qu'il a trouvé, met de côté les doubles et les versions plus anciennes, et copie ce que vous cochez. Les fichiers d'origine ne bougent pas ; la liste de ceux qui ne servent plus s'affiche à la fin.
 
 **Une page modifiée dans Firefox après son téléchargement** garde ces modifications dans Firefox, pas dans le fichier : exportez-la d'abord, puis importez l'export.
+
+## Travailler avec Claude
+
+Dans **Réglages → Claude**, « Ajouter Établi à Claude » ouvre l'[application Claude pour Linux](https://code.claude.com/docs/en/desktop-linux), qui propose d'installer le connecteur. Ensuite, depuis une conversation, Claude peut :
+
+- chercher dans vos courriers, vos CV et vos fiches, et les lire ;
+- écrire ou modifier un courrier ou un CV : l'adresse vient de la candidature, l'expéditeur de votre fiche ;
+- noter un appel ou une réponse dans le suivi, et fixer la suite.
+
+Il ne peut rien supprimer ni envoyer, et ne fait pas de PDF : ce qu'il écrit est marqué « par Claude, à relire ». Avant chaque modification, la version d'avant est gardée : dans **Plus → Versions gardées** pour un document, dans `.historique/candidatures` pour le suivi. Si le document est ouvert, sa fenêtre suit, et ce que vous tapez en même temps reste.
+
+Le connecteur tourne sur votre ordinateur : il répond quand l'ordinateur est allumé et l'application Claude ouverte. **Ce que Claude lit entre dans la conversation**, comme si vous l'aviez collé. Les pages ajoutées restent hors de sa portée.
+
+<details><summary>Sans l'extension, ou avec Claude Code</summary>
+
+- **Claude Code** : `claude mcp add --scope user etabli -- /usr/bin/etabli-connecteur` ajoute le connecteur à tous vos projets.
+- **L'application Claude, à la main** : dans `~/.config/Claude/claude_desktop_config.json`, puis relancez-la :
+
+  ```json
+  { "mcpServers": { "etabli": { "command": "/usr/bin/etabli-connecteur" } } }
+  ```
+
+</details>
 
 ## Où sont vos fichiers
 

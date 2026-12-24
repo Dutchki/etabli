@@ -5,20 +5,24 @@ import { Atelier, Feuille } from '../../commun/atelier.js'
 import { confirmer, message, tenter } from '../../commun/dialogue.js'
 import { $, $$, boutons, html, pluriel, poser } from '../../commun/html.js'
 import { versions } from '../../documents/actions.js'
-import { cherche, sansAccents, versCourrier } from '../candidatures/modele.js'
-import { DESTINATAIRE, HABITUDES, POSTE, PX_PAR_MM, aCompleter, cssImpression, depuisFiche, estCandidature, lieuEtDate, nombreMots, normaliser, rendre, texteBrut } from './lettre.js'
+import { aujourdhui, cherche, sansAccents } from '../candidatures/modele.js'
+import { DESTINATAIRE, POSTE, PX_PAR_MM, aCompleter, appelSelon, cssImpression, depuisFiche, estCandidature, lieuEtDate, nombreMots, normaliser, nouveauCourrier, pourCandidature, rendre, sansCivilite, texteBrut } from './lettre.js'
 import { dateFR, nomAuto, nomPdf, phrasesCoupees, recoller, resume } from './resume.js'
 import { APPELS, MENTIONS, MODELES, POLITESSES } from './textes.js'
 
 const demande = Object.fromEntries(new URLSearchParams(location.search))
-const auj = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 
 let S = normaliser()
 let candidature = null // la fiche liée : { id, org }
 let lignesAdresse = 0
+let depart = 'Pas encore enregistré' // ce que dit la barre à l'ouverture
 
 const etat = $('#etat')
-const atelier = new Atelier('courriers', () => ({ ...resume(S), donnees: S, candidature: candidature?.id ?? '' }), { id: demande.id ?? null, surEtat: (t) => { etat.textContent = [candidature && `Candidature : ${candidature.org}`, t].filter(Boolean).join(' · ') } })
+const atelier = new Atelier('courriers', () => ({ ...resume(S), donnees: S, candidature: candidature?.id ?? '' }), {
+  id: demande.id ?? null,
+  surEtat: (t) => { etat.textContent = [candidature && `Candidature : ${candidature.org}`, t].filter(Boolean).join(' · ') },
+  recevoir: (donnees) => { S = normaliser(donnees); remplir(); redessiner() },
+})
 const feuille = new Feuille({ scene: $('#scene'), boite: $('#boite'), echelle: $('#echelle'), feuille: $('#sheet'), zoom: $('#zoom') })
 
 // ---------- au départ ----------
@@ -26,20 +30,19 @@ async function charger() {
   if (demande.id) {
     const doc = await appeler('documents.lire', demande.id)
     S = normaliser(doc.donnees)
+    atelier.connaitre(doc)
+    depart = doc.par === 'claude' ? 'Écrit par Claude, à relire' : ''
     if (doc.candidature) candidature = await fiche(doc.candidature)
     return
   }
   const [identite, docs] = await Promise.all([appeler('fiche.lire'), appeler('documents.lister')])
   const dernier = docs.find((d) => d.outil === 'courriers')
-  if (dernier) { const { donnees } = await appeler('documents.lire', dernier.id); for (const k of HABITUDES) if (donnees[k] !== undefined) S[k] = donnees[k] }
-  Object.assign(S, depuisFiche(identite))
-  if (!S.lieu) S.lieu = identite.ville
+  S = nouveauCourrier({ fiche: identite, dernier: dernier && (await appeler('documents.lire', dernier.id)).donnees, date: aujourdhui() })
   if (demande.modele) {
     const { donnees } = await appeler('documents.lire', demande.modele)
-    S = normaliser(donnees)
+    S = normaliser({ ...donnees, date: S.date })
     for (const k of [...DESTINATAIRE, 'pdf_nom']) S[k] = ''
   }
-  S.date = auj()
   if (demande.candidature) await lier(demande.candidature)
 }
 async function fiche(id) {
@@ -48,8 +51,7 @@ async function fiche(id) {
 }
 async function lier(id) {
   candidature = await fiche(id)
-  if (!candidature) return
-  Object.assign(S, versCourrier(candidature.complete), { kind: 'candidature' })
+  if (candidature) pourCandidature(S, candidature.complete)
 }
 
 // ---------- la feuille ----------
@@ -153,7 +155,6 @@ const CONSEILS = {
   classique: html`<p><b>Pliez en trois</b> sur les deux repères, et écrivez l’adresse sur l’enveloppe.</p>`,
   pdf: html`<p>Aucun repère imprimé : pour un e-mail, un formulaire en ligne ou une grande enveloppe.</p>`,
 }
-const CIVILITE = /^(madame|monsieur|mme|m\.|mr|maître|me|docteur|dr|mesdames|messieurs)\b/i
 function resumer() {
   const r = resume(S), n = nombreMots(S.corps)
   $('#nom').textContent = S.dst_org || S.dst_attn || S.objet ? [r.titre, S.objet].filter((x, i, l) => x && l.indexOf(x) === i).join(' · ') : 'Nouveau courrier'
@@ -170,7 +171,7 @@ function resumer() {
   $('#r-page').textContent = `${valeurDe('fs', S.fs)}, interligne ${valeurDe('lh', S.lh)}`
   poser($('#conseils'), CONSEILS[S.envoi] ?? '')
   $('#pdf-nom').placeholder = nomAuto(S)
-  $('#civilite').textContent = S.dst_attn && S.dst_attn_first && !CIVILITE.test(S.dst_attn.trim()) ? 'Ajoutez « Madame » ou « Monsieur » devant le nom.' : ''
+  $('#civilite').textContent = sansCivilite(S) ? 'Ajoutez « Madame » ou « Monsieur » devant le nom.' : ''
   for (const el of $$('[data-si]')) el.hidden = S.envoi !== el.dataset.si
   for (const el of $$('[data-sauf]')) el.hidden = S.envoi === el.dataset.sauf
 }
@@ -193,7 +194,7 @@ $('form').addEventListener('input', (e) => {
   if (k === 'appel_custom') rendrePolitesses()
   // Le nom commence par une civilité : la formule d'appel suit, si elle est encore celle du départ.
   if (k === 'dst_attn' && [0, 1, 2].includes(S.appel_idx)) {
-    const suit = /^(madame|mme)\s/i.test(el.value) ? 1 : /^(monsieur|m\.|mr)\s/i.test(el.value) ? 2 : null
+    const suit = appelSelon(el.value)
     if (suit !== null && suit !== S.appel_idx) { S.appel_idx = suit; $('#appel').value = String(suit); rendrePolitesses() }
   }
   change()
@@ -264,9 +265,8 @@ boutons(document.body, {
   repartir: enregistre((id) => appeler('documents.ouvrir', 'courriers', { nouveau: 1, modele: id })),
   montrer: enregistre((id) => appeler('documents.montrer', id)),
   versions: enregistre(async (id) => {
-    const l = await appeler('documents.versions', id)
-    if (!l.length) return message('Pas encore de PDF pour ce courrier')
-    await versions({ id, titre: resume(S).titre }, { apres: (donnees) => { S = normaliser(donnees); remplir(); redessiner() } })
+    if (!(await appeler('documents.versions', id)).length) return message('Pas encore de version gardée : il y en a une à chaque PDF')
+    await versions({ id, titre: resume(S).titre })
   }),
   'ajouter-pj': () => { S.pj.push(''); rendrePj(); $$('[data-pj]').at(-1).focus(); atelier.touche() },
   'retirer-pj': (b) => { S.pj.splice(+b.dataset.i, 1); rendrePj(); change() },
@@ -282,7 +282,7 @@ await tenter(charger)()
 remplir()
 redessiner()
 if (!S.exp_nom) $('#b-expediteur').open = true
-atelier.surEtat(demande.id ? '' : 'Pas encore enregistré')
+atelier.surEtat(depart)
 if (demande.candidature || demande.modele) atelier.touche()
 document.fonts.ready.then(redessiner)
 document.fonts.addEventListener('loadingdone', () => rendreFeuille())

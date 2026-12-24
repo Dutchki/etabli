@@ -2,18 +2,22 @@
 
 import { appeler, sur } from './api.js'
 import { message } from './dialogue.js'
+import { fusionner } from './fusion.js'
 import { $$, attendre } from './html.js'
 
 /**
  * @param {string} outil  « courriers » ou « cv »
  * @param {() => { titre: string, sousTitre: string, nomFichier: string, donnees: object, candidature?: string }} contenu
+ * @param {(donnees: object) => void} options.recevoir  affiche un contenu venu d'ailleurs : Claude a écrit dans ce document
  */
 export class Atelier {
-  constructor(outil, contenu, { id = null, surEtat = () => {} } = {}) {
-    Object.assign(this, { outil, contenu, id, surEtat })
+  constructor(outil, contenu, { id = null, surEtat = () => {}, recevoir } = {}) {
+    Object.assign(this, { outil, contenu, id, surEtat, recevoir })
+    this.vu = null // le document tel qu'il était dans le dossier la dernière fois : { modifie, donnees }
     this.change = false
     this.tour = Promise.resolve()
     this.bientot = attendre(() => this.enregistrer(), 700)
+    sur('documents', () => this.regarder().catch(() => {}))
     sur('avant-fermeture', async () => { try { document.activeElement?.blur?.(); await this.enregistrer() } finally { appeler('fenetre.prete') } })
     document.addEventListener('click', (e) => { for (const m of $$('details.et-menu[open]')) if (!m.contains(e.target) || e.target.closest('.et-menu__volet button')) m.open = false })
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') for (const m of $$('details.et-menu[open]')) m.open = false })
@@ -33,9 +37,11 @@ export class Atelier {
     this.change = false
     this.tour = this.tour.catch(() => {}).then(async () => {
       try {
-        if (this.id) await appeler('documents.ecrire', this.id, this.contenu())
+        if (this.id) await this.ecrire()
         else {
-          this.id = (await appeler('documents.creer', this.outil, this.contenu())).id
+          const c = this.contenu(), doc = await appeler('documents.creer', this.outil, c)
+          this.id = doc.id
+          this.connaitre({ modifie: doc.modifie, donnees: c.donnees })
           history.replaceState(null, '', `?id=${this.id}`)
         }
         const d = new Date()
@@ -48,6 +54,41 @@ export class Atelier {
     return this.tour
   }
 
+  connaitre({ modifie, donnees }) { this.vu = { modifie, donnees: structuredClone(donnees) } }
+
+  async ecrire() {
+    for (;;) {
+      const c = this.contenu(), envoye = structuredClone(c.donnees)
+      const r = await appeler('documents.ecrire', this.id, c, this.vu?.modifie)
+      if (!r.conflit) return this.connaitre({ modifie: r.modifie, donnees: envoye })
+      // Le document a changé ailleurs pendant qu'on tapait : on réunit les deux, et on recommence.
+      const reuni = fusionner(this.vu.donnees, structuredClone(this.contenu().donnees), r.conflit.donnees)
+      this.connaitre(r.conflit)
+      this.afficher(reuni)
+      message(`${r.conflit.par === 'claude' ? 'Claude a changé ce document' : 'Ce document a changé ailleurs'} en même temps que vous : les deux sont réunis. L’autre version est dans « Versions gardées ».`)
+    }
+  }
+
+  /** Le dossier a changé : si c'est ce document, la fenêtre suit. */
+  async regarder() {
+    if (!this.id || !this.vu) return
+    await this.tour
+    const doc = await appeler('documents.lire', this.id)
+    if (doc.modifie === this.vu.modifie) return
+    if (this.change) return this.enregistrer() // une frappe attend : l'enregistrement réunira les deux
+    const avant = structuredClone(this.contenu().donnees)
+    this.connaitre(doc)
+    this.afficher(doc.donnees)
+    if (doc.par === 'claude') message('Claude a modifié ce document', ['Revenir à la version d’avant', () => { this.afficher(avant); this.touche() }])
+  }
+
+  /** Le curseur reste où il était, si sa case est toujours là. */
+  afficher(donnees) {
+    const a = document.activeElement, place = a?.selectionStart != null ? [a.selectionStart, a.selectionEnd] : null
+    this.recevoir(donnees)
+    if (place && a.isConnected) a.setSelectionRange(...place)
+  }
+
   /** Le PDF : rangé à côté du document, et gardé dans l'historique avec son contenu. */
   async pdf(nom, ...actions) {
     if (!this.id) this.change = true
@@ -57,7 +98,7 @@ export class Atelier {
     const avant = document.title
     document.title = nom
     try {
-      const r = await appeler('documents.pdf', this.id, nom)
+      const r = await appeler('documents.pdf', this.id, nom, this.contenu().donnees)
       message(`${r.nom} est rangé`, ['Ouvrir', () => appeler('documents.ouvrirPdf', this.id)], ['Montrer', () => appeler('documents.montrer', this.id)], ...actions)
       return r
     } finally { document.title = avant }

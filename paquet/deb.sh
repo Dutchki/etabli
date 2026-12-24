@@ -14,6 +14,7 @@ OUT=$(mkdir -p "${1:-sortie}" && cd "${1:-sortie}" && pwd)
 cd "$(dirname "$0")/.."
 
 E=node_modules/electron/dist
+command -v zip >/dev/null || { echo "Il manque zip : sudo apt install zip" >&2; exit 1; }
 [ -x "$E/electron" ] || { echo "Electron manque : npm ci && npx --no install-electron" >&2; exit 1; }
 VERSION="${ETABLI_VERSION:-$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y.%m.%d.%H%M 2>/dev/null || true)}"
 [ -n "$VERSION" ] || VERSION=$(date -u +%Y.%m.%d.%H%M)
@@ -30,12 +31,19 @@ find "$L/locales" -type f ! -name 'fr.pak' ! -name 'en-US.pak' -delete
 
 # Établi : le code, l'interface, et sa version
 install -d "$A"
-cp -r principal pont interface dictionnaires "$A/"
+cp -r principal pont interface dictionnaires connecteur "$A/"
 ETABLI_VERSION="$VERSION" node -e '
   const p = JSON.parse(require("fs").readFileSync("package.json", "utf8"))
   const garder = Object.fromEntries(["name", "productName", "description", "homepage", "author", "license", "type", "main", "desktopName"].map((k) => [k, p[k]]))
   process.stdout.write(JSON.stringify({ ...garder, version: process.env.ETABLI_VERSION.split(".").slice(0, 3).map(Number).join("."), etabli: { version: process.env.ETABLI_VERSION } }, null, 1) + "\n")
 ' > "$A/package.json"
+
+# Le connecteur de Claude : la commande, et l'extension que l'application Claude installe
+cp paquet/etabli-connecteur "$R/usr/bin/etabli-connecteur"
+X="$R/extension"; mkdir "$X"
+ETABLI_VERSION="$VERSION" node paquet/extension.mjs "$X"
+(cd "$X" && zip -qX9 "$L/resources/etabli.mcpb" manifest.json icon.png etabli-connecteur)
+rm -rf "$X"
 
 # La commande, le lanceur, les icônes
 ln -s ../lib/etabli/etabli "$R/usr/bin/etabli"
@@ -57,7 +65,7 @@ FIN
 
 find "$R" -type d -exec chmod 755 {} +
 find "$R" -type f -exec chmod 644 {} +
-chmod 755 "$L/etabli" "$L/chrome_crashpad_handler"
+chmod 755 "$L/etabli" "$L/chrome_crashpad_handler" "$R/usr/bin/etabli-connecteur"
 # Le bac à sable de Chromium : ce droit lui suffit là où le noyau refuse les espaces de noms aux comptes ordinaires.
 chmod 4755 "$L/chrome-sandbox"
 
@@ -78,7 +86,8 @@ Description: vos outils et vos documents au même endroit
  qui garde ses données et range ce qu'elle produit.
  .
  Chaque document est un fichier ordinaire dans ~/Documents/Etabli, avec son
- PDF à côté. Rien ne quitte l'ordinateur.
+ PDF à côté. Un connecteur permet à l'application Claude d'y chercher et d'y
+ écrire, si on le lui ajoute.
 FIN
 
 F="$OUT/etabli_${VERSION}_amd64.deb"

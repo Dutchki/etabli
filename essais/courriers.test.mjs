@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DEFAUTS, POSTE, aCompleter, cssImpression, normaliser, rendre, textePolitesse, texteBrut, typoFR, villePostale } from '../interface/outils/courriers/lettre.js'
+import { DEFAUTS, POSTE, aCompleter, adresseDepasse, cssImpression, normaliser, rendre, textePolitesse, texteBrut, typoFR, villePostale } from '../interface/outils/courriers/lettre.js'
 import { dateFR, nomPdf, phrasesCoupees, recoller, resume } from '../interface/outils/courriers/resume.js'
 import { APPELS, MODELES, POLITESSES } from '../interface/outils/courriers/textes.js'
 import { courrier } from './exemples.mjs'
@@ -66,4 +66,9 @@ test('le texte brut, dans l’ordre d’une lettre', () => {
   const ordre = ['Camille MARTIN', 'Madame Jeanne DURAND', 'Lyon, le 5 décembre 2026', 'Objet : Demande de stage', 'Madame,', 'Votre atelier', 'Veuillez agréer'].map((x) => t.indexOf(x))
   assert.deepEqual(ordre, [...ordre].sort((a, b) => a - b))
   assert.ok(ordre.every((i) => i >= 0))
+})
+
+test('une adresse de cinq lignes tient dans la fenêtre ; de six, seulement si on la remonte', () => {
+  const S = normaliser(courrier())
+  assert.deepEqual([adresseDepasse(S, 5), adresseDepasse(S, 6), adresseDepasse({ ...S, win_y: 50 }, 6), adresseDepasse({ ...S, envoi: 'pdf' }, 9)], [false, true, false, false])
 })

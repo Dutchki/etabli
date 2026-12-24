@@ -2,7 +2,7 @@
 
 import { appeler, quand } from '../commun/api.js'
 import { confirmer, message, saisir, tenter } from '../commun/dialogue.js'
-import { $, boutons, html, poser } from '../commun/html.js'
+import { $, boutons, html, pluriel, poser } from '../commun/html.js'
 
 export const GENRES = { courriers: 'Courrier', cv: 'CV' }
 
@@ -17,7 +17,7 @@ export async function nouveauCV() {
 
 export const ligne = (d, { date = true } = {}) => html`
   <li class="et-ligne" data-doc="${d.id}">
-    <button class="et-ligne__texte" type="button" data-faire="ouvrir"><b>${d.titre}</b><span><span class="et-genre" style="display:inline">${GENRES[d.outil]}</span>${d.sousTitre && ` · ${d.sousTitre}`}</span></button>
+    <button class="et-ligne__texte" type="button" data-faire="ouvrir"><b>${d.titre}</b><span><span class="et-genre" style="display:inline">${GENRES[d.outil]}</span>${d.par === 'claude' && ' · par Claude, à relire'}${d.sousTitre && ` · ${d.sousTitre}`}</span></button>
     <div class="et-ligne__actions">
       ${date && html`<span class="et-ligne__date">${quand(d.modifie, { heure: false })}</span>`}
       <button class="et-lien" type="button" data-faire="pdf" ${d.pdf ? html`title="Ouvrir le PDF, fait ${quand(d.pdf.date)}"` : html`style="visibility:hidden"`}>PDF</button>
@@ -25,7 +25,7 @@ export const ligne = (d, { date = true } = {}) => html`
         <button type="button" data-faire="montrer">Montrer dans le dossier</button>
         ${d.outil === 'courriers' && html`<button type="button" data-faire="repartir">Repartir de ce courrier<small>Le même texte, pour quelqu’un d’autre</small></button>`}
         ${d.outil === 'cv' && html`<button type="button" data-faire="dupliquer">Dupliquer<small>Pour une autre version de ce CV</small></button>`}
-        <button type="button" data-faire="versions" ${d.exports ? '' : 'disabled'}>PDF déjà faits<small>${d.exports ? `${d.exports} gardé${d.exports > 1 ? 's' : ''}, avec leur contenu` : 'Aucun pour l’instant'}</small></button>
+        <button type="button" data-faire="versions" ${d.exports || d.copies ? '' : 'disabled'}>Versions gardées<small>${[d.exports && `${d.exports} PDF`, d.copies && pluriel(d.copies, 'autre version', 'autres versions')].filter(Boolean).join(', ') || 'Une à chaque PDF'}</small></button>
         <hr>
         <button type="button" data-faire="supprimer">Supprimer<small>Le document et ses PDF vont à la corbeille</small></button>
       </div></details>
@@ -60,19 +60,19 @@ async function supprimer(d) {
   message(`« ${d.titre} » est à la corbeille`)
 }
 
-/** Les PDF déjà faits : les revoir, ou reprendre leur contenu. */
-export async function versions(d, { apres } = {}) {
+/** Les versions gardées : chaque PDF fait, et ce qui était là avant Claude. Les revoir, ou reprendre leur contenu. */
+export async function versions(d) {
   const liste = await appeler('documents.versions', d.id)
   const f = document.createElement('dialog')
   f.className = 'as-fenetre'
   poser(f, html`
     <div class="as-fenetre__barre"><p class="as-fenetre__chemin">${d.titre}</p><button class="as-fenetre__fermer" type="button" data-faire="fermer">Fermer (Échap)</button></div>
     <div class="as-fenetre__corps">
-      <h2 class="as-titre as-titre--section-ecran">PDF déjà faits</h2>
-      <p>Chaque PDF est gardé tel qu’il a été envoyé, avec le contenu qui a servi à le faire.</p>
+      <h2 class="as-titre as-titre--section-ecran">Versions gardées</h2>
+      <p>Chaque PDF est gardé tel qu’il a été envoyé, avec le contenu qui a servi à le faire. Quand Claude modifie un document, la version d’avant est gardée aussi.</p>
       <ul class="et-liste">${liste.map((v) => html`
         <li class="et-ligne"><div><b>${quand(v.date)}</b><br><small>${v.nom}</small></div>
-          <div class="et-ligne__actions"><button class="et-lien" type="button" data-faire="voir" data-rang="${v.rang}">Voir le PDF</button><button class="et-lien et-lien--doux" type="button" data-faire="reprendre" data-rang="${v.rang}">Reprendre ce contenu</button></div></li>`)}
+          <div class="et-ligne__actions">${v.rang !== undefined && html`<button class="et-lien" type="button" data-faire="voir" data-rang="${v.rang}">Voir le PDF</button>`}<button class="et-lien et-lien--doux" type="button" data-faire="reprendre" data-rang="${v.rang}" data-copie="${v.copie}">Reprendre ce contenu</button></div></li>`)}
       </ul>
     </div>`)
   document.body.append(f)
@@ -83,10 +83,9 @@ export async function versions(d, { apres } = {}) {
     voir: tenter((b) => appeler('documents.ouvrirPdf', d.id, +b.dataset.rang)),
     reprendre: tenter(async (b) => {
       f.close()
-      if (!await confirmer({ titre: 'Reprendre ce contenu', texte: 'Le document revient à ce qu’il était quand ce PDF a été fait. Son contenu actuel reste dans l’historique du dossier.', oui: 'Reprendre' })) return
-      const donnees = await appeler('documents.reprendre', d.id, +b.dataset.rang)
+      if (!await confirmer({ titre: 'Reprendre ce contenu', texte: 'Le document revient à ce qu’il était à cette date. Son contenu actuel reste dans l’historique du dossier.', oui: 'Reprendre' })) return
+      await appeler('documents.reprendre', d.id, b.dataset.copie || +b.dataset.rang)
       message('Contenu repris')
-      apres?.(donnees)
     }),
   })
   f.showModal()

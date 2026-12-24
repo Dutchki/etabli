@@ -15,7 +15,7 @@ import { resume } from './resume.js'
 const demande = Object.fromEntries(new URLSearchParams(location.search))
 let nom = ''
 const donnees = () => ({ nom, base, cv: S })
-const atelier = new Atelier('cv', () => ({ ...resume(nom, S), donnees: donnees() }), { id: demande.id ?? null, surEtat: (t) => { $('#etat').textContent = t } })
+const atelier = new Atelier('cv', () => ({ ...resume(nom, S), donnees: donnees() }), { id: demande.id ?? null, surEtat: (t) => { $('#etat').textContent = t }, recevoir: (d) => { ouvrir(d); remplir(); rendreFeuille() } })
 const feuille = new Feuille({ scene: $('#scene'), boite: $('#boite'), echelle: $('#echelle'), feuille: $('#sheet'), zoom: $('#zoom') })
 
 function ouvrir(d) {
@@ -275,8 +275,8 @@ boutons(document.body, {
   }),
   montrer: enregistre((id) => appeler('documents.montrer', id)),
   versions: enregistre(async (id) => {
-    if (!(await appeler('documents.versions', id)).length) return message('Pas encore de PDF pour ce CV')
-    await versions({ id, titre: nom }, { apres: (d) => { ouvrir(d); remplir(); rendreFeuille() } })
+    if (!(await appeler('documents.versions', id)).length) return message('Pas encore de version gardée : il y en a une à chaque PDF')
+    await versions({ id, titre: nom })
   }),
   fiche: tenter(async () => {
     const f = await appeler('fiche.lire')
@@ -320,7 +320,7 @@ poser($('#theme'), html`${THEMES.map(([id, n]) => html`<option value="${id}">${n
 poser($('#police'), html`${POLICES.map(([id, n]) => html`<option value="${id}">${n}</option>`)}`)
 poser($('#niveaux'), html`${NIVEAUX.map((n) => html`<option value="${n}">`)}`)
 await tenter(async () => {
-  if (demande.id) return ouvrir((await appeler('documents.lire', demande.id)).donnees)
+  if (demande.id) { const doc = await appeler('documents.lire', demande.id); ouvrir(doc.donnees); atelier.connaitre(doc); return doc.par === 'claude' && atelier.surEtat('Écrit par Claude, à relire') }
   const b = baseConnue(demande.base)
   ouvrir({ nom: MODELES.find((m) => m.base === b)?.nom ?? 'CV', base: b, cv: nouveauCV(b, await appeler('fiche.lire')) })
   atelier.surEtat('Pas encore enregistré')

@@ -13,6 +13,7 @@ import { Fiche } from './fiche.js'
 import { creerMenu } from './menu.js'
 import { Pages } from './pages.js'
 import { SCHEMAS, servirInterface } from './protocole.js'
+import { veiller } from './veille.js'
 
 const paquet = JSON.parse(readFileSync(resolve(import.meta.dirname, '..', 'package.json'), 'utf8'))
 const VERSION = paquet.etabli?.version ?? 'dev'
@@ -44,7 +45,7 @@ class Reglages {
     try { this.valeurs = JSON.parse(readFileSync(chemin, 'utf8')) } catch { this.valeurs = {} }
   }
   lire(cle, defaut) { return this.valeurs[cle] ?? defaut }
-  ecrire(cle, valeur) { this.valeurs[cle] = valeur; return ecrireJSON(this.chemin, this.valeurs) }
+  async ecrire(cle, valeur) { if (this.valeurs[cle] === valeur) return; this.valeurs[cle] = valeur; await ecrireJSON(this.chemin, this.valeurs) }
 }
 
 const LISEZ_MOI = `Ce dossier est celui d'Établi. Tout ce que vous y faites est ici, en fichiers ordinaires.
@@ -84,6 +85,8 @@ async function demarrer() {
 
   const reglages = new Reglages(join(app.getPath('userData'), 'reglages.json'))
   nativeTheme.themeSource = { jour: 'light', nuit: 'dark' }[reglages.lire('theme')] ?? 'system'
+  // Le connecteur de Claude, lancé sans l'application, lit ici où sont les documents. Un dossier d'essai n'y va pas.
+  if (!process.env.ETABLI_DOSSIER || process.env.ETABLI_CONFIG) await reglages.ecrire('dossier', dossier.racine)
 
   const bibliotheque = new Bibliotheque(dossier, jeter)
   const pages = new Pages(dossier, jeter)
@@ -100,6 +103,7 @@ async function demarrer() {
   fenetres.ecouterPages()
   Menu.setApplicationMenu(creerMenu(fenetres))
   recevoir(fenetres, fichiersDe(process.argv))
+  await veiller({ dossier, bibliotheque, candidatures }, (quoi) => fenetres.diffuser(quoi))
 }
 
 /** Au lancement : l'accueil, ou l'import si des fichiers sont donnés. L'écran d'import vient les chercher. */

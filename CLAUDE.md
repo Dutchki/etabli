@@ -23,8 +23,9 @@ Un changement poussé sur `main` est publié : essais, paquet, dépôt apt. La v
 | Dossier | Ce qu'il contient |
 | --- | --- |
 | `principal/` | Le processus principal : fichiers (`dossier`, `documents`, `candidatures`, `pages`, `fiche`), import, fenêtres, `actions.js` (tout ce que l'interface peut demander) |
+| `connecteur/` | Ce que Claude peut faire : `outils.js` (les actions), `protocole.js` (MCP, sans dépendance), `serveur.js`. Un programme à part, sans Electron : il partage les fichiers de `principal/` qui n'importent pas Electron |
 | `pont/` | `etabli.cjs` pour l'interface, `page.cjs` pour les pages ajoutées, qui ne voient rien d'Établi |
-| `interface/commun/` | `html.js` (gabarits protégés), `api.js`, `dialogue.js`, `atelier.js` (enregistrement et PDF d'un document), les styles |
+| `interface/commun/` | `html.js` (gabarits protégés), `api.js`, `dialogue.js`, `atelier.js` (enregistrement et PDF d'un document), `fusion.js` (réunir deux changements faits en même temps), les styles |
 | `interface/outils/<outil>/` | Un outil. `resume.js` et `modele.js` n'affichent rien : le processus principal et les essais s'en servent aussi |
 | `interface/asalas/` | Copie du système ASALAS. Ne rien y modifier : le changer dans son dépôt, puis `npm run asalas` |
 | `dictionnaires/` | Le correcteur orthographique, livré pour marcher hors connexion |
@@ -33,6 +34,8 @@ Un changement poussé sur `main` est publié : essais, paquet, dépôt apt. La v
 ## Les règles
 
 - **Rien ne se perd.** Écrire par `ecrireFichier` (d'un coup, jamais à moitié), garder une copie avant de changer, mettre à la corbeille au lieu d'effacer.
+- **Deux programmes écrivent dans le dossier** : l'application et le connecteur. Lire, changer, écrire : toujours dans `dossier.seul(…)`, jamais imbriqué. Un écran qui enregistre dit quelle version il avait lue (`vu`) ; si elle a changé, il réunit les deux.
+- **Claude ne supprime rien, n'envoie rien, ne fait pas de PDF.** Avant chaque changement de sa part, une copie (`modifierPourClaude`, `pourClaude`). Un outil nouveau décrit ce qu'il fait, et son schéma n'emploie que ce que `verifier` vérifie.
 - **Un format enregistré se relit toujours.** Les champs des courriers (`dst_org`, `win_x`…), des CV et du suivi sont ceux des anciens outils. L'ordre d'`APPELS` et de `POLITESSES` ne change pas : une formule nouvelle va à la fin.
 - **Les feuilles A4** (`feuille.css`, `lettre.js`, `rendu.js`) sont au millimètre : adresse dans la fenêtre de l'enveloppe, plis à 99 et 198 mm, nombre de pages. Après un changement, comparer un PDF d'avant et un PDF d'après.
 - **Insérer du texte par `` html`…` ``**, qui le protège. Jamais de texte tapé dans `innerHTML` sans passer par lui.

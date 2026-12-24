@@ -93,6 +93,28 @@ test('un fichier enlevé pendant qu’on écrit est remis', async () => {
   assert.equal((await b.lire(id)).donnees.corps, 'Toujours là.')
 })
 
+test('un fichier enlevé puis relu ailleurs est remis quand même', async () => {
+  const { d, b } = neuve()
+  const { id } = await creer(b)
+  rmSync(d.chemin('Courriers'), { recursive: true })
+  assert.deepEqual(await b.lister(), [], 'la liste s’est rafraîchie entre-temps')
+  await b.ecrire(id, { ...resume(courrier()), donnees: courrier({ corps: 'Toujours là.' }) })
+  assert.equal((await b.lire(id)).donnees.corps, 'Toujours là.')
+})
+
+test('un document changé ailleurs n’est pas écrasé', async () => {
+  const { d, b } = neuve()
+  const { id, modifie } = await creer(b)
+  const ailleurs = new Bibliotheque(d, () => {})
+  await ailleurs.ecrire(id, { ...resume(courrier({ dst_org: 'Studio Vaise' })), donnees: courrier({ dst_org: 'Studio Vaise' }) })
+  const moi = { ...resume(courrier()), donnees: courrier({ objet: 'À moi' }) }
+  const { conflit } = await b.ecrire(id, moi, { vu: modifie })
+  assert.equal(conflit.donnees.dst_org, 'Studio Vaise')
+  assert.equal(readdirSync(d.chemin('Courriers')).length, 1, 'pas de second fichier')
+  await b.ecrire(id, moi, { vu: conflit.modifie })
+  assert.deepEqual((await b.versions(id)).map((v) => v.nom), ['Changée ailleurs pendant que vous écriviez'])
+})
+
 test('dupliquer un CV lui donne son nom', async () => {
   const { d, b } = neuve()
   const c = await b.creer('cv', { titre: 'Stage', nomFichier: 'CV_Camille_MARTIN_Stage', donnees: { nom: 'Stage', base: 'stage', cv: {} } })

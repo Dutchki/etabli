@@ -1,6 +1,6 @@
-// Les réglages : la fiche d'identité, le thème, le dossier, les mises à jour.
+// Les réglages : la fiche d'identité, le thème, le dossier, Claude, les mises à jour.
 
-import { appeler } from '../commun/api.js'
+import { appeler, quand } from '../commun/api.js'
 import { message, tenter } from '../commun/dialogue.js'
 import { $, attendre, boutons, html, poser } from '../commun/html.js'
 
@@ -26,11 +26,29 @@ export async function monter(vue) {
           <p>Tout ce que vous faites est dans <code>${infos.dossier}</code>, en fichiers ordinaires. Pour sauvegarder, copiez ce dossier. Pour changer d’ordinateur, copiez-le au même endroit.</p>
           <p style="margin-top:var(--px-3)"><button class="et-lien" type="button" data-faire="dossier">Ouvrir le dossier</button></p>
           ${infos.abimes.length > 0 && html`<div class="et-note et-note--appui" style="margin-top:var(--px-3)"><p><b>Des fichiers sont illisibles :</b></p>${infos.abimes.map((a) => html`<p>${a.message}</p>`)}</div>`}</section>
+        <section style="margin-bottom:var(--px-10)"><h2 class="et-rubrique">Claude</h2><div id="claude"></div></section>
         <section style="margin-bottom:var(--px-10)"><h2 class="et-rubrique">Mises à jour</h2><div id="maj"><p class="ca-doux">Vérification…</p></div></section>
-        <section><h2 class="et-rubrique">À propos</h2><p>Établi ${infos.version}, sur Electron ${infos.electron}. Vos données restent sur cet ordinateur : Établi ne se connecte que pour demander sa dernière version.</p>
+        <section><h2 class="et-rubrique">À propos</h2><p>Établi ${infos.version}, sur Electron ${infos.electron}. Établi ne se connecte que pour demander sa dernière version.</p>
           <p style="margin-top:var(--px-3)"><button class="et-lien" type="button" data-faire="depot">Le code, sur GitHub</button></p></section>
       </div>
     </div>`)
+
+  async function rendreClaude() {
+    const c = await appeler('claude.etat')
+    poser($('#claude', vue), html`
+      <p>Depuis vos conversations, Claude peut chercher dans vos documents, écrire un courrier ou un CV, et tenir le suivi des candidatures. Il ne peut rien supprimer ni envoyer, et Établi garde une copie avant chaque modification.</p>
+      <p style="margin-top:var(--px-3)">Ce que Claude lit entre dans la conversation, comme si vous l’aviez collé.</p>
+      ${c.vu && html`<p style="margin-top:var(--px-3)"><b>Dernier contact avec Claude :</b> ${quand(c.vu)}.</p>`}
+      ${!c.extension ? html`<p class="ca-doux" style="margin-top:var(--px-3)">Le connecteur est livré avec le paquet Debian.</p>`
+        : !c.application ? html`<p style="margin-top:var(--px-3)">Il faut l’application Claude sur cet ordinateur. <button class="et-lien" type="button" data-faire="installer-claude">Comment l’installer</button></p>`
+          : c.vu ? html`<p style="margin-top:var(--px-3)"><button class="et-lien et-lien--doux" type="button" data-faire="ajouter-claude">Ajouter de nouveau Établi à Claude</button></p>`
+            : html`<p style="margin-top:var(--px-3)"><button class="as-bouton" type="button" data-faire="ajouter-claude">Ajouter Établi à Claude</button></p>
+              <p class="ca-doux" style="margin-top:var(--px-3)">L’application Claude s’ouvre et propose d’installer Établi. Rien ne s’ouvre ? <button class="et-lien et-lien--doux" type="button" data-faire="montrer-claude">Montrez le fichier</button> et glissez-le dans les réglages de Claude, rubrique Extensions.</p>`}`)
+  }
+  await rendreClaude()
+  // On revient de Claude : l'état a pu changer.
+  const retour = tenter(rendreClaude)
+  window.addEventListener('focus', retour)
 
   const form = $('#fiche', vue)
   function rendreFiche() {
@@ -55,6 +73,9 @@ export async function monter(vue) {
     theme: tenter(async (b) => { await appeler('app.theme', b.dataset.id); for (const x of $('#theme', vue).children) x.setAttribute('aria-pressed', String(x === b)) }),
     dossier: tenter(() => appeler('app.dossier')),
     depot: () => appeler('app.lien', 'https://github.com/Dutchki/etabli'),
+    'ajouter-claude': tenter(async () => { await appeler('claude.ajouter'); message('Établi s’ouvre dans Claude : choisissez « Installer »') }),
+    'montrer-claude': tenter(() => appeler('claude.montrer')),
+    'installer-claude': () => appeler('app.lien', 'https://code.claude.com/docs/en/desktop-linux'),
     copier: tenter(async (b) => { await appeler('app.copier', b.dataset.texte); message('Commande copiée : collez-la dans un terminal') }),
     photo: tenter(async () => {
       const { choisirPhoto } = await import('../commun/photo.js')
@@ -71,5 +92,6 @@ export async function monter(vue) {
   return {
     actualiser: async (quoi) => { if (quoi === 'fiche' && !attente && !form.contains(document.activeElement)) { fiche = await appeler('fiche.lire'); rendreFiche() } },
     finir: async () => { bientot.annuler(); if (attente) await enregistrer() },
+    quitter: () => window.removeEventListener('focus', retour),
   }
 }
