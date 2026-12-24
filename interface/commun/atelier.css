@@ -1,0 +1,55 @@
+/* L'atelier : la fenêtre d'un document. Le formulaire à gauche, la feuille A4 à droite, une barre au-dessus. */
+
+html, body { height: 100%; }
+html { scrollbar-gutter: auto; }
+body { display: flex; flex-direction: column; overflow: hidden; }
+
+.at-barre { flex: none; display: flex; align-items: center; gap: var(--px-3) var(--px-5); min-height: 60px; padding: var(--px-2) var(--px-5); border-bottom: 1px solid var(--line-hairline); }
+.at-marque { flex: none; padding: 0; border: 0; background: none; cursor: pointer; }
+.at-marque .as-logotype { font-size: 24px; letter-spacing: 0.02em; }
+.at-nom { flex: 1; min-width: 0; }
+.at-nom h1 { overflow: hidden; font-family: var(--font-texte); font-size: 16px; font-weight: var(--poids-appuye); line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.at-nom p { overflow: hidden; color: var(--text-muted); font-size: 13px; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.at-barre .et-actions { flex: none; flex-wrap: nowrap; gap: var(--px-4); }
+
+.at-poste { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(400px, 1fr) minmax(0, 1.12fr); }
+.at-formulaire { position: relative; min-width: 0; overflow-y: auto; padding: 0 var(--px-6) var(--px-16); }
+.at-apercu { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--surface-bloc); border-left: 1px solid var(--line-hairline); }
+.at-outils { flex: none; display: flex; align-items: center; gap: var(--px-2) var(--px-4); flex-wrap: wrap; min-height: 44px; padding: 6px var(--px-5); color: var(--text-muted); font-size: 13.5px; }
+.at-outils .at-zoom { display: flex; align-items: center; gap: var(--px-2); margin-left: auto; font-variant-numeric: tabular-nums; }
+.at-zoom button { width: 26px; height: 26px; border: 1px solid var(--bordure-champ); background: var(--surface-page); color: var(--text-body); line-height: 1; cursor: pointer; }
+.at-scene { flex: 1; min-height: 0; overflow: auto; padding: var(--px-2) var(--px-5) var(--px-6); }
+.at-scene .sheet { box-shadow: 0 0 0 1px var(--line-hairline); }
+
+/* ---------- une rubrique du formulaire : <details class="at-bloc" open><summary>Destinataire <small>…</small></summary>… ---------- */
+.at-bloc { border-bottom: 1px solid var(--line-hairline); }
+.at-bloc > summary { display: flex; align-items: baseline; gap: var(--px-3); padding: 15px 0; font-family: var(--font-display); font-size: 21px; font-weight: var(--poids-display-reduit); font-variation-settings: var(--bodoni-opsz-reduit); line-height: 1.2; color: var(--text-titre); list-style: none; cursor: pointer; }
+.at-bloc > summary::-webkit-details-marker { display: none; }
+.at-bloc > summary small { flex: 1; min-width: 0; overflow: hidden; color: var(--text-muted); font-family: var(--font-texte); font-size: 13.5px; font-weight: var(--poids-courant); font-variation-settings: normal; text-overflow: ellipsis; white-space: nowrap; }
+.at-bloc > summary::after { content: '+'; margin-left: auto; font-family: var(--font-texte); font-size: 20px; font-weight: 300; line-height: 1; color: var(--text-muted); }
+.at-bloc[open] > summary::after { content: '−'; }
+.at-bloc > div { padding-bottom: var(--px-5); }
+.at-bloc .as-champ__saisie { padding: 8px 10px; }
+.at-bloc textarea.as-champ__saisie { min-height: 0; }
+.at-bloc .et-grille { gap: var(--px-3) var(--px-3); }
+/* ---------- un conseil avec son bouton, sous une case ---------- */
+.at-conseil { display: flex; align-items: baseline; gap: var(--px-3); font-size: 13.5px; color: var(--text-accent-actif); }
+
+.at-aide { color: var(--text-muted); font-size: 13.5px; }
+.at-aide b { color: var(--text-body); }
+.at-aide p + p { margin-top: 5px; }
+
+/* ---------- un curseur, avec sa valeur ---------- */
+.at-curseur { display: grid; grid-template-columns: minmax(0, 1fr) 58px; gap: 2px var(--px-3); align-items: center; font-size: 13.5px; }
+.at-curseur > span { grid-column: 1 / -1; color: var(--text-muted); }
+.at-curseur input { width: 100%; margin: 0; }
+.at-curseur output { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* ---------- une alerte sur la feuille ---------- */
+.at-alerte { flex: none; display: flex; align-items: center; gap: var(--px-4); margin: 0 var(--px-5) var(--px-2); padding: 9px var(--px-4); border-left: 3px solid var(--line-filet); background: var(--surface-appui); font-size: 14px; }
+.at-alerte p { flex: 1; }
+
+@media (max-width: 1080px) {
+  .at-poste { grid-template-columns: minmax(360px, 1fr) minmax(0, 1fr); }
+  .at-formulaire { padding-inline: var(--px-4); }
+}

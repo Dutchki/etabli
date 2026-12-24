@@ -1,0 +1,39 @@
+{
+  "name": "etabli",
+  "productName": "Établi",
+  "version": "0.0.0-dev",
+  "description": "Vos outils et vos documents au même endroit : courriers, CV, candidatures et pages HTML, sous Linux.",
+  "homepage": "https://github.com/Dutchki/etabli",
+  "author": "Dutchki",
+  "license": "UNLICENSED",
+  "private": true,
+  "type": "module",
+  "main": "principal/index.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test essais/*.test.mjs",
+    "parcours": "node --test --test-concurrency=1 essais/parcours/*.test.mjs",
+    "polices": "node outils/polices.mjs",
+    "icone": "electron outils/icone.mjs",
+    "apercu": "node outils/apercu.mjs",
+    "deb": "bash paquet/deb.sh",
+    "dictionnaires": "node outils/dictionnaires.mjs",
+    "asalas": "node outils/asalas.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@fontsource/arimo": "^5.3.1",
+    "@fontsource/caladea": "^5.3.1",
+    "@fontsource/carlito": "^5.3.1",
+    "@fontsource/eb-garamond": "^5.3.1",
+    "@fontsource/gelasio": "^5.3.1",
+    "@fontsource/lato": "^5.3.1",
+    "@fontsource/pt-sans": "^5.3.1",
+    "@fontsource/tinos": "^5.3.1",
+    "electron": "^45.8.2",
+    "playwright-core": "^1.66.1"
+  },
+  "desktopName": "etabli.desktop"
+}

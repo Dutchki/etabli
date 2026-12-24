@@ -1,0 +1,14 @@
+/* L'import : trois façons d'apporter des fichiers, puis ce qu'ils contiennent, à cocher. */
+.im-depot { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--px-4) var(--px-8); align-items: center; padding: var(--px-6); border: 1px dashed var(--bordure-champ); }
+.im-depot p + p { margin-top: var(--px-1); color: var(--text-muted); }
+.im-depot--survol { border-color: var(--asalas-rouge); background: var(--surface-appui); }
+.im-liste label { display: grid; grid-template-columns: 22px 118px minmax(0, 1fr); gap: 2px var(--px-3); align-items: baseline; padding: 9px 0; border-bottom: 1px solid var(--line-hairline); cursor: pointer; }
+.im-liste label:hover { background: var(--etat-survol-surface); }
+.im-liste input { width: 17px; height: 17px; margin: 0; translate: 0 3px; accent-color: var(--asalas-rouge-profond); }
+.im-liste b { overflow-wrap: anywhere; }
+.im-liste small { grid-column: 3; color: var(--text-muted); overflow-wrap: anywhere; }
+.im-ecartes { margin-top: var(--px-8); }
+.im-ecartes summary { cursor: pointer; font-weight: var(--poids-appuye); }
+.im-ecartes li { padding: 8px 0; border-bottom: 1px solid var(--line-hairline); }
+.im-ecartes small { display: block; color: var(--text-muted); overflow-wrap: anywhere; }
+.im-pied { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: var(--px-5); padding: var(--px-4) 0; border-top: 1px solid var(--line-hairline); background: var(--surface-page); }

@@ -1,0 +1,83 @@
+# À chaque changement : essais, paquet Debian, essais du paquet installé, puis publication
+# sur GitHub Pages (le site, le .deb et le dépôt apt signé).
+# À faire une fois : Settings → Pages → Source : GitHub Actions, et le secret ETABLI_GPG_KEY
+# (voir le README, « Publier »).
+name: Essais et publication
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  essais:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      pages: ${{ steps.pages.outcome }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Télécharger Electron
+        run: npx --no install-electron
+
+      - name: Essais du code
+        run: npm test
+
+      - name: Fabriquer le site et le paquet
+        env:
+          # Une demande de fusion ne voit pas la clé : elle fabrique le .deb seul, plus vite.
+          ETABLI_GPG_KEY: ${{ github.event_name != 'pull_request' && secrets.ETABLI_GPG_KEY || '' }}
+          ETABLI_COMPRESSION: ${{ github.event_name == 'pull_request' && 'gzip' || 'xz' }}
+        run: |
+          command -v apt-ftparchive >/dev/null || sudo apt-get install -y apt-utils
+          bash paquet/site.sh site
+
+      - name: Installer le paquet
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y ./site/etabli.deb
+          etabli --version
+
+      - name: Conduire l’application installée, comme une personne
+        env:
+          ETABLI_BINAIRE: /usr/bin/etabli
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" npm run parcours
+
+      - uses: actions/configure-pages@v6
+        id: pages
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+      - name: Dire ce qui manque pour publier
+        if: github.event_name != 'pull_request' && steps.pages.outcome == 'failure'
+        run: echo "::warning::Rien n’est publié - GitHub Pages n’est pas activé. Settings, Pages, Source « GitHub Actions », puis relancez ce travail."
+      - uses: actions/upload-pages-artifact@v5
+        if: steps.pages.outcome == 'success'
+        with:
+          path: site
+
+  publier:
+    needs: essais
+    if: needs.essais.outputs.pages == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publication.outputs.page_url }}
+    steps:
+      - id: publication
+        uses: actions/deploy-pages@v5

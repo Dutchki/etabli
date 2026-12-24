@@ -1,0 +1,106 @@
+# Établi
+
+Vos outils et vos documents au même endroit, sous Linux : un rédacteur de courriers, un atelier de CV, un suivi de candidatures, et n'importe quelle page HTML qui a sa tuile, ses données et ses fichiers.
+
+![L'accueil d'Établi : une recherche, une tuile par outil, les prochaines actions et les derniers documents](docs/apercu.png)
+
+- **Un outil, une tuile.** Une seule version en service ; les précédentes restent gardées.
+- **Chaque document a son PDF à côté**, à son nom. Chaque PDF déjà fait est gardé avec le contenu qui a servi à le faire.
+- **Une recherche** dans le texte des courriers et des CV, les fiches, les pages et les noms de fichiers.
+- **Une adresse saisie une fois** : d'une candidature, « Écrire un courrier » ouvre la lettre avec le destinataire rempli.
+
+## Installer
+
+Debian 13, Ubuntu 24.04 ou plus récents, en 64 bits :
+
+```bash
+sudo wget -O /etc/apt/sources.list.d/etabli.sources https://dutchki.github.io/etabli/etabli.sources
+sudo apt update
+sudo apt install etabli
+```
+
+- La première ligne ajoute le dépôt d'Établi aux sources d'apt : son adresse, et la clé publique qui vérifie la signature des paquets.
+- `sudo apt update` relit les listes de paquets, dont celle d'Établi.
+- `sudo apt install etabli` installe l'application, avec son lanceur et ses icônes.
+
+Établi se met ensuite à jour avec le système : `sudo apt update && sudo apt upgrade`. L'accueil prévient quand une version plus récente est publiée.
+
+Pour l'enlever : `sudo apt remove etabli`. Vos documents restent.
+
+## Reprendre vos anciens outils
+
+Au premier lancement, **Importer** cherche dans Téléchargements, Documents et Bureau :
+
+| Ce qu'il reconnaît | Ce que ça devient |
+| --- | --- |
+| L'outil « Mon CV » (`.html`) ou son export (`.json`) | Un CV par version |
+| Un courrier exporté (`.json`), ou une archive `.zip` de courriers | Un courrier, relié à sa candidature |
+| Le suivi des candidatures (`.html` ou `.json`) | Les fiches, l'historique, l'état des lieux |
+| Un PDF cité dans le suivi | Un fichier à ouvrir depuis la fiche |
+| Toute autre page `.html` | Une page, avec sa tuile |
+
+Il montre ce qu'il a trouvé, met de côté les doubles et les versions plus anciennes, et copie ce que vous cochez. Les fichiers d'origine ne bougent pas ; la liste de ceux qui ne servent plus s'affiche à la fin.
+
+**Une page modifiée dans Firefox après son téléchargement** garde ces modifications dans Firefox, pas dans le fichier : exportez-la d'abord, puis importez l'export.
+
+## Où sont vos fichiers
+
+Dans `~/Documents/Etabli`, en fichiers ordinaires :
+
+```
+Courriers/      un .json à rouvrir dans Établi, un .pdf à envoyer
+CV/             de la même façon
+Candidatures/   le suivi, et les fichiers joints aux fiches
+Pages/          les pages ajoutées, avec leurs données et leurs versions
+Fichiers/       ce que les pages ont produit, et les PDF importés
+fiche.json      votre identité, reprise par chaque nouveau document
+.historique/    chaque PDF fait, avec son contenu, et les versions d'avant
+```
+
+Pour sauvegarder, copiez ce dossier. Pour changer d'ordinateur, copiez-le au même endroit. Rien n'est envoyé nulle part : Établi ne se connecte que pour demander sa dernière version. Le correcteur orthographique marche hors connexion.
+
+## Ajouter une page HTML
+
+Déposez un fichier `.html` sur la rubrique **Pages**, ou ouvrez-le avec Établi.
+
+- Elle garde ses données (`localStorage`) d'une ouverture à l'autre, et d'un ordinateur à l'autre avec le dossier.
+- Ce qu'elle télécharge va dans `Fichiers/<son titre>/`. Son bouton « Imprimer » y range un PDF.
+- Un fichier du même titre est sa nouvelle version. L'ancienne reste gardée, et se remet en service.
+- Elle est isolée : elle ne voit ni vos documents, ni les autres pages. Elle garde son propre accès à Internet, comme dans un navigateur.
+
+## Publier
+
+Chaque changement sur `main` lance les essais, fabrique le paquet, l'installe, le conduit comme une personne, puis publie le site et le dépôt apt sur GitHub Pages. À faire une fois :
+
+1. **Activer Pages** : Settings → Pages → Source : **GitHub Actions**.
+2. **Créer la clé qui signe les paquets**, sur votre ordinateur :
+
+   ```bash
+   gpg --batch --passphrase '' --quick-gen-key "Établi APT (Dutchki)" ed25519 sign never
+   gpg --armor --export-secret-keys "Établi APT (Dutchki)"
+   ```
+
+   La première commande crée une clé sans mot de passe, qui ne sert qu'à signer et n'expire pas. La seconde affiche sa partie privée.
+3. **La donner à GitHub** : Settings → Secrets and variables → Actions → New repository secret, nom `ETABLI_GPG_KEY`, et comme valeur tout ce que la seconde commande a affiché.
+4. **Relancer** : Actions → Essais et publication → Run workflow.
+
+Sans la clé, seul le paquet est publié : `wget -O /tmp/etabli.deb https://dutchki.github.io/etabli/etabli.deb && sudo apt install /tmp/etabli.deb`.
+
+## Développer
+
+```bash
+npm ci
+npx --no install-electron    # télécharge Electron
+npm start                    # lance Établi
+npm test                     # les essais du code
+npm run parcours             # conduit la vraie application (xvfb-run -a sans écran)
+npm run deb                  # fabrique le paquet dans sortie/
+```
+
+Pour essayer sans toucher à vos documents : `ETABLI_DOSSIER=/tmp/essai ETABLI_CONFIG=/tmp/essai-config npm start`.
+
+Les règles du dépôt sont dans [CLAUDE.md](CLAUDE.md), les choix dans [DECISIONS.md](DECISIONS.md).
+
+## Licences
+
+L'interface suit le système de design ASALAS : le nom et le logotype ASALAS sont réservés. Les polices sont sous licence SIL OFL 1.1 ([documents](interface/polices/LICENCES.txt), [interface](interface/asalas/polices/LICENCES.txt)). Les [dictionnaires](dictionnaires/LICENCES.txt) du correcteur sont ceux que publie Electron, lui-même sous licence MIT.

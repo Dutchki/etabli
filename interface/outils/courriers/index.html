@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Courrier</title>
+<script src="../../commun/theme.js"></script>
+<link rel="stylesheet" href="../../asalas/css/asalas.css">
+<link rel="stylesheet" href="../../commun/etabli.css">
+<link rel="stylesheet" href="../../commun/atelier.css">
+<link rel="stylesheet" href="../../polices/polices.css">
+<link rel="stylesheet" href="feuille.css">
+<style id="impression"></style>
+<script type="module" src="courrier.js"></script>
+</head>
+<body>
+<header class="at-barre">
+  <button class="at-marque" type="button" data-faire="accueil" title="Revenir à l’accueil d’Établi"><span class="as-logotype as-logotype--petit">Établi<span class="as-point">.</span></span></button>
+  <div class="at-nom"><h1 id="nom">Nouveau courrier</h1><p id="etat" role="status"></p></div>
+  <div class="et-actions">
+    <details class="et-menu"><summary class="et-lien">Modèles</summary><div class="et-menu__volet" id="modeles"></div></details>
+    <details class="et-menu"><summary class="et-lien">Plus</summary><div class="et-menu__volet">
+      <button type="button" data-faire="repartir">Repartir de ce courrier<small>Le même texte, pour quelqu’un d’autre</small></button>
+      <button type="button" data-faire="copier">Copier le texte<small>Pour un formulaire ou un e-mail</small></button>
+      <button type="button" data-faire="versions">PDF déjà faits</button>
+      <button type="button" data-faire="montrer">Montrer dans le dossier</button>
+    </div></details>
+    <button class="as-bouton" type="button" data-faire="pdf">Enregistrer en PDF</button>
+  </div>
+</header>
+
+<div class="at-poste">
+<form class="at-formulaire" autocomplete="off">
+
+  <details class="at-bloc" id="b-expediteur"><summary>Expéditeur <small id="r-expediteur"></small></summary><div>
+    <div class="et-grille">
+      <label class="as-champ et-3"><span class="as-champ__libelle">Prénom et nom</span><input class="as-champ__saisie" data-k="exp_nom" placeholder="Prénom NOM"></label>
+      <label class="as-champ et-3"><span class="as-champ__libelle">Qualité <small>facultatif</small></span><input class="as-champ__saisie" data-k="exp_qualite"></label>
+      <label class="as-champ"><span class="as-champ__libelle">Adresse</span><textarea class="as-champ__saisie" data-k="exp_adresse" rows="2" placeholder="12 rue de la République&#10;Appartement 3B"></textarea></label>
+      <label class="as-champ et-2"><span class="as-champ__libelle">Code postal</span><input class="as-champ__saisie" data-k="exp_cp" placeholder="69001"></label>
+      <label class="as-champ et-4"><span class="as-champ__libelle">Ville</span><input class="as-champ__saisie" data-k="exp_ville" placeholder="Lyon"></label>
+      <label class="as-champ et-3"><span class="as-champ__libelle">Téléphone</span><input class="as-champ__saisie" data-k="exp_tel" placeholder="06 12 34 56 78"></label>
+      <label class="as-champ et-3"><span class="as-champ__libelle">Courriel</span><input class="as-champ__saisie" data-k="exp_mail" placeholder="prenom.nom@exemple.fr"></label>
+      <label class="as-champ"><span class="as-champ__libelle">Site ou LinkedIn <small>facultatif</small></span><input class="as-champ__saisie" data-k="exp_web"></label>
+    </div>
+    <p style="margin-top:var(--px-3)"><button class="et-lien" type="button" data-faire="fiche">Reprendre ma fiche</button></p>
+  </div></details>
+
+  <details class="at-bloc" open><summary>Destinataire <small id="r-destinataire"></small></summary><div>
+    <p style="margin-bottom:var(--px-3)"><button class="et-lien" type="button" data-faire="carnet">Choisir une adresse déjà saisie</button></p>
+    <div class="et-grille">
+      <label class="as-champ et-3"><span class="as-champ__libelle">Organisme ou société</span><input class="as-champ__saisie" data-k="dst_org"></label>
+      <label class="as-champ et-3"><span class="as-champ__libelle">Fonction ou service <small>facultatif</small></span><input class="as-champ__saisie" data-k="dst_service"></label>
+      <label class="as-champ"><span class="as-champ__libelle">À l’attention de <small>facultatif</small></span><input class="as-champ__saisie" data-k="dst_attn" placeholder="Madame Prénom NOM"><span class="as-champ__aide" id="civilite"></span></label>
+      <label class="as-case" style="font-size:14px"><input type="checkbox" data-k="dst_attn_first">Lettre nominative : le nom en première ligne, sans « À l’attention de »</label>
+      <label class="as-champ"><span class="as-champ__libelle">Adresse</span><textarea class="as-champ__saisie" data-k="dst_adresse" rows="2"></textarea></label>
+      <label class="as-champ et-2"><span class="as-champ__libelle">Code postal</span><input class="as-champ__saisie" data-k="dst_cp"></label>
+      <label class="as-champ et-4"><span class="as-champ__libelle">Ville</span><input class="as-champ__saisie" data-k="dst_ville"></label>
+    </div>
+  </div></details>
+
+  <details class="at-bloc" open><summary>Objet et date <small id="r-objet"></small></summary><div>
+    <div class="et-grille">
+      <label class="as-champ"><span class="as-champ__libelle">Objet</span><input class="as-champ__saisie" data-k="objet" placeholder="Demande de …"></label>
+      <label class="as-champ et-3"><span class="as-champ__libelle">Lieu</span><input class="as-champ__saisie" data-k="lieu"></label>
+      <label class="as-champ et-3"><span class="as-champ__libelle">Date</span><input class="as-champ__saisie" type="date" data-k="date"></label>
+      <label class="as-champ"><span class="as-champ__libelle">Référence <small>numéro de dossier, de contrat, d’offre…</small></span><input class="as-champ__saisie" data-k="ref"></label>
+      <label class="as-champ et-3"><span class="as-champ__libelle">Mention d’envoi</span><select class="as-champ__saisie" data-k="mention" id="mention"></select></label>
+      <label class="as-champ et-3"><span class="as-champ__libelle">Place de la date</span><select class="as-champ__saisie" data-k="datepos"><option value="sous">À droite, sous le destinataire</option><option value="sur">À droite, au-dessus</option><option value="gauche">À gauche</option></select></label>
+      <div class="as-champ"><span class="as-champ__libelle">Pièces jointes</span><div id="pj"></div><button class="et-lien" type="button" data-faire="ajouter-pj" style="justify-self:start;text-align:left">Ajouter une pièce jointe</button></div>
+    </div>
+  </div></details>
+
+  <details class="at-bloc" open><summary>Texte <small id="r-texte"></small></summary><div>
+    <div class="et-grille">
+      <label class="as-champ"><span class="as-champ__libelle">Formule d’appel</span><select class="as-champ__saisie" id="appel"></select></label>
+      <label class="as-champ" id="appel-libre" hidden><span class="as-masque">Formule d’appel personnalisée</span><input class="as-champ__saisie" data-k="appel_custom" placeholder="Monsieur le Préfet,"></label>
+      <label class="as-champ"><span class="as-champ__libelle">Corps du courrier</span><textarea class="as-champ__saisie" data-k="corps" rows="17" style="font-size:15.5px;line-height:1.55" placeholder="Laissez une ligne vide entre deux paragraphes."></textarea><span class="as-champ__aide" id="mots"></span></label>
+      <div class="at-conseil" id="coupures" hidden><span></span><button class="et-lien" type="button" data-faire="recoller">Recoller les phrases</button></div>
+      <label class="as-champ"><span class="as-champ__libelle">Formule de politesse</span><select class="as-champ__saisie" id="politesse"></select><span class="as-champ__aide">Elle reprend la formule d’appel, comme le veut l’usage.</span></label>
+      <label class="as-champ" id="politesse-libre" hidden><span class="as-masque">Formule de politesse personnalisée</span><textarea class="as-champ__saisie" data-k="pol_custom" rows="3" placeholder="{appel} est remplacé par la formule d’appel"></textarea></label>
+      <label class="as-champ et-3"><span class="as-champ__libelle">Signataire</span><input class="as-champ__saisie" data-k="sig_nom" placeholder="Prénom NOM"></label>
+      <label class="at-curseur et-3"><span>Place pour signer</span><input type="range" data-k="sig_space" min="0" max="35" step="5"><output></output></label>
+      <label class="as-case" style="font-size:14px"><input type="checkbox" data-k="sig_label">Écrire « Signature » au-dessus du nom</label>
+    </div>
+  </div></details>
+
+  <details class="at-bloc"><summary>Envoi <small id="r-envoi"></small></summary><div>
+    <div class="et-grille">
+      <label class="as-champ"><span class="as-champ__libelle">Comment part-il</span><select class="as-champ__saisie" data-k="envoi">
+        <option value="fenetre">Enveloppe à fenêtre : l’adresse tombe dans la fenêtre, avec les repères de pli</option>
+        <option value="classique">Enveloppe sans fenêtre : repères de pli seulement</option>
+        <option value="pdf">Sans pliage : e-mail, formulaire, grande enveloppe</option></select></label>
+      <label class="at-curseur et-3" data-si="fenetre"><span>Adresse, depuis le bord gauche</span><input type="range" data-k="win_x" min="102" max="120" step="1"><output></output></label>
+      <label class="at-curseur et-3" data-si="fenetre"><span>Adresse, depuis le haut</span><input type="range" data-k="win_y" min="50" max="58" step="1"><output></output></label>
+    </div>
+    <div class="at-aide" id="conseils" style="margin-top:var(--px-3)"></div>
+  </div></details>
+
+  <details class="at-bloc"><summary>Mise en page <small id="r-page"></small></summary><div>
+    <div class="et-grille">
+      <label class="as-champ et-3"><span class="as-champ__libelle">Police</span><select class="as-champ__saisie" data-k="font">
+        <option value="'Times New Roman',Times,serif">Times New Roman</option>
+        <option value="Garamond,'EB Garamond',Georgia,serif">Garamond</option>
+        <option value="Georgia,serif">Georgia</option>
+        <option value="Cambria,Georgia,serif">Cambria</option>
+        <option value="Arial,Helvetica,sans-serif">Arial</option>
+        <option value="Calibri,Candara,Arial,sans-serif">Calibri</option>
+        <option value="Verdana,Geneva,sans-serif">Verdana, si elle est installée</option></select></label>
+      <label class="at-curseur et-3"><span>Taille du texte</span><input type="range" data-k="fs" min="9" max="13" step="0.5"><output></output></label>
+      <label class="at-curseur et-3"><span>Interligne</span><input type="range" data-k="lh" min="1.1" max="1.8" step="0.05"><output></output></label>
+      <label class="at-curseur et-3" data-sauf="fenetre"><span>Décalage du bloc de droite</span><input type="range" data-k="dx" min="40" max="65" step="1"><output></output></label>
+      <label class="at-curseur et-2"><span>Marge haute</span><input type="range" data-k="mt" min="10" max="40" step="1"><output></output></label>
+      <label class="at-curseur et-2"><span>Marge basse</span><input type="range" data-k="mb" min="10" max="40" step="1"><output></output></label>
+      <label class="at-curseur et-2"><span>Marges latérales</span><input type="range" data-k="mx" min="15" max="35" step="1"><output></output></label>
+      <label class="as-case et-3" style="font-size:14px"><input type="checkbox" data-k="justif">Texte justifié</label>
+      <label class="as-case et-3" style="font-size:14px"><input type="checkbox" data-k="alinea">Retrait en première ligne</label>
+      <label class="as-case et-3" style="font-size:14px"><input type="checkbox" data-k="typo">Typographie française</label>
+      <label class="as-case et-3" style="font-size:14px"><input type="checkbox" data-k="guides">Repères à l’écran</label>
+      <label class="as-champ"><span class="as-champ__libelle">Nom du PDF <small>proposé si la case est vide</small></span><input class="as-champ__saisie" data-k="pdf_nom" id="pdf-nom"></label>
+    </div>
+  </div></details>
+</form>
+
+<aside class="at-apercu" aria-label="Aperçu">
+  <div class="at-outils"><span id="pages">1 page</span><span class="at-zoom"><button type="button" data-faire="reduire" aria-label="Réduire">−</button><span id="zoom">100 %</span><button type="button" data-faire="agrandir" aria-label="Agrandir">+</button></span></div>
+  <div class="at-alerte" id="deborde" hidden><p id="deborde-texte"></p><button class="et-lien" type="button" data-faire="ajuster" id="ajuster"></button></div>
+  <div class="at-alerte" id="adresse" hidden><p id="adresse-texte"></p></div>
+  <div class="at-scene" id="scene"><div class="scaler-box" id="boite"><div class="scaler" id="echelle"><div class="sheet" id="sheet" data-theme="jour"><div class="guides" id="guides"><i class="gl"></i><i class="gr"></i><i class="gt"></i><i class="gb"></i></div><div class="ltr" id="ltr"></div></div></div></div></div>
+</aside>
+</div>
+</body>
+</html>

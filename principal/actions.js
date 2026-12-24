@@ -1,0 +1,225 @@
+// Tout ce que l'interface peut demander, et rien de plus.
+
+import { app, clipboard, dialog, ipcMain, nativeTheme, net, shell } from 'electron'
+import { readdir } from 'node:fs/promises'
+import { basename, join, sep } from 'node:path'
+import { Candidatures } from './candidatures.js'
+import { ecrireFichier } from './dossier.js'
+import { ouvrirDehors } from './fenetres.js'
+import { analyser, ouvrir } from './import.js'
+import { dejaLa, importer } from './importer.js'
+import { derniereVersion, plusRecente } from './maj.js'
+import { aujourdhui, versCSV } from '../interface/outils/candidatures/modele.js'
+
+const FILTRES = {
+  tout: [{ name: 'Outils, exports et PDF', extensions: ['html', 'htm', 'json', 'pdf', 'zip'] }],
+  html: [{ name: 'Pages HTML', extensions: ['html', 'htm'] }],
+}
+
+export function brancherActions({ dossier, bibliotheque, candidatures, fiche, pages, reglages, fenetres, version, jeter }) {
+  const services = { dossier, bibliotheque, candidatures, fiche, pages }
+  const change = (quoi, e) => fenetres.diffuser(quoi, null, e?.sender.id)
+  const fenetreDe = (e) => fenetres.toutes().find((f) => f.webContents === e.sender)
+  const montrer = (chemin) => { shell.showItemInFolder(chemin) }
+  const lancer = async (chemin) => { const erreur = await shell.openPath(chemin); if (erreur) throw new Error('Aucune application n’ouvre ce fichier.') }
+  const choisir = async (e, options) => {
+    const r = await dialog.showOpenDialog(fenetreDe(e), options)
+    return r.canceled ? [] : r.filePaths
+  }
+  /** Un chemin donné par l'interface : toujours dans le dossier Établi. */
+  const dansDossier = (relatif) => {
+    const chemin = dossier.chemin(String(relatif))
+    if (!chemin.startsWith(dossier.chemin('Fichiers') + sep)) throw new Error('Ce fichier n’est pas dans le dossier Établi.')
+    return chemin
+  }
+
+  let analyse = [] // la dernière analyse d'import : ses lignes, avec leur contenu
+  const presenter = async (fichiers, { recherche = false } = {}) => {
+    const lignes = analyser(fichiers, { connus: await dejaLa(services) })
+    if (recherche) for (const l of lignes) if (l.type === 'page') l.coche = false
+    analyse = recherche ? lignes.filter((l) => l.type !== 'inconnu') : lignes
+    const accueil = app.getPath('home')
+    return analyse.map((l, i) => ({
+      i, type: l.type, etat: l.etat, coche: !!l.coche, nom: l.nom, detail: l.detail ?? '', raison: l.raison ?? '', titre: l.titre ?? '',
+      chemin: l.chemin.replace(accueil, '~'), date: l.date?.toISOString() ?? null,
+    }))
+  }
+
+  const actions = {
+    // ---------- les documents ----------
+    'documents.lister': () => bibliotheque.lister(),
+    'documents.lire': (e, id) => bibliotheque.lire(id),
+    'documents.ouvrir': (e, outil, params = {}) => { fenetres.ouvrirDocument(outil, params) },
+    'documents.creer': async (e, outil, champs) => {
+      const doc = await bibliotheque.creer(outil, champs)
+      fenetres.adopter(e.sender, doc.id)
+      change('documents')
+      return { id: doc.id }
+    },
+    'documents.ecrire': async (e, id, champs) => { const r = await bibliotheque.ecrire(id, champs); change('documents', e); return r },
+    'documents.dupliquer': async (e, id, champs) => { const doc = await bibliotheque.dupliquer(id, champs); change('documents'); return { id: doc.id, outil: doc.outil } },
+    'documents.supprimer': async (e, id) => {
+      const f = fenetres.documents.get(id)
+      if (f && !f.isDestroyed()) f.destroy()
+      await bibliotheque.supprimer(id)
+      change('documents')
+    },
+    'documents.pdf': async (e, id, nom) => {
+      const octets = await e.sender.printToPDF({ preferCSSPageSize: true, printBackground: true })
+      const r = await bibliotheque.ajouterPdf(id, octets, nom)
+      change('documents')
+      return { nom: r.nom }
+    },
+    'documents.ouvrirPdf': async (e, id, rang) => lancer(await bibliotheque.pdf(id, rang)),
+    'documents.montrer': async (e, id) => {
+      const pdf = await bibliotheque.pdf(id).catch(() => null)
+      montrer(pdf ?? await bibliotheque.chemin(id))
+    },
+    'documents.versions': (e, id) => bibliotheque.versions(id),
+    'documents.reprendre': async (e, id, rang) => {
+      const donnees = await bibliotheque.reprendre(id, rang)
+      const f = fenetres.documents.get(id)
+      if (f && !f.isDestroyed() && f.webContents !== e.sender) f.webContents.reload()
+      change('documents')
+      return donnees
+    },
+    'documents.carnet': async () => Candidatures.carnet(await candidatures.lire(), (await bibliotheque.lister()).filter((d) => d.outil === 'courriers')),
+
+    // ---------- les candidatures ----------
+    'candidatures.lire': () => candidatures.lire(),
+    'candidatures.ecrire': async (e, etat) => {
+      const r = await candidatures.modifier((avant) => { for (const k of Object.keys(avant)) delete avant[k]; Object.assign(avant, etat) })
+      change('candidatures', e)
+      return r
+    },
+    'candidatures.noterEnvoi': async (e, id, texte) => { const r = await candidatures.noterEnvoi(id, { texte }); change('candidatures'); return r },
+    'candidatures.joindre': async (e, id) => {
+      const chemins = await choisir(e, { title: 'Joindre des fichiers', properties: ['openFile', 'multiSelections'] })
+      if (!chemins.length) return null
+      const r = await candidatures.joindre(id, chemins.map((c) => ({ nom: basename(c), contenu: c })))
+      change('candidatures', e)
+      return r
+    },
+    'candidatures.ouvrirFichier': async (e, id, chemin) => lancer(await candidatures.fichier(id, chemin)),
+    'candidatures.montrerFichier': async (e, id, chemin) => montrer(await candidatures.fichier(id, chemin)),
+    'candidatures.exporter': async (e, format) => {
+      const etat = await candidatures.lire()
+      const contenu = format === 'csv' ? versCSV(etat.candidatures) : JSON.stringify(etat, null, 1)
+      const chemin = pages.placePourFichier('Candidatures', `suivi-candidatures-${aujourdhui()}`, `.${format === 'csv' ? 'csv' : 'json'}`)
+      await ecrireFichier(chemin, contenu)
+      change('fichiers')
+      return { nom: basename(chemin), relatif: join('Candidatures', basename(chemin)) }
+    },
+    'candidatures.pdf': async (e) => {
+      const octets = await e.sender.printToPDF({ preferCSSPageSize: true, printBackground: true })
+      const chemin = pages.placePourFichier('Candidatures', `Suivi des candidatures ${aujourdhui()}`, '.pdf')
+      await ecrireFichier(chemin, octets)
+      change('fichiers')
+      return { nom: basename(chemin), relatif: join('Candidatures', basename(chemin)) }
+    },
+
+    // ---------- la fiche ----------
+    'fiche.lire': () => fiche.lire(),
+    'fiche.ecrire': async (e, f) => { const r = await fiche.ecrire(f); change('fiche', e); return r },
+
+    // ---------- les pages ----------
+    'pages.lister': () => pages.lister(),
+    'pages.lire': async (e, id) => { const p = await pages.lire(id); return { ...p, groupe: basename(pages.dossierFichiers(p.titre)), fichiers: await pages.fichiers(p.titre) } },
+    'pages.ouvrir': async (e, id) => { await fenetres.ouvrirPage(id) },
+    'pages.examiner': async (e, chemins) => {
+      const choix = chemins ?? await choisir(e, { title: 'Ajouter une page HTML', properties: ['openFile', 'multiSelections'], filters: FILTRES.html })
+      const pris = []
+      for (const chemin of choix.filter((c) => /\.html?$/i.test(c))) {
+        const [f] = await ouvrir([chemin])
+        if (!f) continue
+        const [l] = analyser([f])
+        const jumelle = l.type === 'page' ? await pages.jumelle(l.titre) : null
+        pris.push({ chemin, nom: f.nom, type: l.type, titre: l.titre ?? '', jumelle: jumelle && { id: jumelle.id, titre: jumelle.titre, identique: jumelle.empreinte === l.empreinte } })
+      }
+      return pris
+    },
+    'pages.ajouter': async (e, chemin, remplace) => {
+      if (!/\.html?$/i.test(chemin)) throw new Error('Une page est un fichier .html.')
+      const [f] = await ouvrir([chemin])
+      if (!f) throw new Error('Ce fichier est vide ou illisible.')
+      const p = remplace ? await pages.remplacer(remplace, f.octets, { nom: f.nom, date: f.date }) : await pages.ajouter(f.octets, { nom: f.nom, date: f.date })
+      if (remplace) fenetres.recharger(remplace)
+      change('pages')
+      return { id: p.id, titre: p.titre, identique: !!p.identique }
+    },
+    'pages.renommer': async (e, id, titre) => { const p = await pages.renommer(id, titre); fenetres.titres.set(id, p.titre); change('pages'); return p.titre },
+    'pages.reprendre': async (e, id, fichier) => { await pages.reprendre(id, fichier); fenetres.recharger(id); change('pages') },
+    'pages.supprimer': async (e, id) => { fenetres.fermerPage(id); await pages.supprimer(id); change('pages') },
+    'pages.recharger': (e, id) => { fenetres.recharger(id) },
+    'pages.pdf': async (e, id) => ({ nom: basename(await fenetres.pdfPage(id)) }),
+
+    // ---------- les fichiers produits ou importés ----------
+    'fichiers.lister': async () => {
+      const groupes = await readdir(dossier.chemin('Fichiers'), { withFileTypes: true }).catch(() => [])
+      const liste = []
+      for (const g of groupes) if (g.isDirectory()) for (const f of await pages.fichiers(g.name)) liste.push({ ...f, groupe: g.name, relatif: join(g.name, f.nom) })
+      return liste.sort((a, b) => (a.date < b.date ? 1 : -1))
+    },
+    'fichiers.ouvrir': (e, relatif) => lancer(dansDossier(join('Fichiers', relatif))),
+    'fichiers.montrer': (e, relatif) => montrer(dansDossier(join('Fichiers', relatif))),
+    'fichiers.supprimer': async (e, relatif) => { await jeter(dansDossier(join('Fichiers', relatif))); change('fichiers') },
+
+    // ---------- l'import ----------
+    'importer.chercher': async () => {
+      const lieux = [...new Set(['downloads', 'desktop', 'documents'].map((l) => app.getPath(l)))].filter((c) => c !== app.getPath('home'))
+      const lignes = await presenter(await ouvrir(lieux, { profondeur: 3, recherche: true, sauf: [dossier.racine] }), { recherche: true })
+      return { lignes, lieux: lieux.map((l) => basename(l)) }
+    },
+    'importer.choisir': async (e) => {
+      const chemins = await choisir(e, { title: 'Choisir ce qu’il faut importer', properties: ['openFile', 'multiSelections'], filters: FILTRES.tout })
+      return chemins.length ? { lignes: await presenter(await ouvrir(chemins)) } : null
+    },
+    'importer.deposer': async (e, chemins) => ({ lignes: await presenter(await ouvrir(chemins.map(String), { sauf: [dossier.racine] })) }),
+    'importer.recus': async () => {
+      const chemins = fenetres.recus ?? []
+      fenetres.recus = []
+      return chemins.length ? { lignes: await presenter(await ouvrir(chemins)) } : null
+    },
+    'importer.appliquer': async (e, numeros) => {
+      const choisies = numeros.map((i) => analyse[i]).filter((l) => l && l.etat !== 'rien' && l.etat !== 'deja')
+      const r = await importer(choisies, services, (fait, total) => { if (!e.sender.isDestroyed()) e.sender.send('etabli:progres', { fait, total }) })
+      analyse = []
+      for (const quoi of ['documents', 'candidatures', 'pages', 'fichiers', 'fiche']) change(quoi)
+      return r
+    },
+
+    // ---------- l'application ----------
+    'app.infos': async () => ({ version, electron: process.versions.electron, dossier: dossier.racine.replace(app.getPath('home'), '~'), theme: reglages.lire('theme', 'auto'), abimes: bibliotheque.abimes }),
+    'app.maj': async () => {
+      const publiee = await derniereVersion((...a) => net.fetch(...a))
+      return { publiee: publiee?.version ?? null, installee: version, nouvelle: plusRecente(publiee?.version, version), commande: publiee?.commande }
+    },
+    'app.theme': (e, theme) => {
+      if (!['auto', 'jour', 'nuit'].includes(theme)) return
+      reglages.ecrire('theme', theme)
+      nativeTheme.themeSource = { auto: 'system', jour: 'light', nuit: 'dark' }[theme]
+      fenetres.diffuser('theme', nativeTheme.shouldUseDarkColors)
+    },
+    'app.dossier': () => lancer(dossier.racine),
+    'app.lien': (e, url) => ouvrirDehors(String(url)),
+    'app.accueil': (e, ou) => { fenetres.ouvrirAccueil(ou) },
+    'app.copier': (e, texte) => clipboard.writeText(String(texte)),
+    'app.reponse': (e, reponse) => { fenetres.reponses?.get(e.sender.id)?.(reponse) },
+    'fenetre.prete': (e) => { fenetreDe(e)?.fini?.() },
+    'fenetre.fermer': (e) => { fenetreDe(e)?.close() },
+  }
+
+  ipcMain.handle('etabli', async (e, action, ...arguments_) => {
+    if (e.senderFrame?.parent || !e.senderFrame?.url.startsWith('etabli://app/')) return { erreur: 'Demande refusée.' }
+    if (!Object.hasOwn(actions, action)) return { erreur: `Action inconnue : ${action}` }
+    try {
+      return { valeur: await actions[action](e, ...arguments_) }
+    } catch (erreur) {
+      if (!app.isPackaged) console.error(action, erreur)
+      return { erreur: erreur.message || 'Une erreur est survenue.' }
+    }
+  })
+  ipcMain.on('etabli:depart', (e) => {
+    e.returnValue = { nuit: nativeTheme.shouldUseDarkColors, version }
+  })
+}

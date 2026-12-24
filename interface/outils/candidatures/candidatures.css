@@ -1,0 +1,104 @@
+/* Le suivi des candidatures. Le statut se lit en toutes lettres ; son repère l'accompagne :
+   rouge pour ce qui bouge, encre pour ce qui est parti, vide pour ce qui reste à faire, un trait pour ce qui est clos. */
+
+.ca-retard { color: var(--text-accent-actif) !important; font-weight: var(--poids-appuye); }
+.ca-jour { color: var(--text-titre) !important; font-weight: var(--poids-appuye); }
+.ca-doux { color: var(--text-muted); }
+
+/* ---------- les chiffres ---------- */
+.ca-chiffres { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin-bottom: var(--px-10); border-top: 3px solid var(--line-filet); border-bottom: 1px solid var(--line-hairline); }
+.ca-chiffres > div { padding: var(--px-4) var(--px-4) var(--px-4) 0; }
+.ca-chiffres > div + div { padding-left: var(--px-4); border-left: 1px solid var(--line-hairline); }
+.ca-chiffres dt { color: var(--text-muted); font-size: 13px; font-weight: var(--poids-medium); }
+.ca-chiffres dd { margin: 0; font-size: 13px; color: var(--text-muted); }
+.ca-chiffres dd b { display: block; margin: 2px 0 4px; font-family: var(--font-display); font-size: 34px; font-weight: var(--poids-display-reduit); font-variation-settings: var(--bodoni-opsz-reduit); line-height: 1.1; color: var(--text-titre); }
+.ca-chiffres .ca-alerte dd b { color: var(--text-accent-actif); }
+
+/* ---------- le statut ---------- */
+.ca-statut { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-weight: var(--poids-medium); }
+.ca-statut::before { content: ''; flex: none; width: 9px; height: 9px; border: 1.5px solid var(--text-muted); border-radius: var(--rayon-cercle); }
+.ca-statut--vif::before { border-color: var(--asalas-rouge); background: var(--asalas-rouge); }
+.ca-statut--vif { font-weight: var(--poids-appuye); }
+.ca-statut--parti::before { border-color: var(--text-body); background: var(--text-body); }
+.ca-statut--clos { color: var(--text-muted); font-weight: var(--poids-courant); }
+.ca-statut--clos::before { height: 0; border-width: 0 0 1.5px; border-radius: 0; }
+
+/* ---------- à faire, en discussion ---------- */
+.ca-groupe { margin-top: var(--px-4); color: var(--text-muted); font-size: 12px; font-weight: var(--poids-appuye); letter-spacing: 1px; text-transform: uppercase; }
+.ca-reporter { display: flex; align-items: center; gap: var(--px-2) var(--px-3); flex-wrap: wrap; margin-bottom: var(--px-3); font-size: 14px; }
+.ca-reporter input { width: auto; padding: 5px 8px; font-size: 14px; }
+.ca-piste p { margin-top: 3px; font-size: 14px; }
+
+/* ---------- la liste ---------- */
+.ca-filtres { display: flex; gap: var(--px-3); flex-wrap: wrap; margin: var(--px-4) 0 var(--px-3); }
+.ca-filtres input { flex: 1 1 260px; width: auto; }
+.ca-filtres select { width: auto; max-width: 280px; }
+.ca-table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+.ca-table th { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line-hairline); color: var(--text-muted); font-size: 12px; font-weight: var(--poids-appuye); letter-spacing: 0.8px; text-align: left; text-transform: uppercase; white-space: nowrap; }
+.ca-table td { padding: 12px 12px 12px 0; border-bottom: 1px solid var(--line-hairline); vertical-align: top; }
+.ca-table tbody tr { cursor: pointer; }
+.ca-table tbody tr:hover td { background: var(--etat-survol-surface); }
+.ca-table tbody tr:hover b.ca-org { text-decoration: underline; text-decoration-color: var(--line-filet); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.ca-table tbody tr:focus-visible { outline-offset: -2px; }
+.ca-table .ca-org { color: var(--text-titre); }
+.ca-table small { display: block; color: var(--text-muted); line-height: 1.4; }
+.ca-table .ca-code { display: inline; margin-left: 6px; font-family: var(--font-mono); font-size: 11.5px; }
+.ca-table a { color: inherit; white-space: nowrap; }
+.ca-table a:hover { color: var(--lien); }
+
+/* ---------- l'état des lieux ---------- */
+.ca-bilan { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: var(--px-8); margin-top: var(--px-3); }
+.ca-bilan pre { margin: 0; padding: var(--px-4) var(--px-5); background: var(--surface-bloc); font-family: var(--font-texte); font-size: 14.5px; line-height: 1.55; white-space: pre-wrap; }
+.ca-bilan .as-champ { max-width: none; margin-bottom: var(--px-4); }
+
+/* ---------- la fiche : une fenêtre calée à droite ---------- */
+.ca-fiche.as-fenetre { width: min(600px, 100vw); height: 100dvh; max-height: none; margin: 0 0 0 auto; }
+.ca-fiche.as-fenetre[open] { animation-name: ca-fiche-entree; }
+@keyframes ca-fiche-entree { from { opacity: 0; transform: translateX(24px); } }
+.ca-fiche .as-fenetre__corps { gap: 0; padding: var(--px-6) var(--px-7) var(--px-10); }
+.ca-fiche h2 { font-size: 30px; font-weight: var(--poids-display-reduit); font-variation-settings: var(--bodoni-opsz-reduit); line-height: 1.1; overflow-wrap: anywhere; }
+.ca-fiche section { padding: var(--px-5) 0; border-top: 1px solid var(--line-hairline); }
+.ca-fiche h3 { margin-bottom: var(--px-3); color: var(--text-muted); font-family: var(--font-texte); font-size: 12px; font-weight: var(--poids-appuye); letter-spacing: 1px; text-transform: uppercase; }
+.ca-fiche__haut { display: flex; align-items: center; gap: var(--px-3) var(--px-4); flex-wrap: wrap; margin: var(--px-4) 0 var(--px-5); }
+.ca-fiche__haut select { width: auto; padding: 8px 10px; font-weight: var(--poids-appuye); }
+.ca-paires { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 8px var(--px-4); margin: 0; }
+.ca-paires dt { color: var(--text-muted); font-size: 14px; }
+.ca-paires dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.ca-paires small { display: block; color: var(--text-muted); }
+.ca-lignes { white-space: pre-line; }
+.ca-action { padding: var(--px-4); background: var(--surface-bloc); }
+.ca-action--retard { background: var(--surface-appui); }
+.ca-action__champs { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: var(--px-3); }
+.ca-action textarea { min-height: 44px !important; max-height: 180px; field-sizing: content; }
+.ca-action .et-actions { margin-top: var(--px-3); }
+.ca-action .et-actions span { margin-left: auto; font-size: 14px; color: var(--text-muted); }
+.ca-evenement { display: grid; grid-template-columns: 150px 140px minmax(0, 1fr); gap: var(--px-2); margin-bottom: var(--px-4); }
+.ca-evenement .as-champ__saisie { padding: 8px 10px; font-size: 14.5px; }
+.ca-evenement .et-actions { grid-column: 1 / -1; }
+.ca-histoire li { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: var(--px-3); padding: 8px 0; font-size: 14.5px; }
+.ca-histoire li + li { border-top: 1px solid var(--line-hairline); }
+.ca-histoire time { color: var(--text-muted); font-size: 13.5px; }
+.ca-histoire b { margin-right: 6px; font-size: 12px; letter-spacing: 0.5px; text-transform: uppercase; }
+.ca-joints .et-ligne { padding: 8px 0; }
+.ca-fiche form .et-grille { padding-bottom: var(--px-5); }
+
+@media (max-width: 1080px) {
+  .ca-chiffres { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ca-chiffres > div:nth-child(4) { padding-left: 0; border-left: 0; }
+  .ca-chiffres > div:nth-child(n + 4) { border-top: 1px solid var(--line-hairline); }
+  .ca-bilan { grid-template-columns: minmax(0, 1fr); }
+  .ca-table .ca-col-tel { display: none; }
+}
+
+/* ---------- le PDF du suivi : l'état des lieux et la liste, en paysage ---------- */
+@media print {
+  @page { size: A4 landscape; margin: 11mm 12mm; }
+  body:has(.ca-vue) { font-size: 9.5pt; }
+  .et-barre, .et-message, .ca-vue .et-actions, .ca-vue .ca-filtres, .ca-vue .et-choix, .ca-vue .ca-reporter, .ca-vue .ca-bilan__champs, .ca-vue .et-lien, .ca-fiche { display: none !important; }
+  .et-vue { max-width: none; padding: 0; }
+  .ca-vue .et-tete, .ca-vue .ca-chiffres, .ca-vue .et-colonnes { margin-bottom: 6mm; }
+  .ca-vue .ca-bilan { grid-template-columns: 1fr; }
+  .ca-table { font-size: 8.6pt; }
+  .ca-table tr, .et-ligne, .ca-chiffres { break-inside: avoid; }
+  .ca-table thead { display: table-header-group; }
+}

@@ -1,0 +1,113 @@
+// Établi : le démarrage.
+
+import { Menu, app, nativeTheme, protocol, session, shell } from 'electron'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
+import { mkdir, rename } from 'node:fs/promises'
+import { basename, join, resolve } from 'node:path'
+import { brancherActions } from './actions.js'
+import { Candidatures } from './candidatures.js'
+import { Bibliotheque } from './documents.js'
+import { Dossier, HISTORIQUE, ecrireJSON, horodatage } from './dossier.js'
+import { Fenetres, corriger } from './fenetres.js'
+import { Fiche } from './fiche.js'
+import { creerMenu } from './menu.js'
+import { Pages } from './pages.js'
+import { SCHEMAS, servirInterface } from './protocole.js'
+
+const paquet = JSON.parse(readFileSync(resolve(import.meta.dirname, '..', 'package.json'), 'utf8'))
+const VERSION = paquet.etabli?.version ?? 'dev'
+
+if (process.argv.includes('--version')) {
+  console.log(`etabli ${VERSION}`)
+  app.exit(0)
+}
+
+app.setName('Établi')
+app.setPath('userData', process.env.ETABLI_CONFIG ? resolve(process.env.ETABLI_CONFIG) : join(app.getPath('appData'), 'etabli'))
+// L'interface est en français, quel que soit le réglage du système : les dates aussi.
+app.commandLine.appendSwitch('lang', 'fr')
+protocol.registerSchemesAsPrivileged(SCHEMAS)
+
+/** Les fichiers donnés au lancement : « Ouvrir avec Établi ». */
+const fichiersDe = (argv, ou = process.cwd()) => argv.slice(app.isPackaged ? 1 : 2).filter((a) => !a.startsWith('-')).map((a) => resolve(ou, a)).filter((c) => /\.(html?|json|pdf|zip)$/i.test(c) && existsSync(c))
+
+/** Le correcteur orthographique est livré avec Établi : Chromium le trouve déjà là, et ne le demande pas à Google. */
+function poserDictionnaires() {
+  const livres = resolve(import.meta.dirname, '..', 'dictionnaires'), place = join(app.getPath('userData'), 'Dictionaries')
+  mkdirSync(place, { recursive: true })
+  for (const f of readdirSync(livres).filter((n) => n.endsWith('.bdic'))) if (!existsSync(join(place, f))) copyFileSync(join(livres, f), join(place, f))
+}
+
+class Reglages {
+  constructor(chemin) {
+    this.chemin = chemin
+    try { this.valeurs = JSON.parse(readFileSync(chemin, 'utf8')) } catch { this.valeurs = {} }
+  }
+  lire(cle, defaut) { return this.valeurs[cle] ?? defaut }
+  ecrire(cle, valeur) { this.valeurs[cle] = valeur; return ecrireJSON(this.chemin, this.valeurs) }
+}
+
+const LISEZ_MOI = `Ce dossier est celui d'Établi. Tout ce que vous y faites est ici, en fichiers ordinaires.
+
+Courriers/      vos courriers : un .json à rouvrir dans Établi, un .pdf à envoyer
+CV/             vos CV, de la même façon
+Candidatures/   le suivi des candidatures, et les fichiers joints aux fiches
+Pages/          les pages HTML ajoutées, avec leurs données et leurs versions
+Fichiers/       les fichiers produits par les pages, et les PDF importés
+.historique/    chaque PDF fait, avec son contenu exact, et les versions d'avant
+
+Pour sauvegarder, copiez ce dossier. Pour changer d'ordinateur, copiez-le au même endroit.
+`
+
+if (!app.requestSingleInstanceLock()) app.quit()
+else demarrer()
+
+async function demarrer() {
+  let fenetres
+  app.on('second-instance', (_e, argv, ou) => { if (fenetres) recevoir(fenetres, fichiersDe(argv, ou)) })
+  poserDictionnaires()
+  await app.whenReady()
+
+  const dossier = new Dossier(process.env.ETABLI_DOSSIER ? resolve(process.env.ETABLI_DOSSIER) : join(app.getPath('documents'), 'Etabli'))
+  await dossier.preparer({ 'Lisez-moi.txt': LISEZ_MOI })
+
+  /** À la corbeille du bureau ; sans corbeille, dans l'historique du dossier. Rien n'est effacé pour de bon. */
+  const jeter = async (chemin) => {
+    try {
+      await shell.trashItem(chemin)
+    } catch {
+      const secours = dossier.chemin(HISTORIQUE, 'corbeille')
+      await mkdir(secours, { recursive: true })
+      await rename(chemin, join(secours, `${horodatage()} ${basename(chemin)}`))
+    }
+  }
+
+  const reglages = new Reglages(join(app.getPath('userData'), 'reglages.json'))
+  nativeTheme.themeSource = { jour: 'light', nuit: 'dark' }[reglages.lire('theme')] ?? 'system'
+
+  const bibliotheque = new Bibliotheque(dossier, jeter)
+  const pages = new Pages(dossier, jeter)
+  const candidatures = new Candidatures(dossier)
+  const fiche = new Fiche(dossier)
+  fenetres = new Fenetres({ reglages, pages, prevenir: (quoi) => fenetres.diffuser(quoi) })
+
+  protocol.handle('etabli', servirInterface)
+  corriger(session.defaultSession)
+  session.defaultSession.setPermissionRequestHandler((_wc, demande, repondre) => repondre(demande === 'clipboard-sanitized-write'))
+  nativeTheme.on('updated', () => fenetres.diffuser('theme', nativeTheme.shouldUseDarkColors))
+
+  brancherActions({ dossier, bibliotheque, candidatures, fiche, pages, reglages, fenetres, version: VERSION, jeter })
+  fenetres.ecouterPages()
+  Menu.setApplicationMenu(creerMenu(fenetres))
+  recevoir(fenetres, fichiersDe(process.argv))
+}
+
+/** Au lancement : l'accueil, ou l'import si des fichiers sont donnés. L'écran d'import vient les chercher. */
+function recevoir(fenetres, chemins) {
+  fenetres.recus = chemins
+  fenetres.ouvrirAccueil(chemins.length ? 'importer' : '')
+  if (chemins.length) fenetres.diffuser('recevoir')
+}
+
+app.on('window-all-closed', () => app.quit())
+app.on('web-contents-created', (_e, wc) => { wc.on('will-attach-webview', (e) => e.preventDefault()) })

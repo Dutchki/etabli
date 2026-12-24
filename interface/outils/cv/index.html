@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>CV</title>
+<script src="../../commun/theme.js"></script>
+<link rel="stylesheet" href="../../asalas/css/asalas.css">
+<link rel="stylesheet" href="../../commun/etabli.css">
+<link rel="stylesheet" href="../../commun/atelier.css">
+<link rel="stylesheet" href="../../polices/polices.css">
+<link rel="stylesheet" href="feuille.css">
+<link rel="stylesheet" href="cv.css">
+<script type="module" src="cv.js"></script>
+</head>
+<body>
+<header class="at-barre">
+  <button class="at-marque" type="button" data-faire="accueil" title="Revenir à l’accueil d’Établi"><span class="as-logotype as-logotype--petit">Établi<span class="as-point">.</span></span></button>
+  <div class="at-nom"><h1 id="nom">CV</h1><p id="etat" role="status"></p></div>
+  <div class="et-actions">
+    <details class="et-menu"><summary class="et-lien">Plus</summary><div class="et-menu__volet">
+      <button type="button" data-faire="dupliquer">Dupliquer<small>Pour une autre version de ce CV</small></button>
+      <button type="button" data-faire="copier">Copier en texte<small>Pour un formulaire de candidature</small></button>
+      <button type="button" data-faire="fiche">Reprendre ma fiche<small>Le nom, les coordonnées, la photo</small></button><hr>
+      <button type="button" data-faire="versions">PDF déjà faits</button>
+      <button type="button" data-faire="montrer">Montrer dans le dossier</button>
+    </div></details>
+    <button class="as-bouton" type="button" data-faire="pdf">Enregistrer en PDF</button>
+  </div>
+</header>
+
+<div class="at-poste">
+<form class="at-formulaire" autocomplete="off">
+  <label class="as-champ cv-nom"><span class="as-champ__libelle">Nom de ce CV <small>pour le retrouver ; il termine le nom du PDF</small></span><input class="as-champ__saisie" id="nom-cv"></label>
+
+  <details class="at-bloc" data-seul="canada" open hidden><summary>Vérification du parcours <small id="r-parcours"></small></summary><div>
+    <div class="at-aide"><p>Tout votre parcours depuis vos 18 ans, sans trou : emplois, études, et les périodes sans emploi ni études dans « Autres activités ». Pour chaque ligne, le mois et l’année de début et de fin, la ville et le pays.</p></div>
+    <div class="et-grille" style="margin-top:var(--px-3)"><label class="as-champ et-3"><span class="as-champ__libelle">Mois de vos 18 ans</span><input class="as-champ__saisie" data-lie="pvt.debut" placeholder="MM/AAAA"></label></div>
+    <div id="parcours"></div>
+    <p style="margin-top:var(--px-3)"><button class="et-lien" type="button" data-faire="trier">Trier du plus récent au plus ancien</button></p>
+  </div></details>
+
+  <details class="at-bloc" open><summary>Apparence <small id="r-apparence"></small></summary><div>
+    <div class="et-grille">
+      <label class="as-champ"><span class="as-champ__libelle">Mise en page</span><select class="as-champ__saisie" data-lie="theme" id="theme"></select></label>
+      <label class="as-champ et-3"><span class="as-champ__libelle">Police</span><select class="as-champ__saisie" data-lie="font" id="police"></select></label>
+      <label class="as-champ et-3"><span class="as-champ__libelle">Compétences</span><select class="as-champ__saisie" data-lie="skillStyle" id="competences"><option value="tags">En étiquettes</option><option value="lines">En lignes</option><option value="blocks">En blocs détaillés</option></select></label>
+      <label class="at-curseur et-3"><span>Densité, pour tenir sur une page</span><input type="range" data-lie="density" data-nombre min="1" max="5" step="1"><output id="densite"></output></label>
+      <div class="as-champ et-3" id="colonnes" hidden><span class="as-champ__libelle">Colonnes</span><div class="et-choix" role="group" aria-label="Nombre de colonnes"><button type="button" data-faire="colonnes" data-n="2">Deux</button><button type="button" data-faire="colonnes" data-n="1">Une seule</button></div></div>
+      <div class="as-champ" id="couleur"><span class="as-champ__libelle">Couleur</span><div class="cv-couleurs" id="couleurs"></div></div>
+    </div>
+  </div></details>
+
+  <details class="at-bloc" open><summary>Identité et photo <small id="r-identite"></small></summary><div>
+    <div class="et-grille">
+      <label class="as-champ et-3"><span class="as-champ__libelle">Prénom</span><input class="as-champ__saisie" data-lie="ident.prenom"></label>
+      <label class="as-champ et-3"><span class="as-champ__libelle">Nom</span><input class="as-champ__saisie" data-lie="ident.nom"></label>
+      <label class="as-champ"><span class="as-champ__libelle">Titre <small>le poste visé</small></span><input class="as-champ__saisie" data-lie="ident.titre"></label>
+      <label class="as-champ" data-sauf="canada"><span class="as-champ__libelle">Disponibilité ou recherche <small>facultatif, mis en avant sous le titre</small></span><input class="as-champ__saisie" data-lie="ident.dispo" placeholder="Recherche de stage du … au …"></label>
+    </div>
+    <p class="at-aide" data-seul="canada" style="margin-top:var(--px-3)" hidden>Pas de photo sur ce CV : au Canada, un CV n’en a pas.</p>
+    <div class="cv-photo" data-sauf="canada"><div class="cv-photo__apercu" id="photo">Pas de photo</div><div>
+      <div class="et-actions"><button class="et-lien" type="button" data-faire="photo">Choisir une photo</button><button class="et-lien et-lien--doux" type="button" data-faire="sans-photo">Retirer</button></div>
+      <div class="et-choix" role="group" aria-label="Forme de la photo" style="margin:var(--px-2) 0"><button type="button" data-faire="forme" data-forme="round">Ronde</button><button type="button" data-faire="forme" data-forme="soft">Arrondie</button><button type="button" data-faire="forme" data-forme="square">Carrée</button></div>
+      <label class="cv-reglage"><span>Zoom</span><input type="range" min="1" max="2.5" step="0.05" data-lie="photo.zoom" data-nombre></label>
+      <label class="cv-reglage"><span>Gauche, droite</span><input type="range" min="0" max="100" step="1" data-lie="photo.x" data-nombre></label>
+      <label class="cv-reglage"><span>Haut, bas</span><input type="range" min="0" max="100" step="1" data-lie="photo.y" data-nombre></label></div></div>
+  </div></details>
+
+  <details class="at-bloc"><summary>Coordonnées <small id="r-coordonnees"></small></summary><div>
+    <div class="et-grille">
+      <label class="as-champ et-3"><span class="as-champ__libelle">Téléphone</span><input class="as-champ__saisie" data-lie="contact.tel"></label>
+      <label class="as-champ et-3"><span class="as-champ__libelle">E-mail</span><input class="as-champ__saisie" data-lie="contact.email"></label>
+      <label class="as-champ" data-seul="canada" hidden><span class="as-champ__libelle">Adresse <small>numéro, rue, code postal, ville, pays</small></span><input class="as-champ__saisie" data-lie="contact.adresse"></label>
+      <label class="as-champ et-3" data-sauf="canada"><span class="as-champ__libelle">Ville</span><input class="as-champ__saisie" data-lie="contact.ville"></label>
+      <label class="as-champ et-3" data-sauf="canada"><span class="as-champ__libelle">Permis, mobilité</span><input class="as-champ__saisie" data-lie="contact.permis"></label>
+      <label class="as-champ et-3" data-sauf="canada"><span class="as-champ__libelle">LinkedIn</span><input class="as-champ__saisie" data-lie="contact.linkedin" placeholder="linkedin.com/in/…"></label>
+      <label class="as-champ et-3" data-sauf="canada"><span class="as-champ__libelle">GitHub</span><input class="as-champ__saisie" data-lie="contact.github" placeholder="github.com/…"></label>
+      <label class="as-champ et-3" data-sauf="canada"><span class="as-champ__libelle">Site ou portfolio</span><input class="as-champ__saisie" data-lie="contact.site" placeholder="exemple.fr"></label>
+      <label class="as-champ et-3" data-sauf="canada"><span class="as-champ__libelle">Âge <small>facultatif</small></span><input class="as-champ__saisie" data-lie="contact.age"></label>
+    </div>
+    <p class="at-aide" style="margin-top:var(--px-3)">Une case vide n’apparaît pas sur le CV. Dans le PDF, l’e-mail, le téléphone et les liens sont cliquables.</p>
+    <div data-sauf="canada"><h3 class="cv-sous-titre">QR codes</h3><div class="et-grille" id="qr"></div><p class="at-aide" id="qr-aide" style="margin-top:var(--px-2)"></p></div>
+  </div></details>
+
+  <details class="at-bloc"><summary>Profil</summary><div><label class="as-champ" style="max-width:none"><span class="as-champ__libelle">Votre accroche, en trois ou quatre phrases</span><textarea class="as-champ__saisie" rows="6" data-lie="profil"></textarea></label></div></details>
+  <details class="at-bloc" data-rubrique="skills"><summary>Compétences <small data-compte="skills"></small></summary><div><div data-liste="skills"></div><button class="et-lien" type="button" data-faire="ajouter" data-l="skills">Ajouter un groupe</button></div></details>
+  <details class="at-bloc" data-rubrique="projets"><summary>Projets <small data-compte="projets"></small></summary><div><div data-liste="projets"></div><button class="et-lien" type="button" data-faire="ajouter" data-l="projets">Ajouter un projet</button></div></details>
+  <details class="at-bloc" data-rubrique="exp"><summary>Expérience <small data-compte="exp"></small></summary><div><div data-liste="exp"></div><button class="et-lien" type="button" data-faire="ajouter" data-l="exp">Ajouter une expérience</button></div></details>
+  <details class="at-bloc" data-rubrique="autres" data-seul="canada" hidden><summary>Autres activités <small data-compte="autres"></small></summary><div><p class="at-aide">Les périodes sans emploi ni études : recherche d’emploi, voyage, déménagement…</p><div data-liste="autres"></div><button class="et-lien" type="button" data-faire="ajouter" data-l="autres">Ajouter une activité</button></div></details>
+  <details class="at-bloc" data-rubrique="form"><summary>Formation <small data-compte="form"></small></summary><div><div data-liste="form"></div><button class="et-lien" type="button" data-faire="ajouter" data-l="form">Ajouter une formation</button></div></details>
+  <details class="at-bloc" data-rubrique="certifs"><summary>Certifications <small data-compte="certifs"></small></summary><div><div data-liste="certifs"></div><button class="et-lien" type="button" data-faire="ajouter" data-l="certifs">Ajouter une certification</button></div></details>
+  <details class="at-bloc" data-rubrique="langues"><summary>Langues <small data-compte="langues"></small></summary><div><div data-liste="langues"></div><button class="et-lien" type="button" data-faire="ajouter" data-l="langues">Ajouter une langue</button></div></details>
+  <details class="at-bloc"><summary>Centres d’intérêt</summary><div><label class="as-champ" style="max-width:none"><span class="as-champ__libelle">Séparés par des virgules, ou en une phrase</span><textarea class="as-champ__saisie" rows="3" data-lie="interets"></textarea></label></div></details>
+
+  <details class="at-bloc"><summary>Blocs et colonnes <small>ordre, tailles, espaces</small></summary><div>
+    <div class="et-actions"><span class="at-aide">Titres en</span><div class="et-choix" role="group" aria-label="Langue des titres"><button type="button" data-faire="langue" data-langue="fr">Français</button><button type="button" data-faire="langue" data-langue="en">Anglais</button></div></div>
+    <div id="zones"></div>
+    <h3 class="cv-sous-titre">Blocs</h3>
+    <p class="at-aide">Décochez un bloc pour le masquer. « Régler » change sa taille, son interligne, l’espace au-dessus et son alignement.</p>
+    <div id="blocs"></div>
+  </div></details>
+</form>
+
+<aside class="at-apercu" aria-label="Aperçu">
+  <div class="at-outils"><span id="pages">1 page</span><span id="reste" class="cv-reste"></span><span class="at-zoom"><button type="button" data-faire="reduire" aria-label="Réduire">−</button><span id="zoom">100 %</span><button type="button" data-faire="agrandir" aria-label="Agrandir">+</button></span></div>
+  <div class="at-alerte" id="deborde" hidden><p></p></div>
+  <div class="at-scene" id="scene"><div class="scaler-box" id="boite"><div class="scaler" id="echelle"><div class="sheet" id="sheet" data-theme="jour"></div></div></div></div>
+</aside>
+</div>
+<datalist id="niveaux"></datalist>
+</body>
+</html>

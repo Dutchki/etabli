@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# ------------------------------------------------------------------
+#  Fabrique le paquet Debian d'Établi : etabli_<version>_amd64.deb
+#    bash paquet/deb.sh [dossier_de_sortie]   (par défaut : sortie/)
+#
+#  Le paquet contient Electron et l'application, dans /usr/lib/etabli.
+#  Rien n'est téléchargé à l'installation, ni compilé.
+#  Version = date du dernier commit (UTC) : elle augmente à chaque
+#  modification, c'est ce qui fait voir les mises à jour à apt.
+#  Pour un essai rapide : ETABLI_COMPRESSION=gzip (plus gros, bien plus vite fait).
+# ------------------------------------------------------------------
+set -euo pipefail
+OUT=$(mkdir -p "${1:-sortie}" && cd "${1:-sortie}" && pwd)
+cd "$(dirname "$0")/.."
+
+E=node_modules/electron/dist
+[ -x "$E/electron" ] || { echo "Electron manque : npm ci && npx --no install-electron" >&2; exit 1; }
+VERSION="${ETABLI_VERSION:-$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y.%m.%d.%H%M 2>/dev/null || true)}"
+[ -n "$VERSION" ] || VERSION=$(date -u +%Y.%m.%d.%H%M)
+
+R=$(mktemp -d); trap 'rm -rf "$R"' EXIT
+L="$R/usr/lib/etabli"; A="$L/resources/app"
+install -d "$R/DEBIAN" "$R/usr/bin" "$L" "$R/usr/share/applications" "$R/usr/share/doc/etabli"
+
+# Electron, sans son application d'exemple ni les langues inutiles
+cp -a "$E/." "$L/"
+mv "$L/electron" "$L/etabli"
+rm -f "$L/resources/default_app.asar"
+find "$L/locales" -type f ! -name 'fr.pak' ! -name 'en-US.pak' -delete
+
+# Établi : le code, l'interface, et sa version
+install -d "$A"
+cp -r principal pont interface dictionnaires "$A/"
+ETABLI_VERSION="$VERSION" node -e '
+  const p = JSON.parse(require("fs").readFileSync("package.json", "utf8"))
+  const garder = Object.fromEntries(["name", "productName", "description", "homepage", "author", "license", "type", "main", "desktopName"].map((k) => [k, p[k]]))
+  process.stdout.write(JSON.stringify({ ...garder, version: process.env.ETABLI_VERSION.split(".").slice(0, 3).map(Number).join("."), etabli: { version: process.env.ETABLI_VERSION } }, null, 1) + "\n")
+' > "$A/package.json"
+
+# La commande, le lanceur, les icônes
+ln -s ../lib/etabli/etabli "$R/usr/bin/etabli"
+cp paquet/etabli.desktop "$R/usr/share/applications/etabli.desktop"
+for t in 16 24 32 48 64 128 256 512; do
+  install -D "interface/icone/$t.png" "$R/usr/share/icons/hicolor/${t}x${t}/apps/etabli.png"
+done
+cat > "$R/usr/share/doc/etabli/copyright" <<FIN
+Établi : vos outils et vos documents au même endroit
+Source : https://github.com/Dutchki/etabli
+Copyright 2026 Dutchki. Le nom et le logotype ASALAS sont réservés.
+
+Electron : licence MIT, /usr/lib/etabli/LICENSE
+Chromium : /usr/lib/etabli/LICENSES.chromium.html
+Polices  : licence SIL OFL 1.1, /usr/lib/etabli/resources/app/interface/polices/LICENCES.txt
+           et /usr/lib/etabli/resources/app/interface/asalas/polices/LICENCES.txt
+Correcteur orthographique : /usr/lib/etabli/resources/app/dictionnaires/LICENCES.txt
+FIN
+
+find "$R" -type d -exec chmod 755 {} +
+find "$R" -type f -exec chmod 644 {} +
+chmod 755 "$L/etabli" "$L/chrome_crashpad_handler"
+# Le bac à sable de Chromium : ce droit lui suffit là où le noyau refuse les espaces de noms aux comptes ordinaires.
+chmod 4755 "$L/chrome-sandbox"
+
+cat > "$R/DEBIAN/control" <<FIN
+Package: etabli
+Version: $VERSION
+Architecture: amd64
+Maintainer: Dutchki <Dutchki@users.noreply.github.com>
+Installed-Size: $(du -sk --exclude=DEBIAN "$R" | cut -f1)
+Depends: libc6, libasound2t64 | libasound2, libatk-bridge2.0-0t64 | libatk-bridge2.0-0, libatspi2.0-0t64 | libatspi2.0-0, libcairo2, libcups2t64 | libcups2, libdbus-1-3, libdrm2, libexpat1, libgbm1, libglib2.0-0t64 | libglib2.0-0, libgtk-3-0t64 | libgtk-3-0, libnspr4, libnss3, libpango-1.0-0, libx11-6, libxcb1, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxkbcommon0, libxrandr2, xdg-utils
+Recommends: fonts-liberation, libnotify4, libsecret-1-0
+Section: editors
+Priority: optional
+Homepage: https://github.com/Dutchki/etabli
+Description: vos outils et vos documents au même endroit
+ Établi réunit un rédacteur de courriers au format français, un atelier de CV
+ et un suivi de candidatures. Il accueille aussi n'importe quelle page HTML,
+ qui garde ses données et range ce qu'elle produit.
+ .
+ Chaque document est un fichier ordinaire dans ~/Documents/Etabli, avec son
+ PDF à côté. Rien ne quitte l'ordinateur.
+FIN
+
+F="$OUT/etabli_${VERSION}_amd64.deb"
+rm -f "$OUT"/etabli_*_amd64.deb
+dpkg-deb --root-owner-group -Z"${ETABLI_COMPRESSION:-xz}" --build "$R" "$F" >/dev/null
+echo "OK -> $F ($(du -h "$F" | cut -f1))"

@@ -1,0 +1,64 @@
+// Les petites fenêtres (confirmer, saisir) et le message en bas de l'écran.
+
+import { $, html, poser } from './html.js'
+
+function fenetre({ chemin = 'etabli', titre, corps, oui = 'Continuer', non = 'Annuler', danger = false }) {
+  return new Promise((repondre) => {
+    const d = document.createElement('dialog')
+    d.className = 'as-fenetre et-question'
+    d.setAttribute('aria-labelledby', 'et-question-titre')
+    poser(d, html`
+      <div class="as-fenetre__barre"><p class="as-fenetre__chemin">${chemin}</p><button class="as-fenetre__fermer" type="button" data-non>Fermer (Échap)</button></div>
+      <form class="as-fenetre__corps" method="dialog">
+        <h2 id="et-question-titre" class="as-titre as-titre--section-ecran">${titre}</h2>
+        ${corps}
+        <div class="et-question__choix">
+          <button class="as-bouton ${danger ? 'as-bouton--encre' : ''}" type="submit">${oui}</button>
+          ${non && html`<button class="as-bouton as-bouton--ouvert" type="button" data-non>${non}</button>`}
+        </div>
+      </form>`)
+    document.body.append(d)
+    let reponse = null
+    d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-non]')) d.close() })
+    $('form', d).addEventListener('submit', () => { const c = $('[name=valeur]', d); reponse = c ? c.value : true })
+    d.addEventListener('close', () => { d.remove(); repondre(reponse) })
+    d.showModal()
+    const c = $('[name=valeur]', d)
+    if (c) c.select()
+    else $('[type=submit]', d).focus()
+  })
+}
+
+/** @returns {Promise<boolean>} */
+export const confirmer = async ({ titre, texte = '', ...reste }) => (await fenetre({ titre, corps: html`${[texte].flat().filter(Boolean).map((t) => html`<p>${t}</p>`)}`, ...reste })) === true
+
+/** @returns {Promise<string | null>} */
+export async function saisir({ titre, libelle, valeur = '', aide = '', ...reste }) {
+  const r = await fenetre({ titre, corps: html`<label class="as-champ"><span class="as-champ__libelle">${libelle}</span><input class="as-champ__saisie" name="valeur" value="${valeur}" required autocomplete="off">${aide && html`<span class="as-champ__aide">${aide}</span>`}</label>`, ...reste })
+  return typeof r === 'string' && r.trim() ? r.trim() : null
+}
+
+export const prevenir = ({ titre, texte }) => fenetre({ titre, corps: html`<p>${texte}</p>`, oui: 'Fermer', non: null })
+
+let minuteur
+/** Un message, avec au plus deux actions : message('Enregistré', ['Annuler', () => …]) */
+export function message(texte, ...actions) {
+  let m = $('.et-message')
+  if (!m) {
+    m = document.createElement('div')
+    m.className = 'et-message'
+    m.setAttribute('role', 'status')
+    document.body.append(m)
+  }
+  poser(m, html`<span>${texte}</span>${actions.map(([nom], i) => html`<button type="button" data-i="${i}">${nom}</button>`)}`)
+  m.onclick = (e) => { const b = e.target.closest('[data-i]'); if (b) { cacher(); actions[b.dataset.i][1]() } }
+  requestAnimationFrame(() => m.classList.add('et-message--ouvert'))
+  clearTimeout(minuteur)
+  minuteur = setTimeout(cacher, actions.length ? 9000 : 4500)
+}
+function cacher() { clearTimeout(minuteur); $('.et-message')?.classList.remove('et-message--ouvert') }
+
+/** Dire ce qui n'a pas marché, sans jargon. */
+export const erreur = (e) => { console.error(e); message(e?.message || 'Une erreur est survenue.') }
+/** Lancer une action et montrer son erreur s'il y en a une. */
+export const tenter = (action) => async (...a) => { try { return await action(...a) } catch (e) { erreur(e) } }

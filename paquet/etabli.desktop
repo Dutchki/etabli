@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Établi
+GenericName=Courriers, CV et candidatures
+Comment=Vos outils et vos documents au même endroit
+Exec=etabli %F
+Icon=etabli
+Terminal=false
+Categories=Office;
+Keywords=courrier;lettre;motivation;cv;candidature;stage;html;outil;pdf;
+StartupNotify=true
+StartupWMClass=etabli

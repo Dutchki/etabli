@@ -1,0 +1,126 @@
+/* Établi — l'interface, sur le système ASALAS (asalas/css/asalas.css).
+   Jetons sémantiques seulement : le thème nuit suit tout seul. Angles vifs, aucune icône,
+   une ombre seulement sur ce qui flotte (menu, message, fenêtre, tiroir). */
+
+html { height: 100%; scrollbar-color: var(--bordure-champ) transparent; scrollbar-gutter: stable; }
+body { min-height: 100%; font-size: 15px; line-height: 1.5; }
+button, input, select, textarea { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+ul { margin: 0; padding: 0; list-style: none; }
+small { font-size: 13px; }
+
+/* ---------- la barre du haut ---------- */
+.et-barre { position: sticky; top: 0; z-index: 20; }
+.et-barre .as-logotype { font-size: 26px; letter-spacing: 0.02em; }
+.et-barre .as-barre__liens { flex-wrap: wrap; gap: 0 var(--px-6); }
+.et-vue { padding-top: var(--px-8); padding-bottom: var(--px-16); outline: none; }
+
+.et-tete { display: flex; align-items: end; justify-content: space-between; gap: var(--px-4) var(--px-6); flex-wrap: wrap; margin-bottom: var(--px-6); }
+.et-tete .as-surtitre { margin-bottom: var(--px-3); color: var(--text-muted); }
+.et-tete h1 ~ p { margin-top: var(--px-3); color: var(--text-muted); max-width: 70ch; }
+.et-actions { display: flex; align-items: center; gap: var(--px-3); flex-wrap: wrap; }
+
+/* ---------- un titre de rubrique : <h2 class="et-rubrique">À faire <small>12</small></h2> ---------- */
+.et-rubrique { display: flex; align-items: baseline; gap: var(--px-3); margin: 0 0 var(--px-3); font-family: var(--font-display); font-size: 24px; font-weight: var(--poids-display-reduit); font-variation-settings: var(--bodoni-opsz-reduit); line-height: 1.15; }
+.et-rubrique small { font-family: var(--font-texte); font-size: 13px; font-weight: var(--poids-courant); color: var(--text-muted); }
+.et-rubrique .et-lien { margin-left: auto; font-family: var(--font-texte); }
+
+/* ---------- un bouton discret, en texte ---------- */
+.et-lien { padding: 4px 0; border: 0; background: none; color: var(--lien); font-size: 14px; font-weight: var(--poids-medium); text-decoration: none; cursor: pointer; }
+.et-lien:hover { color: var(--lien-survol); text-decoration: underline; }
+/* Sur un bloc, la nuit, le rouge du lien ne suffit pas : le rouge éclairci. */
+.et-note .et-lien, .ca-action .et-lien, .cv-zone .et-lien, .cv-bloc__reglages .et-lien, .at-outils .et-lien, .at-alerte .et-lien, .et-note a:not(.as-bouton) { color: var(--text-accent-actif); }
+.et-lien.et-lien--doux { color: var(--text-muted); }
+.et-lien.et-lien--doux:hover { color: var(--text-body); }
+.et-lien:disabled { opacity: var(--etat-desactive-opacite); cursor: default; text-decoration: none; }
+.as-bouton--petit { padding: 7px 14px; font-size: 12px; }
+
+/* ---------- la recherche ---------- */
+.et-recherche { position: relative; margin-bottom: var(--px-8); }
+.et-recherche .as-champ__saisie { padding: 15px 18px; font-size: 19px; }
+.et-recherche kbd { position: absolute; right: 16px; top: 50%; translate: 0 -50%; color: var(--text-muted); font-size: 12px; pointer-events: none; }
+.et-recherche .as-champ__saisie:focus ~ kbd, .et-recherche .as-champ__saisie:not(:placeholder-shown) ~ kbd { display: none; }
+
+/* ---------- les tuiles ---------- */
+.et-tuiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(258px, 1fr)); gap: var(--px-4); margin-bottom: var(--px-10); }
+.et-tuile { display: flex; flex-direction: column; padding: var(--px-5) var(--px-5) var(--px-4); border: 1px solid var(--line-hairline); border-top: 3px solid var(--line-filet); background: var(--surface-page); }
+.et-tuile h3 { margin: var(--px-1) 0 var(--px-2); font-size: 23px; font-weight: var(--poids-display-reduit); font-variation-settings: var(--bodoni-opsz-reduit); line-height: 1.12; overflow-wrap: anywhere; }
+.et-tuile h3 button { padding: 0; border: 0; background: none; font: inherit; font-variation-settings: inherit; color: var(--text-titre); text-align: left; cursor: pointer; }
+.et-tuile h3 button:hover { text-decoration: underline; text-decoration-color: var(--line-filet); text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.et-tuile p { color: var(--text-muted); font-size: 14px; }
+.et-tuile__pied { display: flex; gap: 0 var(--px-4); flex-wrap: wrap; margin-top: auto; padding-top: var(--px-3); }
+.et-tuile--ajout { grid-column: 1 / -1; padding: 13px var(--px-5); border: 1px dashed var(--bordure-champ); color: var(--text-muted); cursor: pointer; text-align: left; font-size: 14px; }
+.et-tuile--ajout b { margin-right: var(--px-2); color: var(--text-body); font-size: 15px; }
+.et-tuile--ajout:hover { background: var(--surface-bloc); }
+
+.et-colonnes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--px-10); align-items: start; }
+
+/* ---------- les listes : une ligne, un document ---------- */
+.et-liste { border-top: 1px solid var(--line-hairline); }
+.et-ligne { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--px-5); align-items: center; padding: 11px 0; border-bottom: 1px solid var(--line-hairline); }
+.et-ligne__texte { min-width: 0; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
+.et-ligne__texte b { display: block; overflow-wrap: anywhere; color: var(--text-titre); }
+.et-ligne__texte span { display: block; color: var(--text-muted); font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.et-ligne__texte:hover b { text-decoration: underline; text-decoration-color: var(--line-filet); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.et-ligne__actions { display: flex; align-items: center; gap: var(--px-4); }
+.et-ligne__date { color: var(--text-muted); font-size: 13.5px; white-space: nowrap; }
+.et-genre { color: var(--text-muted); font-size: 11.5px; font-weight: var(--poids-appuye); letter-spacing: 1px; text-transform: uppercase; }
+.et-vide { padding: var(--px-5) 0; color: var(--text-muted); }
+
+/* ---------- un choix parmi quelques-uns ---------- */
+.et-choix { display: flex; flex-wrap: wrap; gap: var(--px-2); }
+.et-choix button { padding: 6px 14px; border: 1px solid var(--bordure-champ); border-radius: var(--rayon-pastille-px); background: none; font-size: 13.5px; cursor: pointer; transition: border-color var(--transition), background-color var(--transition); }
+.et-choix button:hover { border-color: var(--text-body); }
+.et-choix button[aria-pressed='true'] { border-color: var(--surface-inverse); background: var(--surface-inverse); color: var(--text-inverse); }
+.et-choix small { margin-left: 5px; opacity: 0.75; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+
+/* ---------- le menu « Plus » : <details class="et-menu"><summary>Plus</summary><div class="et-menu__volet">… ---------- */
+.et-menu { position: relative; }
+.et-menu > summary { list-style: none; cursor: pointer; }
+.et-menu > summary::-webkit-details-marker { display: none; }
+.et-menu__volet { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 250px; padding: 6px 0; border-top: 2px solid var(--line-filet); background: var(--surface-page); box-shadow: var(--ombre-apercu), 0 0 0 1px var(--line-hairline); }
+.et-menu__volet button { display: block; width: 100%; padding: 8px 16px; border: 0; background: none; text-align: left; font-size: 14.5px; cursor: pointer; }
+.et-menu__volet button:hover { background: var(--etat-survol-surface); }
+.et-menu__volet small { display: block; color: var(--text-muted); font-size: 12.5px; line-height: 1.35; }
+.et-menu__volet hr { margin: 6px 0; border: 0; border-top: 1px solid var(--line-hairline); }
+
+/* ---------- un encadré ---------- */
+.et-note { padding: var(--px-4) var(--px-5); background: var(--surface-bloc); }
+.et-note--appui { background: var(--surface-appui); }
+.et-note > * + * { margin-top: var(--px-2); }
+.et-note b { color: var(--text-titre); }
+
+/* ---------- formulaires ---------- */
+.et-grille { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--px-4) var(--px-4); }
+.et-grille > * { grid-column: span 6; max-width: none; min-width: 0; }
+.et-grille > .et-3 { grid-column: span 3; }
+.et-grille > .et-2 { grid-column: span 2; }
+.et-grille > .et-4 { grid-column: span 4; }
+select.as-champ__saisie { cursor: pointer; }
+.as-champ__saisie::placeholder { color: var(--text-muted); opacity: 0.8; }
+.as-champ__libelle small { font-size: 11.5px; font-weight: var(--poids-courant); letter-spacing: 0; text-transform: none; }
+input[type='range'] { accent-color: var(--asalas-rouge-profond); }
+
+/* ---------- le message en bas de l'écran ---------- */
+.et-message { position: fixed; left: 24px; bottom: 24px; z-index: 90; display: flex; align-items: center; gap: var(--px-4); max-width: min(640px, calc(100vw - 48px)); padding: 11px 16px; border-top: 2px solid var(--line-filet); background: var(--surface-inverse); color: var(--text-inverse); box-shadow: var(--ombre-apercu); opacity: 0; translate: 0 8px; visibility: hidden; transition: opacity var(--transition-mouvement), translate var(--transition-mouvement), visibility 0s linear 200ms; }
+.et-message--ouvert { opacity: 1; translate: 0; visibility: visible; transition: opacity var(--transition-mouvement), translate var(--transition-mouvement); }
+.et-message button { flex: none; padding: 2px 0; border: 0; border-bottom: 1px solid currentcolor; background: none; color: inherit; font-size: 14px; font-weight: var(--poids-appuye); cursor: pointer; }
+
+/* ---------- les fenêtres : ce qui défile est le corps, jamais la page derrière ---------- */
+html:has(dialog[open]) { overflow: hidden; }
+.as-fenetre { overflow: hidden; }
+.as-fenetre__corps { position: relative; }
+
+/* ---------- les questions ---------- */
+.et-question { width: min(520px, calc(100vw - 32px)); }
+.et-question .as-fenetre__corps { margin: 0; }
+.et-question__choix { display: flex; gap: var(--px-3); flex-wrap: wrap; margin-top: var(--px-4); }
+.et-question .as-champ { max-width: none; margin-top: var(--px-2); }
+.et-fenetre-large { width: min(860px, calc(100vw - 32px)); }
+
+@media (max-width: 960px) {
+  .et-colonnes { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .et-grille > .et-3, .et-grille > .et-2, .et-grille > .et-4 { grid-column: span 6; }
+}

@@ -1,0 +1,254 @@
+// Les fenêtres : l'accueil, une par document, une par page.
+
+import { BrowserWindow, Menu, WebContentsView, app, ipcMain, nativeTheme, screen, session, shell } from 'electron'
+import { readFileSync } from 'node:fs'
+import { basename, extname, join, resolve } from 'node:path'
+import { ecrireFichier, ecrireJSON } from './dossier.js'
+import { servirPage } from './protocole.js'
+
+const RACINE = resolve(import.meta.dirname, '..')
+const PONT = join(RACINE, 'pont', 'etabli.cjs')
+const PONT_PAGE = join(RACINE, 'pont', 'page.cjs')
+const ICONE = join(RACINE, 'interface', 'icone', '256.png')
+const APP = 'etabli://app'
+const BARRE = 52 // hauteur de la barre au-dessus d'une page
+
+/** Un lien vers l'extérieur s'ouvre dans le navigateur ou le logiciel de courrier, jamais ici. */
+export function ouvrirDehors(url) {
+  if (/^(https?|mailto|tel):/i.test(url)) shell.openExternal(url)
+}
+
+export class Fenetres {
+  constructor({ reglages, pages, prevenir }) {
+    this.reglages = reglages
+    this.pages = pages
+    this.prevenir = prevenir
+    this.accueil = null
+    this.documents = new Map() // id du document → fenêtre
+    this.vues = new Map() // id de la page → { fenetre, vue }
+    this.titres = new Map() // id de la page → son titre, pour ranger ce qu'elle télécharge
+    this.places = {}
+    this.fichierPlaces = join(app.getPath('userData'), 'fenetres.json')
+    try { this.places = JSON.parse(readFileSync(this.fichierPlaces, 'utf8')) } catch { /* première fois */ }
+  }
+
+  toutes() { return BrowserWindow.getAllWindows() }
+  diffuser(evenement, donnees, sauf = null) {
+    for (const f of this.toutes()) if (f.webContents.id !== sauf && !f.isDestroyed()) f.webContents.send(`etabli:${evenement}`, donnees)
+  }
+
+  nouvelle(cle, chemin, { largeur = 1240, hauteur = 860, min = [820, 560], decalage = 0 } = {}) {
+    const p = this.places[cle] ?? {}
+    const visible = p.x !== undefined && screen.getAllDisplays().some(({ workArea: a }) => p.x < a.x + a.width - 80 && p.x + p.width > a.x + 80 && p.y >= a.y - 10 && p.y < a.y + a.height - 80)
+    const ecran = screen.getPrimaryDisplay().workAreaSize
+    const f = new BrowserWindow({
+      width: Math.min(p.width ?? largeur, ecran.width), height: Math.min(p.height ?? hauteur, ecran.height),
+      ...(visible ? { x: p.x + decalage, y: p.y + decalage } : {}),
+      minWidth: min[0], minHeight: min[1], show: false, title: 'Établi', icon: ICONE, autoHideMenuBar: true,
+      backgroundColor: nativeTheme.shouldUseDarkColors ? '#14181F' : '#FFFFFF',
+      webPreferences: { preload: PONT, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true },
+    })
+    if (p.maximisee) f.maximize()
+    f.once('ready-to-show', () => f.show())
+    const retenir = () => {
+      if (f.isDestroyed() || f.isMinimized()) return
+      this.places[cle] = { ...f.getNormalBounds(), maximisee: f.isMaximized() }
+      clearTimeout(this.minuteur)
+      this.minuteur = setTimeout(() => ecrireJSON(this.fichierPlaces, this.places).catch(() => {}), 500)
+    }
+    f.on('resize', retenir)
+    f.on('move', retenir)
+    f.webContents.setWindowOpenHandler(({ url }) => { ouvrirDehors(url); return { action: 'deny' } })
+    f.webContents.on('will-navigate', (e) => { if (!e.url.startsWith(`${APP}/`)) { e.preventDefault(); ouvrirDehors(e.url) } })
+    menuContextuel(f.webContents)
+    f.loadURL(`${APP}/${chemin}`)
+    return f
+  }
+
+  // ---------- l'accueil ----------
+  ouvrirAccueil(ou = '') {
+    if (this.accueil && !this.accueil.isDestroyed()) {
+      montrer(this.accueil)
+      if (ou) this.accueil.webContents.send('etabli:aller', ou)
+      return this.accueil
+    }
+    const f = this.nouvelle('accueil', `index.html${ou ? `#${ou}` : ''}`)
+    this.accueil = f
+    fermerProprement(f)
+    f.on('closed', () => { this.accueil = null })
+    return f
+  }
+
+  // ---------- un document ----------
+  /** `params` : { id } pour un document existant, ou de quoi en commencer un : { nouveau, candidature, modele, base }. */
+  ouvrirDocument(outil, params) {
+    const deja = params.id && this.documents.get(params.id)
+    if (deja && !deja.isDestroyed()) { montrer(deja); return deja }
+    const requete = new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== ''))
+    const f = this.nouvelle(outil, `outils/${outil}/index.html?${requete}`, { largeur: 1360, hauteur: 920, min: [900, 600], decalage: (this.documents.size % 5) * 28 })
+    f.documentId = params.id ?? null
+    if (params.id) this.documents.set(params.id, f)
+    fermerProprement(f)
+    f.on('closed', () => { if (f.documentId) this.documents.delete(f.documentId) })
+    return f
+  }
+
+  /** Un nouveau document vient d'être créé dans cette fenêtre : elle est maintenant la sienne. */
+  adopter(webContents, id) {
+    const f = BrowserWindow.fromWebContents(webContents)
+    if (!f || f === this.accueil) return
+    f.documentId = id
+    this.documents.set(id, f)
+  }
+
+  // ---------- une page ----------
+  async ouvrirPage(id) {
+    const deja = this.vues.get(id)
+    if (deja && !deja.fenetre.isDestroyed()) { montrer(deja.fenetre); return deja.fenetre }
+    this.titres.set(id, (await this.pages.lire(id)).titre)
+    const f = this.nouvelle(`page-${id}`, `page/index.html?id=${encodeURIComponent(id)}`, { largeur: 1200, hauteur: 860, min: [420, 480] })
+    const espace = this.session(id)
+    const vue = new WebContentsView({ webPreferences: { session: espace, preload: PONT_PAGE, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true } })
+    this.vues.set(id, { fenetre: f, vue })
+    f.contentView.addChildView(vue)
+    const caler = () => { const [w, h] = f.getContentSize(); vue.setBounds({ x: 0, y: BARRE, width: w, height: Math.max(0, h - BARRE) }) }
+    caler()
+    f.on('resize', caler)
+    f.on('enter-full-screen', caler)
+    f.on('leave-full-screen', caler)
+    vue.webContents.setWindowOpenHandler(({ url }) => { ouvrirDehors(url); return { action: 'deny' } })
+    vue.webContents.on('will-navigate', (e) => { if (!e.url.startsWith(`page://${id}/`)) { e.preventDefault(); ouvrirDehors(e.url) } })
+    vue.webContents.on('will-prevent-unload', (e) => e.preventDefault()) // « Quitter la page ? » : les données sont gardées
+    menuContextuel(vue.webContents)
+    raccourcisPage(vue.webContents, f)
+    vue.webContents.loadURL(`page://${id}/`)
+    f.on('focus', () => vue.webContents.focus())
+    f.on('close', () => { vue.webContents.close({ waitForBeforeUnload: false }) })
+    f.on('closed', () => { this.vues.delete(id) })
+    return f
+  }
+
+  session(id) {
+    const s = session.fromPartition(`persist:page-${id}`)
+    if (s.etabliPrete) return s
+    s.etabliPrete = true
+    s.protocol.handle('page', servirPage(id, () => this.pages.html(id)))
+    corriger(s)
+    const permis = ['clipboard-sanitized-write', 'clipboard-read', 'fullscreen', 'notifications']
+    s.setPermissionRequestHandler((_wc, demande, repondre) => repondre(permis.includes(demande)))
+    s.on('will-download', (_e, element) => {
+      // Tout de suite, sans attendre : sinon Electron ouvre sa propre fenêtre d'enregistrement.
+      const nom = element.getFilename() || 'fichier', ext = extname(nom)
+      const chemin = this.pages.placePourFichier(this.titres.get(id) ?? id, basename(nom, ext), ext)
+      element.setSavePath(chemin)
+      element.once('done', (_ev, etat) => { if (etat === 'completed') this.fichierRange(id, chemin) })
+    })
+    return s
+  }
+
+  fichierRange(id, chemin) {
+    const v = this.vues.get(id)
+    if (v && !v.fenetre.isDestroyed()) v.fenetre.webContents.send('etabli:fichier', { nom: basename(chemin), chemin })
+    this.prevenir('fichiers')
+  }
+
+  idDeVue(webContents) {
+    for (const [id, { vue }] of this.vues) if (vue.webContents === webContents) return id
+    return null
+  }
+
+  /** Le PDF de la page telle qu'elle est, rangé avec ses fichiers. */
+  async pdfPage(id) {
+    const v = this.vues.get(id)
+    if (!v) throw new Error('Cette page n’est pas ouverte.')
+    const octets = await v.vue.webContents.printToPDF({ preferCSSPageSize: true, printBackground: true })
+    const p = await this.pages.lire(id)
+    const chemin = this.pages.placePourFichier(p.titre, v.vue.webContents.getTitle() || p.titre, '.pdf')
+    await ecrireFichier(chemin, octets)
+    this.fichierRange(id, chemin)
+    return chemin
+  }
+
+  recharger(id) { this.vues.get(id)?.vue.webContents.loadURL(`page://${id}/`) }
+  fermerPage(id) { const v = this.vues.get(id); if (v && !v.fenetre.isDestroyed()) v.fenetre.destroy() }
+
+  /** Ce que les pages ont le droit de demander. */
+  ecouterPages() {
+    ipcMain.on('page:donnees', async (e) => {
+      const id = this.idDeVue(e.sender)
+      e.returnValue = id ? await this.pages.donnees(id) : null
+    })
+    ipcMain.on('page:garder', (e, texte) => {
+      const id = this.idDeVue(e.sender)
+      if (id) this.pages.garder(id, texte).catch(() => {})
+    })
+    ipcMain.on('page:imprimer', (e) => {
+      const id = this.idDeVue(e.sender)
+      if (id) this.pdfPage(id).then((chemin) => shell.openPath(chemin)).catch(() => {})
+    })
+    ipcMain.on('page:demander', async (e, texte, defaut) => {
+      const id = this.idDeVue(e.sender)
+      e.returnValue = id ? await this.demander(this.vues.get(id).fenetre, String(texte).slice(0, 500), String(defaut).slice(0, 2000)) : null
+    })
+  }
+
+  demander(parent, texte, defaut) {
+    return new Promise((repondre) => {
+      const f = new BrowserWindow({ parent, modal: true, width: 460, height: 230, resizable: false, minimizable: false, show: false, autoHideMenuBar: true, title: 'Établi', webPreferences: { preload: PONT, contextIsolation: true, sandbox: true } })
+      let reponse = null
+      this.reponses ??= new Map()
+      this.reponses.set(f.webContents.id, (r) => { reponse = r; f.close() })
+      f.once('ready-to-show', () => f.show())
+      f.on('closed', () => repondre(reponse))
+      f.loadURL(`${APP}/page/demander.html?${new URLSearchParams({ texte, defaut })}`)
+    })
+  }
+}
+
+function montrer(f) {
+  if (f.isMinimized()) f.restore()
+  f.show()
+  f.focus()
+}
+
+/** Avant de fermer, l'interface finit d'enregistrer ce qui vient d'être tapé (deux secondes au plus). */
+function fermerProprement(f) {
+  let pret = false
+  f.on('close', (e) => {
+    if (pret || f.webContents.isCrashed()) return
+    e.preventDefault()
+    const finir = () => { if (!pret) { pret = true; if (!f.isDestroyed()) f.close() } }
+    f.fini = finir
+    f.webContents.send('etabli:avant-fermeture')
+    setTimeout(finir, 2000)
+  })
+}
+
+/** Le correcteur : français et anglais, avec les dictionnaires livrés. Jamais un autre serveur. */
+export function corriger(s) {
+  s.setSpellCheckerDictionaryDownloadURL('https://dictionnaires.invalid/')
+  s.setSpellCheckerLanguages(['fr', 'en-US'].filter((l) => s.availableSpellCheckerLanguages.includes(l)))
+}
+
+function raccourcisPage(wc, f) {
+  wc.on('before-input-event', (e, t) => {
+    if (t.type !== 'keyDown' || !t.control) return
+    if (t.key.toLowerCase() === 'w') { e.preventDefault(); f.close() }
+    if (t.key.toLowerCase() === 'r') { e.preventDefault(); wc.reload() }
+  })
+}
+
+/** Clic droit : corriger, couper, copier, coller. Electron n'en fournit pas. */
+function menuContextuel(wc) {
+  wc.on('context-menu', (_e, p) => {
+    const m = []
+    for (const mot of p.dictionarySuggestions.slice(0, 5)) m.push({ label: mot, click: () => wc.replaceMisspelling(mot) })
+    if (p.misspelledWord) m.push({ label: 'Ajouter au dictionnaire', click: () => wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) }, { type: 'separator' })
+    if (p.linkURL && /^(https?|mailto):/.test(p.linkURL)) m.push({ label: 'Ouvrir le lien', click: () => ouvrirDehors(p.linkURL) }, { type: 'separator' })
+    if (p.isEditable) m.push({ label: 'Annuler', role: 'undo', enabled: p.editFlags.canUndo }, { type: 'separator' }, { label: 'Couper', role: 'cut', enabled: p.editFlags.canCut })
+    if (p.isEditable || p.selectionText) m.push({ label: 'Copier', role: 'copy', enabled: p.editFlags.canCopy })
+    if (p.isEditable) m.push({ label: 'Coller', role: 'paste', enabled: p.editFlags.canPaste }, { label: 'Tout sélectionner', role: 'selectAll' })
+    while (m.at(-1)?.type === 'separator') m.pop()
+    if (m.length) Menu.buildFromTemplate(m).popup()
+  })
+}

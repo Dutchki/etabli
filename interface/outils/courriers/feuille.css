@@ -1,0 +1,67 @@
+/* La feuille d'un courrier, au format A4.
+   Les positions sont en millimètres depuis le coin de la feuille : l'adresse tombe dans la fenêtre de
+   l'enveloppe et les repères sur les plis. Ne rien changer ici sans refaire essais/parcours/courriers. */
+
+/* La feuille garde ses propres styles, quoi que fasse le système de design autour. */
+.sheet, .sheet * { letter-spacing: normal; font-variation-settings: normal; }
+.sheet { font-weight: 400; }
+.sheet strong { font-weight: 700; }
+
+.scaler-box{position:relative;margin:0 auto}
+.scaler{position:absolute;top:0;left:0;transform-origin:top left}
+.sheet{
+  width:210mm;min-height:297mm;background:#fff;color:#111;
+  padding:25mm 20mm 20mm 20mm;position:relative;
+  box-shadow:0 1px 3px rgba(15,20,35,.14),0 14px 40px rgba(15,20,35,.16);
+}
+.guides{position:absolute;inset:0;pointer-events:none}
+.guides i{position:absolute;display:block}
+.guides .gl,.guides .gr{top:0;bottom:0;border-left:1px dashed rgba(30,58,95,.22)}
+.guides .gt,.guides .gb{left:0;right:0;border-top:1px dashed rgba(30,58,95,.22)}
+.brk{position:absolute;left:0;right:0;pointer-events:none;border-top:1px dashed rgba(156,43,43,.55)}
+.brk b{position:absolute;right:2mm;top:1mm;font:500 8pt/1 system-ui,sans-serif;color:#9c2b2b;background:#fff;padding:0 2px;letter-spacing:.02em}
+.ltr{white-space:normal;position:relative}
+.ltr .exp{white-space:pre-line}
+.ltr .dest{white-space:pre-line;margin-top:14mm}
+.ltr .datel{margin-top:7mm}
+.ltr .mention{margin-top:9mm;font-weight:700;text-transform:uppercase;letter-spacing:.02em;font-size:.86em}
+.ltr .obj{margin-top:9mm}
+.ltr .ref,.ltr .pj{margin-top:1.5mm}
+.ltr .pj .pj-items{display:block;padding-left:12mm;text-indent:-12mm}
+.ltr .appel{margin-top:9mm}
+.ltr .corps{margin-top:5mm}
+.ltr .corps p{margin:0 0 3mm}
+.ltr .pol{margin-top:5mm}
+.ltr .sign{margin-top:9mm}
+.ltr .sign .sp{display:block}
+.ltr .nb{white-space:nowrap}
+
+/* ---------- envoi postal : fenêtre et repères de pliage ----------
+   Tout ce qui doit tomber à un endroit précis de la feuille est positionné
+   par rapport au coin haut-gauche de la zone de texte, qui se trouve à
+   (marge latérale, marge haute) aussi bien à l'écran qu'à l'impression. */
+.ltr .hdr{position:relative}
+.ltr .dest.win{position:absolute;margin:0;white-space:nowrap}
+.ltr .datel.win-top{position:absolute;top:0;margin:0;white-space:nowrap}
+.ltr .fold{position:absolute;display:block;width:4mm;height:0;border-top:.2mm solid #8c8c8c;pointer-events:none}
+.ltr .scr{position:absolute;display:block;pointer-events:none}
+.ltr .scr b{position:absolute;font:500 7pt/1 system-ui,sans-serif;letter-spacing:.02em;white-space:nowrap}
+.ltr .fold-line{height:0;border-top:1px dashed rgba(30,58,95,.3)}
+.ltr .fold-line b{right:1.5mm;top:.8mm;color:#2f5c9e}
+.ltr .win-zone{border:1px dashed rgba(47,92,158,.65);border-radius:2mm;background:rgba(47,92,158,.045)}
+.ltr .win-zone b{left:0;top:-3.4mm;color:#2f5c9e}
+
+/* ---------- l'impression : la feuille seule ---------- */
+@media print{
+  html,body{background:#fff !important;margin:0 !important;height:auto !important}
+  .at-barre,.at-formulaire,.at-outils,.at-alerte,.et-message,.guides,dialog{display:none !important}
+  .at-poste{display:block !important;max-width:none !important;padding:0 !important;margin:0 !important;height:auto !important}
+  .at-apercu{position:static !important;padding:0 !important;border:0 !important;background:none !important;height:auto !important;overflow:visible !important;display:block !important}
+  .at-scene{max-height:none !important;height:auto !important;overflow:visible !important;background:none !important;border:0 !important;padding:0 !important}
+  .scaler-box{width:auto !important;height:auto !important;margin:0 !important}
+  .scaler{position:static !important;transform:none !important}
+  .sheet{width:auto !important;min-height:0 !important;padding:0 !important;margin:0 !important;box-shadow:none !important}
+  .brk,.ltr .scr{display:none !important}
+  .ltr p{orphans:2;widows:2}
+  .ltr .sign,.ltr .pol,.ltr .exp,.ltr .dest,.ltr .hdr{break-inside:avoid;page-break-inside:avoid}
+}

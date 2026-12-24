@@ -1,0 +1,194 @@
+/* La feuille d'un CV, au format A4, et ses quatre mises en page.
+   Ne rien changer ici sans refaire essais/parcours/cv : le nombre de pages et l'ordre du texte en dépendent. */
+
+/* La feuille garde ses propres styles, quoi que fasse le système de design autour. */
+.sheet, .sheet h1, .sheet h2 { font-variation-settings: normal; }
+.sheet { letter-spacing: normal; font-weight: 400; }
+.sheet h1, .sheet h2 { font-family: inherit; color: inherit; }
+.sheet b { font-weight: bolder; }
+.sheet ul { list-style: disc outside; }
+.sheet img, .sheet svg { max-width: none; }
+.sheet a:hover { color: inherit; text-decoration: none; }
+.sheet mark.todo { background: #FFE58A; color: inherit; border-radius: 2px; padding: 0 .12em; }
+.scaler-box { position: relative; margin: 0 auto; overflow: hidden; }
+.scaler { transform-origin: top left; }
+
+.sheet{
+  --acc:#1F3A5F; --fs:9.8pt; --lh:1.38; --pad:14mm; --gap:4mm;
+  --acc-soft:color-mix(in srgb, var(--acc) 7%, white);
+  --acc-mid:color-mix(in srgb, var(--acc) 16%, white);
+  --cv-ink:#1F252B; --cv-muted:#5A6570;
+  width:210mm;min-height:297mm;background:#fff;color:var(--cv-ink);
+  font-family:var(--cvfont,'Lato'),Arial,Helvetica,sans-serif;font-size:var(--fs);line-height:var(--lh);
+  position:relative;box-shadow:0 2px 14px rgba(29,35,42,.18);
+}
+.sheet *{box-sizing:border-box}
+.sheet p{margin:0}
+.sheet ul{margin:.25em 0 0;padding-left:1.15em}
+.sheet li{margin:0 0 .12em}
+.sheet li::marker{color:var(--acc)}
+.sheet a{color:inherit;text-decoration:none}
+.page-guide{position:absolute;left:0;right:0;height:0;border-top:1px dashed #E2565F;pointer-events:none}
+.page-guide span{position:absolute;right:6px;top:-18px;font-size:10px;color:#E2565F;font-family:'Outfit',sans-serif;background:#fff;padding:0 4px}
+
+/* éléments communs du CV */
+.cv-name{font-weight:700;letter-spacing:-.01em;line-height:1.08;margin:0}
+.cv-name .last{text-transform:uppercase}
+.cv-title{font-weight:500;color:var(--acc);margin-top:.25em}
+.cv-dispo{display:inline-block;margin-top:.5em;padding:.18em .6em;border-radius:3px;background:var(--acc-mid);color:var(--cv-ink);font-weight:500;font-size:.92em}
+.cv-sec{margin-top:max(0mm, calc(var(--gap) + var(--bx, 0mm)))}
+.cv-sec:first-child{margin-top:max(0mm, var(--bx, 0mm))}
+.cv-sec h2{font-size:1.06em;font-weight:700;color:var(--acc);margin:0 0 .45em;padding-bottom:.25em;border-bottom:1.2px solid var(--acc)}
+.ent{margin-top:.6em}
+.ent:first-of-type{margin-top:0}
+.ent-h{display:flex;justify-content:space-between;align-items:baseline;gap:1em}
+.ent-t{font-weight:600}
+.ent-d{color:var(--cv-muted);white-space:nowrap;font-size:.93em}
+.ent-s{color:var(--cv-muted);font-size:.95em}
+.sk-line{margin:0 0 .2em}
+.sk-line b{font-weight:600}
+.sk{margin:0 0 .45em}
+.sk-l{font-weight:600;font-size:.95em;margin-bottom:.18em}
+.sk-tags{display:flex;flex-wrap:wrap;gap:.22em .25em}
+.sk-tags span{border:1px solid var(--acc-mid);background:#fff;border-radius:3px;padding:0 .4em;font-size:.87em;line-height:1.5}
+.lang{display:flex;justify-content:space-between;gap:.8em;margin:0 0 .18em}
+.lang span:last-child{color:var(--cv-muted);text-align:right}
+.cert{margin:0 0 .25em}
+.cert b{font-weight:600}
+.contact,.sheet ul.contact{list-style:none;padding:0;margin:0}
+.contact li{display:flex;align-items:flex-start;gap:.55em;margin:0 0 .3em;overflow-wrap:break-word;min-width:0}
+.contact li span{min-width:0}
+.contact svg{width:1.05em;height:1.05em;flex:0 0 auto;margin-top:.15em;color:var(--acc)}
+.ph{overflow:hidden;background:var(--acc-soft)}
+.ph img{width:100%;height:100%;object-fit:cover;display:block}
+.ph.round{border-radius:50%}
+.ph.soft{border-radius:6px}
+.ph.square{border-radius:0}
+
+/* thème colonne */
+.t-colonne{display:grid;grid-template-columns:var(--side-w,68mm) minmax(0,1fr)}
+.t-colonne .side{background:var(--acc-soft);padding:var(--pad) 6mm var(--pad) 7mm;grid-column:1;grid-row:1}
+.t-colonne .main{padding:var(--pad) var(--pad) var(--pad) 8mm;grid-column:2;grid-row:1}
+.t-colonne .ph{width:36mm;height:36mm;margin:0 auto 5mm}
+.t-colonne .ph.soft,.t-colonne .ph.square{height:44mm}
+.t-colonne .cv-name{font-size:2.35em}
+.t-colonne .cv-title{font-size:1.18em}
+.t-colonne .head{margin-bottom:calc(var(--gap) + 1mm)}
+.t-colonne .main>.head{font-size:var(--fs);line-height:var(--lh)}
+.t-colonne .side .cv-sec h2{border-bottom-color:var(--acc-mid)}
+.t-colonne .side .contact{margin-bottom:var(--gap)}
+
+/* thème classique */
+.t-classique{padding:var(--pad)}
+.t-classique .head{display:flex;gap:7mm;align-items:flex-start;margin-bottom:var(--gap);padding-bottom:var(--gap);border-bottom:2px solid var(--acc)}
+.t-classique .head-txt{flex:1;min-width:0}
+.t-classique .ph{width:32mm;height:32mm;flex:0 0 auto}
+.t-classique .ph.soft,.t-classique .ph.square{height:39mm}
+.t-classique .cv-name{font-size:2.4em}
+.t-classique .cv-title{font-size:1.2em}
+.t-classique .contact{display:flex;flex-wrap:wrap;gap:.25em 1.2em;margin-top:.7em}
+.t-classique .contact li{margin:0}
+.t-classique .cv-sec h2{border-bottom:0;padding-bottom:0;font-size:1.1em}
+.t-classique .cv-sec h2::after{content:"";display:block;height:1px;background:var(--acc-mid);margin-top:.3em}
+.t-classique .sk-mode-tags{display:grid;grid-template-columns:repeat(3,1fr);column-gap:7mm;align-items:start}
+.t-classique .sk-mode-blocks{display:grid;grid-template-columns:repeat(2,1fr);column-gap:8mm;align-items:start}
+.cv-row{display:grid;gap:0 9mm;margin-top:calc(var(--gap) * .8);align-items:start}
+.cv-row .cv-sec{margin-top:max(0mm, var(--bx, 0mm))}
+.cv-row [data-k="langues"] .sec-body{display:grid;grid-template-columns:1fr 1fr;column-gap:5mm}
+.cv-row [data-k="langues"] .lang{justify-content:flex-start;gap:.4em}
+.cv-row [data-k="langues"] .lang span:first-child{font-weight:600}
+.cv-row [data-k="langues"] .lang span:last-child{text-align:left}
+.t-classique{padding:calc(var(--pad) - 2mm) var(--pad);font-size:calc(var(--fs) * .97)}
+.t-classique .head{margin-bottom:calc(var(--gap) * .8);padding-bottom:calc(var(--gap) * .8)}
+.t-classique .flow>.cv-sec{margin-top:max(0mm, calc(var(--gap) * .8 + var(--bx, 0mm)))}
+.t-classique .ent{margin-top:.5em}
+
+/* thème bandeau */
+.t-bandeau .band{background:var(--acc);color:#fff;padding:calc(var(--pad) - 2mm) var(--pad);display:flex;gap:7mm;align-items:center}
+.t-bandeau .band .ph{width:30mm;height:30mm;flex:0 0 auto;background:rgba(255,255,255,.15);border:1mm solid rgba(255,255,255,.85)}
+.t-bandeau .band .ph.soft,.t-bandeau .band .ph.square{height:36mm}
+.t-bandeau .cv-name{font-size:2.35em;color:#fff}
+.t-bandeau .cv-title{color:#fff;opacity:.92;font-size:1.18em}
+.t-bandeau .cv-dispo{background:rgba(255,255,255,.18);color:#fff}
+.t-bandeau .body{display:grid;grid-template-columns:minmax(0,1fr) var(--side-w,58mm);gap:8mm;padding:var(--gap) var(--pad) var(--pad)}
+.t-bandeau .side{border-left:1px solid var(--acc-mid);padding-left:6mm}
+.t-bandeau .side .contact{margin-bottom:var(--gap)}
+
+/* dans une colonne étroite, la date passe sous le titre */
+.side .ent{display:flex;flex-direction:column}
+.side .ent-h{display:contents}
+.side .ent-t{order:0}
+.side .ent-s{order:1}
+.side .ent-d{order:2;white-space:normal}
+.side .ent>ul,.side .ent>.det{order:3}
+
+/* compétences en blocs détaillés */
+.skb{margin:0 0 .5em}
+.skb:last-child{margin-bottom:0}
+.skb-l{font-weight:600;margin-bottom:.1em}
+.skb p{margin:0 0 .1em}
+
+/* thème noir et blanc : ni couleur, ni filet, ni pictogramme, texte justifié */
+.t-sobre{padding:var(--pad);color:#000;--acc:#000;--acc-soft:#fff;--acc-mid:#fff;--cv-ink:#000;--cv-muted:#000;font-variant-ligatures:none}
+.t-sobre .head{margin-bottom:calc(var(--gap) * 1.15)}
+.t-sobre .cv-name{font-size:2.3em;color:#000}
+.t-sobre .cv-title{color:#000;font-weight:400;font-size:1.2em;margin-top:.15em}
+.t-sobre .cv-dispo{display:block;background:none;padding:0;border-radius:0;margin-top:.3em;font-size:1em;font-weight:600;color:#000}
+.t-sobre .sb-cols{display:grid;grid-template-columns:var(--side-w,63mm) minmax(0,1fr);column-gap:7mm;align-items:start}
+.t-sobre .ph{width:34mm;height:34mm;margin:0 0 var(--gap);background:#fff}
+.t-sobre .ph.soft,.t-sobre .ph.square{height:41mm}
+.t-sobre .ph+.cv-sec{margin-top:max(0mm, var(--bx, 0mm))}
+.t-sobre .flow>.cv-sec:first-child{margin-top:max(0mm, calc(var(--gap) + var(--bx, 0mm)))}
+.t-sobre .cv-sec h2{color:#000;border:0;padding:0;font-size:1em;font-weight:700;text-transform:uppercase;letter-spacing:.07em;margin:0 0 .45em}
+.t-sobre .ent-t,.t-sobre .skb-l{font-weight:700}
+.t-sobre .ent-d,.t-sobre .ent-s,.t-sobre .lang span:last-child{color:#000}
+.t-sobre .ent-d{font-size:.95em}
+.t-sobre .ent-s{font-style:italic;font-size:1em}
+.t-sobre .det{margin-top:.15em}
+.t-sobre .det,.t-sobre .skb p,.t-sobre .sk-line,.t-sobre [data-k="profil"] p,.t-sobre [data-k="interets"] p{text-align:justify;text-align-last:left}
+.t-sobre .contact li{display:block;margin:0 0 .12em;white-space:nowrap}
+.t-sobre .sb-top{display:flex;align-items:center;gap:7mm;margin-bottom:calc(var(--gap) * 1.15)}
+.t-sobre .sb-top .ph{margin:0;flex:0 0 auto;width:28mm;height:28mm}
+.t-sobre .sb-top .ph.soft,.t-sobre .sb-top .ph.square{height:34mm}
+.t-sobre .sk-mode-lines .sk-line{margin:0 0 .35em}
+.t-sobre .sk-line b{font-weight:700}
+.t-sobre .sb-top .head{margin:0;flex:1;min-width:0}
+.t-sobre .contact.inline{display:flex;flex-wrap:wrap;gap:.15em 1.4em;margin-top:.6em}
+.t-sobre .contact.inline li{margin:0}
+
+/* une note dans les compétences : un groupe qui n'a qu'un titre */
+.sk-note{font-style:italic;margin:0 0 .45em;grid-column:1/-1}
+.sk-note:last-child{margin-bottom:0}
+
+/* QR codes */
+.qr-box{display:flex;gap:3mm;align-items:flex-start;flex:0 0 auto}
+.sheet a.qr{display:flex;flex-direction:column;align-items:center;gap:.6mm}
+.qr-svg{width:var(--qr,16mm);height:var(--qr,16mm);display:block}
+.qr-cap{font-size:.8em;line-height:1.15;white-space:nowrap}
+.head.with-qr{display:flex;align-items:flex-start;gap:6mm}
+.head.with-qr>.head-txt{flex:1;min-width:0}
+.qr-side{margin-top:var(--gap);flex-wrap:wrap}
+.t-bandeau .band-txt{flex:1;min-width:0}
+.t-bandeau .qr-cap{color:#fff}
+.t-classique .head .qr-box{margin-left:auto}
+
+/* alignement choisi pour une zone ou pour un bloc : le réglage le plus proche l'emporte */
+.sheet .al p,.sheet .al li{text-align:var(--al)!important;text-align-last:left}
+
+/* ---------- l'impression : la feuille seule ---------- */
+@media print {
+  @page { size: A4; margin: 0; }
+  html, body { height: auto !important; background: #fff !important; }
+  body { display: block !important; overflow: visible !important; }
+  .at-barre, .at-formulaire, .at-outils, .at-alerte, .et-message, .page-guide, dialog { display: none !important; }
+  .at-poste { display: block !important; height: auto !important; }
+  .at-apercu { display: block !important; border: 0 !important; background: none !important; }
+  .at-scene { padding: 0 !important; overflow: visible !important; }
+  .scaler-box { width: auto !important; height: auto !important; overflow: visible !important; }
+  .scaler { transform: none !important; }
+  .sheet { box-shadow: none !important; }
+  .sheet, .sheet * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .ent, .sk, .skb, .cert, .lang, .qr { break-inside: avoid; }
+  .sheet mark.todo { background: none !important; }
+  .cv-sec h2 { break-after: avoid; }
+}

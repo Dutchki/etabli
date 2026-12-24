@@ -1,0 +1,11 @@
+/* La barre au-dessus d'une page ajoutée : 52 px, la page occupe le reste (principal/fenetres.js, BARRE). */
+html, body { overflow: hidden; }
+.pa-barre { display: flex; align-items: center; gap: var(--px-4); height: 52px; padding: 0 var(--px-5); border-bottom: 1px solid var(--line-hairline); }
+.pa-marque { padding: 0; border: 0; background: none; cursor: pointer; }
+.pa-marque .as-logotype { font-size: 22px; letter-spacing: 0.02em; }
+.pa-barre h1 { overflow: hidden; font-family: var(--font-texte); font-size: 15px; font-weight: var(--poids-appuye); text-overflow: ellipsis; white-space: nowrap; }
+.pa-barre p { flex: 1; min-width: 0; overflow: hidden; color: var(--text-muted); font-size: 14px; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.pa-barre button { flex: none; }
+.pa-demander { padding: var(--px-6); }
+
+html { scrollbar-gutter: auto; }
