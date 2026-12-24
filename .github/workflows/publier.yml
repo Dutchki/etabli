@@ -48,13 +48,15 @@ jobs:
       - name: Installer le paquet
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y ./site/etabli.deb
+          sudo apt-get install -y ./site/etabli.deb weston
           etabli --version
 
       - name: Conduire l’application installée, comme une personne
         env:
           ETABLI_BINAIRE: /usr/bin/etabli
-        run: xvfb-run -a -s "-screen 0 1600x1000x24" npm run parcours
+        run: |
+          xvfb-run -a -s "-screen 0 1600x1000x24" npm run parcours
+          bash outils/sous-wayland.sh npm run parcours
 
       - uses: actions/configure-pages@v6
         id: pages

@@ -10,6 +10,7 @@ Application de bureau Linux (Electron, JavaScript sans étape de construction) :
 
 - `npm test` : après tout changement. Doit rester vert.
 - `npm run parcours` : conduit la vraie application (`xvfb-run -a -s "-screen 0 1600x1000x24"` sans écran). À lancer dès qu'un écran ou le processus principal change.
+- `bash outils/sous-wayland.sh npm run parcours` : la même chose sous Wayland, la session de GNOME et de KDE. Les fenêtres s'y comportent autrement : lancer les deux.
 - `npm run deb` : le paquet, dans `sortie/`. `ETABLI_COMPRESSION=gzip` va plus vite.
 - `npm run apercu`, `npm run icone`, `npm run polices` : refont les images du README, l'icône et `interface/polices/`.
 - `npm run asalas -- <clone du dépôt ASALAS>` : recopie le système de design. `npm run dictionnaires` : après un changement de version d'Electron.

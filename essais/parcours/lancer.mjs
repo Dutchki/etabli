@@ -1,6 +1,7 @@
 // Lance la vraie application, dans un dossier jetable, et la conduit comme une personne.
 //   npm run parcours                 (avec un écran)
 //   xvfb-run -a npm run parcours     (sans écran)
+//   bash outils/sous-wayland.sh npm run parcours     (sans écran, comme sous GNOME et KDE)
 
 import { _electron } from 'playwright-core'
 import { createRequire } from 'node:module'
@@ -41,7 +42,13 @@ export async function lancer({ dossier = dossierJetable('donnees'), config = dos
       await new Promise((ok) => { setTimeout(ok, 50) })
     }
   }
-  const fenetre = (debut) => quand(() => app.context().pages().find((p) => p.url().startsWith(debut)), debut)
+  // Une fenêtre chargée mais cachée ne sert à personne : sous Wayland, « ready-to-show » n'arrive pas.
+  const affichees = () => quand(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().every((f) => f.isVisible())), 'l’affichage de chaque fenêtre')
+  const fenetre = async (debut) => {
+    const p = await quand(() => app.context().pages().find((x) => x.url().startsWith(debut)), debut)
+    await affichees()
+    return p
+  }
   const accueil = await fenetre('etabli://app/index.html')
   ecouter(accueil)
   await accueil.waitForSelector('#vue > *')
@@ -51,7 +58,7 @@ export async function lancer({ dossier = dossierJetable('donnees'), config = dos
     aller: async (ou) => { await accueil.evaluate((x) => { location.hash = x }, ou); await accueil.waitForSelector(`#vue[data-rubrique="${ou.split('/')[0]}"] > *`) },
     appeler: (...a) => accueil.evaluate(async (x) => { const r = await window.etabli.appeler(...x); if (r.erreur) throw new Error(r.erreur); return r.valeur }, a),
     /** Une nouvelle fenêtre s'ouvre quand on fait `action`. */
-    ouvrant: async (action) => { const [w] = await Promise.all([app.waitForEvent('window'), action()]); await w.waitForLoadState('load'); return w },
+    ouvrant: async (action) => { const [w] = await Promise.all([app.waitForEvent('window'), action()]); await w.waitForLoadState('load'); await affichees(); return w },
     ouverts: () => app.evaluate(() => globalThis.ouverts),
     fermer: async () => { await app.close() },
     chemin: (...x) => join(dossier, ...x),

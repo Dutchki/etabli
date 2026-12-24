@@ -49,7 +49,7 @@ export class Fenetres {
       webPreferences: { preload: PONT, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true },
     })
     if (p.maximisee) f.maximize()
-    f.once('ready-to-show', () => f.show())
+    afficherPrete(f)
     const retenir = () => {
       if (f.isDestroyed() || f.isMinimized()) return
       this.places[cle] = { ...f.getNormalBounds(), maximisee: f.isMaximized() }
@@ -198,11 +198,18 @@ export class Fenetres {
       let reponse = null
       this.reponses ??= new Map()
       this.reponses.set(f.webContents.id, (r) => { reponse = r; f.close() })
-      f.once('ready-to-show', () => f.show())
+      afficherPrete(f)
       f.on('closed', () => repondre(reponse))
       f.loadURL(`${APP}/page/demander.html?${new URLSearchParams({ texte, defaut })}`)
     })
   }
+}
+
+/** Montrer la fenêtre une fois dessinée. Sous Wayland, « ready-to-show » n'arrive jamais tant qu'elle est cachée : la fin du chargement le remplace. */
+function afficherPrete(f) {
+  const montrerUneFois = () => { if (!f.isDestroyed() && !f.isVisible()) f.show() }
+  f.once('ready-to-show', montrerUneFois)
+  f.webContents.once('did-finish-load', montrerUneFois)
 }
 
 function montrer(f) {

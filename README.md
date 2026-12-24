@@ -94,6 +94,7 @@ npx --no install-electron    # télécharge Electron
 npm start                    # lance Établi
 npm test                     # les essais du code
 npm run parcours             # conduit la vraie application (xvfb-run -a sans écran)
+bash outils/sous-wayland.sh npm run parcours    # la même chose, sous Wayland
 npm run deb                  # fabrique le paquet dans sortie/
 ```
 
