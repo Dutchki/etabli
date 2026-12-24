@@ -1,12 +1,13 @@
 # Établi
 
-Vos outils et vos documents au même endroit, sous Linux : un rédacteur de courriers, un atelier de CV, un atelier PDF, un suivi de candidatures, et n'importe quelle page HTML qui a sa tuile, ses données et ses fichiers.
+Vos outils et vos documents au même endroit, sous Linux : un rédacteur de courriers, un atelier de CV, un atelier PDF, un coffre chiffré, un suivi de candidatures, et n'importe quelle page HTML qui a sa tuile, ses données et ses fichiers.
 
 ![L'accueil d'Établi : une recherche, une tuile par outil, les prochaines actions et les derniers documents](docs/apercu.png)
 
 - **Un accueil à votre façon.** « Modifier l'accueil » : les outils, les pages et les listes que vous voulez, dans l'ordre et à la largeur que vous voulez.
 - **Un outil, une tuile.** Une seule version en service ; les précédentes restent gardées.
 - **Chaque document a son PDF à côté**, à son nom. Chaque PDF déjà fait est gardé avec le contenu qui a servi à le faire.
+- **Un coffre** pour les papiers importants : chiffré, verrouillé tout seul, fermé à Claude.
 - **Un dossier en un seul fichier** : d'une candidature, « Réunir en un seul PDF » prend la lettre, le CV et le reste, dans l'ordre.
 - **Une recherche** dans le texte des courriers et des CV, les fiches, les pages et les noms de fichiers.
 - **Une adresse saisie une fois** : d'une candidature, « Écrire un courrier » ouvre la lettre avec le destinataire rempli.
@@ -75,6 +76,24 @@ Ce qu'il ne fait pas : changer le texte déjà écrit dans un PDF, signer avec u
 
 Les fichiers apportés sont copiés dans `PDF/.sources`, en clair, tant qu'un assemblage les emploie. Supprimer l'assemblage les met à la corbeille.
 
+## Le coffre
+
+Pièces d'identité, contrats, diplômes, codes de secours : **Coffre**, sur l'accueil ou dans Outils, ou Ctrl+Maj+K.
+
+1. **Une phrase de huit mots**, tirée au hasard, l'ouvre. Les quatre premières lettres de chaque mot suffisent.
+2. **Une feuille de secours** de 24 mots le rouvre si la phrase est oubliée. Imprimez-la, en une feuille ou en deux moitiés à ranger à deux endroits. Sans la phrase ni la feuille, personne ne peut le rouvrir.
+3. **Déposez-y vos papiers**, un par un ou par dossiers. Établi propose ensuite de mettre les originaux à la corbeille : ils sont encore en clair.
+
+| Pour | Comment |
+| --- | --- |
+| Retrouver un papier | Cherchez son nom, sa note, ou un mot du PDF |
+| L'envoyer à quelqu'un | « Sortir une copie marquée » : « Copie réservée à… » est fondu dans l'image |
+| Savoir quand le renouveler | Donnez-lui une date d'expiration : le coffre prévient soixante jours avant |
+| Garder des codes | « Écrire une note » |
+| Le fermer tout de suite | Ctrl+L. Sinon, il se verrouille après cinq minutes, à la mise en veille et à l'écran de verrouillage |
+
+Il est au format [age](https://age-encryption.org) : l'outil du même nom l'ouvre sans Établi. Comment il est fait, ce qu'il ne protège pas et comment l'ouvrir ainsi : [docs/coffre.md](docs/coffre.md).
+
 ## Travailler avec Claude
 
 Dans **Réglages → Claude**, « Ajouter Établi à Claude » ouvre l'[application Claude pour Linux](https://code.claude.com/docs/en/desktop-linux), qui propose d'installer le connecteur. Ensuite, depuis une conversation, Claude peut :
@@ -85,7 +104,7 @@ Dans **Réglages → Claude**, « Ajouter Établi à Claude » ouvre l'[applicat
 
 Il ne peut rien supprimer ni envoyer, et ne fait pas de PDF : ce qu'il écrit est marqué « par Claude, à relire ». Avant chaque modification, la version d'avant est gardée : dans **Plus → Versions gardées** pour un document, dans `.historique/candidatures` pour le suivi. Si le document est ouvert, sa fenêtre suit, et ce que vous tapez en même temps reste.
 
-Le connecteur tourne sur votre ordinateur : il répond quand l'ordinateur est allumé et l'application Claude ouverte. **Ce que Claude lit entre dans la conversation**, comme si vous l'aviez collé. Les pages ajoutées, les PDF assemblés et votre signature restent hors de sa portée.
+Le connecteur tourne sur votre ordinateur : il répond quand l'ordinateur est allumé et l'application Claude ouverte. **Ce que Claude lit entre dans la conversation**, comme si vous l'aviez collé. Le coffre, les pages ajoutées, les PDF assemblés et votre signature restent hors de sa portée.
 
 <details><summary>Sans l'extension, ou avec Claude Code</summary>
 
@@ -106,6 +125,7 @@ Dans `~/Documents/Etabli`, en fichiers ordinaires :
 Courriers/      un .json à rouvrir dans Établi, un .pdf à envoyer
 CV/             de la même façon
 PDF/            de la même façon, avec une copie des fichiers réunis
+Coffre/         vos papiers chiffrés, si vous avez créé un coffre
 Candidatures/   le suivi, et les fichiers joints aux fiches
 Pages/          les pages ajoutées, avec leurs données et leurs versions
 Fichiers/       ce que les pages ont produit, et les PDF importés
@@ -162,4 +182,4 @@ Les règles du dépôt sont dans [CLAUDE.md](CLAUDE.md), les choix dans [DECISIO
 
 ## Licences
 
-L'interface suit le système de design ASALAS : le nom et le logotype ASALAS sont réservés. Les polices sont sous licence SIL OFL 1.1 ([documents](interface/polices/LICENCES.txt), [interface](interface/asalas/polices/LICENCES.txt)). Le [moteur PDF](interface/moteur-pdf/LICENCES.txt) réunit PDF.js, de Mozilla (Apache 2.0), et pdf-lib (MIT). Les [dictionnaires](dictionnaires/LICENCES.txt) du correcteur sont ceux que publie Electron, lui-même sous licence MIT.
+L'interface suit le système de design ASALAS : le nom et le logotype ASALAS sont réservés. Les polices sont sous licence SIL OFL 1.1 ([documents](interface/polices/LICENCES.txt), [interface](interface/asalas/polices/LICENCES.txt)). Le [moteur PDF](interface/moteur-pdf/LICENCES.txt) réunit PDF.js, de Mozilla (Apache 2.0), et pdf-lib (MIT). Le coffre chiffre avec [typage](https://github.com/FiloSottile/typage) (BSD) et les bibliothèques [noble](https://paulmillr.com/noble/) (MIT). Les [dictionnaires](dictionnaires/LICENCES.txt) du correcteur sont ceux que publie Electron, lui-même sous licence MIT.

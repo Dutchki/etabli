@@ -32,6 +32,8 @@ export async function monter(vue, parametre) {
     'nouvelle-candidature': () => { location.hash = 'candidatures/nouvelle' },
     aller: (b) => { location.hash = b.dataset.ou },
     page: tenter((b) => appeler('pages.ouvrir', b.dataset.id)),
+    coffre: tenter(() => appeler('coffre.ouvrir')),
+    'verrouiller-coffre': tenter(() => appeler('coffre.verrouiller')),
     fichier: tenter((b) => appeler('fichiers.ouvrir', b.dataset.relatif)),
     copier: tenter(async (b) => { await appeler('app.copier', b.dataset.texte); message('Copié') }),
     modifier: () => { edition = true; rendre(); $('[data-case]', contenu)?.focus() },

@@ -2,6 +2,18 @@
 
 Ce qui a été choisi, et pourquoi. Une décision qui change se corrige ici.
 
+## 24 décembre 2026, le coffre
+
+- **Le format age, écrit par la bibliothèque de son auteur.** Aucune cryptographie maison, et l'outil `age` des distributions ouvre le coffre sans Établi. La version est figée au numéro près.
+- **Un secret partagé, pas une clé publique.** age sait faire les deux. Avec une clé publique, n'importe qui pourrait déposer un faux document, et un ordinateur quantique pourrait un jour la casser. Avec la phrase et 24 mots, ni l'un ni l'autre.
+- **La phrase est tirée au hasard, et une phrase faible est refusée.** Tout le reste ne vaut que ce qu'elle vaut : 88 bits pour huit mots, 80 au moins. Un gigaoctet de mémoire par essai.
+- **Une feuille de secours plutôt qu'une question secrète.** Rien n'est gardé ailleurs, et il n'y a pas de porte de derrière. En deux moitiés pour qui craint qu'on trouve la feuille.
+- **La clé vit dans un programme à part, et verrouiller, c'est le tuer.** JavaScript ne sait pas effacer une clé de la mémoire ; finir, si.
+- **Les documents s'ouvrent dans un cadre isolé**, à une autre adresse et dans un autre programme : un PDF vient de n'importe où.
+- **Fermé à Claude, et sans réglage pour l'ouvrir.** Ce qu'il lit entre dans la conversation : une pièce d'identité n'a rien à y faire.
+- **Rien n'est effacé tout de suite** : trente jours de corbeille, vingt listes gardées, et une nouvelle clé n'est en place qu'une fois tout relu.
+- **Pas de clé matérielle** (YubiKey) pour l'instant : elle peut s'ajouter à la phrase sans changer le format.
+
 ## 24 décembre 2026, l'accueil
 
 - **Outils et Pages sont deux rubriques.** Un outil fabrique des documents ; une page garde ses propres données. Le suivi des candidatures est donc une page, livrée avec Établi.

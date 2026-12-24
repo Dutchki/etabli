@@ -33,6 +33,8 @@ jobs:
       - name: Télécharger Electron
         run: npx --no install-electron
 
+      # Le coffre s'ouvre aussi avec l'outil « age » : l'essai le vérifie quand il est là.
+      - run: sudo apt-get update -q && sudo apt-get install -y age
       - name: Essais du code
         run: npm test
 

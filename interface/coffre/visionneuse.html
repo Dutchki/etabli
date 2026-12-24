@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Document</title>
+<style>
+  :root { color-scheme: light dark; }
+  html { overflow-y: auto; scrollbar-gutter: stable; }
+  html, body { margin: 0; height: 100%; }
+  body { background: transparent; color: inherit; font: 15px/1.5 Outfit, Arial, sans-serif; }
+  #pages { display: grid; justify-items: center; gap: 16px; padding: 16px; }
+  #pages > div { position: relative; background: white; }
+  #pages canvas { display: block; width: 100%; height: 100%; }
+  #image { display: grid; place-items: center; min-height: 100%; padding: 16px; box-sizing: border-box; }
+  #image img { max-width: 100%; max-height: calc(100vh - 32px); }
+  .dit { display: grid; place-items: center; align-content: center; gap: 12px; min-height: 100%; padding: 24px; box-sizing: border-box; text-align: center; }
+  input, button { font: inherit; padding: 8px 12px; }
+  [hidden] { display: none !important; }
+</style>
+<script type="module" src="visionneuse.js"></script>
+</head>
+<body><div id="pages" hidden></div><div id="image" hidden></div><div id="dit" class="dit" hidden></div></body>
+</html>

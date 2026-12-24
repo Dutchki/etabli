@@ -2,6 +2,15 @@
 
 La version d'un paquet est la date de son dernier commit (UTC), par exemple `2026.12.24.1900`.
 
+## Fin décembre 2026, le coffre
+
+- **Un coffre chiffré** pour les papiers importants : documents, noms, notes et dates sont illisibles sans la phrase.
+- **Une feuille de secours** de 24 mots, en une page ou en deux moitiés, le rouvre si la phrase est oubliée.
+- **Il se verrouille** après cinq minutes, à la mise en veille, à l'écran de verrouillage et à la fermeture ; la clé quitte alors la mémoire.
+- **Chercher** dans le texte des PDF qu'il contient, les ranger par dossier, être prévenu avant qu'un papier expire.
+- **Sortir une copie marquée** au nom de celui à qui on l'envoie, sans sortir l'original.
+- **Le format est celui d'age** : le coffre s'ouvre aussi sans Établi.
+
 ## Fin décembre 2026, l'accueil à votre façon
 
 - **Une rubrique Outils** dans la barre : ce que chacun sait faire, de quoi commencer, les derniers documents.

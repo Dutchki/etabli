@@ -8,8 +8,8 @@ import { aFaire, aujourdhui, dateCourte, enDiscussion, enRetard, relatif } from 
 
 /** Tout ce que les tuiles montrent, lu d'un coup. */
 export async function lireTout() {
-  const [docs, suivi, pages, fichiers] = await Promise.all(['documents.lister', 'candidatures.lire', 'pages.lister', 'fichiers.lister'].map((a) => appeler(a)))
-  return { docs, suivi, pages, fichiers }
+  const [docs, suivi, pages, fichiers, coffre] = await Promise.all(['documents.lister', 'candidatures.lire', 'pages.lister', 'fichiers.lister', 'coffre.etat'].map((a) => appeler(a)))
+  return { docs, suivi, pages, fichiers, coffre }
 }
 
 export function tuile(genre, titre, detail, pied, ouvre) {
@@ -27,17 +27,22 @@ export const OUTILS = [
   { id: 'pdf', titre: 'PDF', dit: 'Réunir des fichiers et des photos, remplir un formulaire, signer, marquer une copie, passer sous une limite de taille.', un: 'PDF', plusieurs: 'PDF', faire: 'nouveau-pdf', neuf: 'Nouveau PDF' },
 ]
 
+/** Le coffre n'est pas un outil comme les autres : Établi sait seulement s'il existe et s'il est ouvert. */
+export const COFFRE = { titre: 'Coffre', dit: 'Vos papiers importants, chiffrés : pièces d’identité, contrats, diplômes, codes de secours. Il se verrouille seul.' }
+export const boutonsCoffre = ({ existe, ouvert }) => html`${lien('coffre', existe ? 'Ouvrir' : 'Créer le coffre')}${ouvert && html`<button class="et-lien et-lien--doux" type="button" data-faire="verrouiller-coffre">Verrouiller</button>`}`
+
 /**
  * @returns {{ id: string, genre: 'outil' | 'page' | 'bloc', titre: string, large: number, rendre: () => object }[]}
  *   `large` : combien de colonnes sur quatre, si l'on n'a rien choisi
  */
-export function elements({ docs, suivi, pages }) {
+export function elements({ docs, suivi, pages, coffre }) {
   const c = suivi.candidatures, retard = c.filter(enRetard).length, discussion = c.filter(enDiscussion).length
   return [
     ...OUTILS.map((o) => {
       const l = docs.filter((d) => d.outil === o.id)
       return { id: o.id, genre: 'outil', titre: o.titre, large: 1, rendre: () => tuile('Outil', o.titre, etat(l, o.un, o.plusieurs), html`${lien(o.faire, o.neuf)}${toutVoir(`documents/${o.id}`)}`, l.length ? vers(`documents/${o.id}`) : html`data-faire="${o.faire}"`) }
     }),
+    { id: 'coffre', genre: 'outil', titre: COFFRE.titre, large: 1, rendre: () => tuile('Outil', COFFRE.titre, !coffre.existe ? 'Un endroit chiffré pour vos papiers' : coffre.ouvert ? 'Ouvert' : 'Verrouillé', boutonsCoffre(coffre), html`data-faire="coffre"`) },
     { id: 'candidatures', genre: 'page', titre: 'Suivi des candidatures', large: 1, rendre: () => tuile('Page', 'Suivi des candidatures', c.length ? [pluriel(c.length, 'fiche'), discussion && `${discussion} en discussion`, retard && `${pluriel(retard, 'relance')} en retard`].filter(Boolean).join(' · ') : 'Aucune fiche pour l’instant', html`${lien('nouvelle-candidature', 'Nouvelle fiche')}${toutVoir('candidatures')}`, vers('candidatures')) },
     ...pages.map((p) => ({ id: `page:${p.id}`, genre: 'page', titre: p.titre, large: 1, rendre: () => tuile('Page', p.titre, p.fichiers ? pluriel(p.fichiers, 'fichier produit', 'fichiers produits') : `Version du ${dateCourte(p.modifiee.slice(0, 10))}`, html`<button class="et-lien" type="button" data-faire="page" data-id="${p.id}">Ouvrir</button>`, html`data-faire="page" data-id="${p.id}"`) })),
     { id: 'a-faire', genre: 'bloc', titre: 'À faire', large: 2, rendre: () => html`<section><h2 class="et-rubrique">À faire ${c.length > 0 && html`<a class="et-lien" href="#candidatures">Candidatures</a>`}</h2>${actions(c)}</section>` },

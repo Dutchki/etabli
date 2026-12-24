@@ -1,0 +1,224 @@
+// La fenêtre du coffre, et tout ce qui la verrouille.
+//
+//   Le gardien (gardien.js) a la clé. La fenêtre a l'écran. Le reste d'Établi n'a ni l'un ni l'autre : il ne fait que
+//   les mettre en relation, choisir des fichiers, et couper.
+//
+// La fenêtre a sa propre session, sans disque et sans réseau, et sa propre adresse : une page HTML ajoutée, l'atelier
+// PDF ou le connecteur de Claude ne peuvent pas lui parler.
+
+import { BrowserWindow, MessageChannelMain, app, dialog, ipcMain, nativeTheme, powerMonitor, session, shell, utilityProcess } from 'electron'
+import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
+import { basename, extname, join, resolve } from 'node:path'
+import { promisify } from 'node:util'
+import { servirCoffre } from '../protocole.js'
+import { Coffre } from './coffre.js'
+import { fichiersDe, oublierVignettes } from './originaux.js'
+
+const lancer = promisify(execFile)
+const ADRESSE = 'etabli://coffre/coffre/index.html'
+const PONT = resolve(import.meta.dirname, '..', '..', 'pont', 'coffre.cjs')
+const GARDIEN = join(import.meta.dirname, 'gardien.js')
+const MINUTE = 60 * 1000
+export const DELAIS = [2, 5, 10, 15, 30, 60]
+
+export class FenetreCoffre {
+  constructor({ dossier, fenetres, reglages, jeter, prevenir }) {
+    Object.assign(this, { dossier, fenetres, reglages, jeter, prevenir, racine: dossier.chemin('Coffre'), fenetre: null, gardien: null, deverrouille: false, dernier: 0, permis: new Set() })
+    // Une copie ouverte ailleurs reste en mémoire vive : /run/user/<id> n'est jamais sur le disque.
+    this.voir = join(process.env.XDG_RUNTIME_DIR || join('/run/user', String(process.getuid())), 'etabli-coffre')
+    ipcMain.handle('coffre', async (e, action, ...donnees) => {
+      // Seule la fenêtre du coffre, et pas une page qu'elle contiendrait.
+      if (e.sender !== this.fenetre?.webContents || e.senderFrame !== e.sender.mainFrame || !e.senderFrame.url.startsWith(ADRESSE)) return { erreur: 'Demande refusée.' }
+      if (!Object.hasOwn(this.actions, action)) return { erreur: `Action inconnue : ${action}` }
+      try { return { valeur: await this.actions[action](...donnees) } } catch (x) { return { erreur: x?.message ?? String(x) } }
+    })
+    ipcMain.on('coffre:depart', (e) => { e.returnValue = e.sender === this.fenetre?.webContents ? { nuit: nativeTheme.shouldUseDarkColors } : null })
+    for (const quand of ['suspend', 'lock-screen', 'shutdown']) powerMonitor.on(quand, () => this.verrouiller('L’ordinateur s’est mis en veille ou a été verrouillé.'))
+    Coffre.reparer(this.racine).catch(() => {})
+    this.oublierCopies()
+  }
+
+  get delai() { const d = this.reglages.lire('coffre.delai', 5); return DELAIS.includes(d) ? d : 5 }
+  /** Ce que le reste d'Établi peut savoir : s'il y a un coffre, et s'il est ouvert. */
+  async etat() { return { existe: await Coffre.existe(this.racine), ouvert: this.deverrouille } }
+
+  // ---------- la fenêtre ----------
+  ouvrir() {
+    if (this.fenetre && !this.fenetre.isDestroyed()) return this.fenetres.montrer(this.fenetre)
+    const s = session.fromPartition('coffre') // sans « persist: » : rien n'en est écrit sur le disque
+    if (!s.etabliPrete) {
+      s.etabliPrete = true
+      s.protocol.handle('etabli', servirCoffre)
+      s.setPermissionRequestHandler((_wc, _d, repondre) => repondre(false))
+      s.setPermissionCheckHandler(() => false)
+      s.webRequest.onBeforeRequest(({ url }, repondre) => repondre({ cancel: !/^(etabli|blob|data|devtools):/.test(url) }))
+      s.on('will-download', (e) => e.preventDefault())
+    }
+    const f = this.fenetres.nouvelle('coffre', '', { largeur: 1180, hauteur: 820, min: [760, 560], adresse: ADRESSE, preferences: { session: s, preload: PONT, spellcheck: false, devTools: !app.isPackaged } })
+    this.fenetre = f
+    f.webContents.on('did-finish-load', () => this.relier())
+    f.webContents.on('render-process-gone', () => { if (!this.arret) this.verrouiller('La fenêtre du coffre s’est arrêtée.') })
+    // Si l'un de ces programmes plantait, le système ne doit pas écrire sa mémoire sur le disque.
+    f.webContents.on('did-frame-finish-load', () => { for (const p of this.programmes()) sansImage(p) })
+    f.on('close', (e) => {
+      if (!this.gardien) return
+      e.preventDefault()
+      const finir = () => this.eteindre().then(() => { if (!f.isDestroyed()) f.destroy() })
+      if (!this.deverrouille) return finir()
+      this.sauve = finir
+      f.webContents.send('coffre:avant')
+      setTimeout(finir, 1500)
+    })
+    f.on('closed', () => { this.fenetre = null; this.eteindre() })
+    return f
+  }
+
+  /** Lance un gardien neuf, et met la fenêtre en relation avec lui. */
+  relier() {
+    const f = this.fenetre
+    if (!f || f.isDestroyed()) return
+    this.gardien?.kill()
+    const g = utilityProcess.fork(GARDIEN, [JSON.stringify({ racine: this.racine, memoire: join(app.getPath('userData'), 'coffre.json'), voir: this.voir, ...(process.env.ETABLI_COFFRE_TRAVAIL && !app.isPackaged ? { travail: +process.env.ETABLI_COFFRE_TRAVAIL } : {}) })], { serviceName: 'Établi, coffre', stdio: 'ignore' })
+    this.gardien = g
+    g.once('spawn', () => sansImage(g.pid))
+    g.on('message', (m) => {
+      if (m === 'ouvert') this.ouvert()
+      if (m === 'occupe') this.dernier = Date.now()
+      if (m?.montrer) shell.openPath(m.montrer).then((e) => { if (e) f.webContents.send('coffre:dire', 'Aucune application n’ouvre ce genre de fichier.') })
+    })
+    g.once('exit', () => { if (this.gardien === g) { this.gardien = null; if (this.deverrouille) this.verrouiller('Le coffre s’est arrêté.') } })
+    const { port1, port2 } = new MessageChannelMain()
+    g.postMessage('port', [port1])
+    f.webContents.postMessage('coffre:port', { delai: this.delai, motif: this.motif ?? '' }, [port2])
+    this.motif = ''
+  }
+
+  ouvert() {
+    this.deverrouille = true
+    this.dernier = Date.now()
+    this.prevenir('coffre')
+    clearInterval(this.ronde)
+    let tic = Date.now()
+    this.ronde = setInterval(async () => {
+      const saut = Date.now() - tic
+      tic = Date.now()
+      if (saut > 60000) return this.verrouiller('L’ordinateur s’est mis en veille.') // l'horloge a sauté : la veille est passée par là
+      if (Date.now() - this.dernier > this.delai * MINUTE) return this.verrouiller(`Verrouillé après ${this.delai} minutes sans activité.`)
+      if (await sessionFermee()) this.verrouiller('L’écran a été verrouillé.')
+    }, 3000)
+  }
+
+  /** Arrête le gardien : la clé n'est plus nulle part. Une écriture en cours a deux secondes pour finir. */
+  async eteindre() {
+    clearInterval(this.ronde)
+    const g = this.gardien, etait = this.deverrouille
+    this.gardien = null
+    this.deverrouille = false
+    this.permis.clear()
+    if (g) {
+      await new Promise((ok) => { g.once('exit', ok); g.postMessage('finir'); setTimeout(() => { g.kill(); ok() }, 2000) })
+    }
+    await this.oublierCopies()
+    if (etait) this.prevenir('coffre')
+  }
+
+  /** Verrouille : le gardien s'arrête, et la fenêtre aussi, avec tout ce qu'elle montrait. Une neuve la remplace. */
+  async verrouiller(motif = '') {
+    if (!this.deverrouille || this.enVerrouillage) return
+    this.enVerrouillage = true
+    try { await this.couper(motif) } finally { this.enVerrouillage = false }
+  }
+  async couper(motif) {
+    const f = this.fenetre
+    this.motif = motif
+    // Une note en train d'être écrite a une seconde et demie pour s'enregistrer.
+    if (f && !f.isDestroyed() && this.deverrouille) await new Promise((ok) => { this.sauve = ok; f.webContents.send('coffre:avant'); setTimeout(ok, 1500) })
+    await Promise.all([this.eteindre(), this.arreterFenetre()])
+    if (f && !f.isDestroyed()) f.webContents.reload()
+  }
+  /** Arrête les programmes qui dessinent la fenêtre et la visionneuse. SIGKILL : le système n'en garde pas l'image. */
+  async arreterFenetre() {
+    const wc = this.fenetre && !this.fenetre.isDestroyed() ? this.fenetre.webContents : null
+    if (!wc || wc.isCrashed()) return
+    const programmes = this.programmes()
+    await new Promise((ok) => {
+      this.arret = true
+      wc.once('render-process-gone', ok)
+      for (const p of programmes) try { process.kill(p, 'SIGKILL') } catch { /* déjà fini */ }
+      setTimeout(ok, 3000)
+    })
+    this.arret = false
+  }
+  programmes() { try { return [...new Set(this.fenetre.webContents.mainFrame.framesInSubtree.map((x) => x.osProcessId))].filter((p) => p > 1) } catch { return [] } }
+
+  async oublierCopies() { await rm(this.voir, { recursive: true, force: true }).catch(() => {}) }
+
+  // ---------- ce que la fenêtre peut demander ici ----------
+  actions = {
+    activite: () => { this.dernier = Date.now() },
+    sauve: () => { this.sauve?.() },
+    verrouiller: () => { this.verrouiller() },
+    delai: async (d) => { if (DELAIS.includes(d)) await this.reglages.ecrire('coffre.delai', d); return this.delai },
+    choisir: async () => {
+      const r = await dialog.showOpenDialog(this.fenetre, { title: 'Mettre au coffre', properties: ['openFile', 'multiSelections'] })
+      for (const c of r.filePaths) this.permis.add(c)
+      return r.filePaths.map((chemin) => ({ chemin }))
+    },
+    /** Des fichiers déposés. Un dossier donne les siens, rangés sous son nom. */
+    deposes: async (chemins) => {
+      const l = (await Promise.all(chemins.map(async (c) => fichiersDe(String(c))))).flat()
+      if (l.length > 500) throw new Error(`Il y a ${l.length} fichiers là-dedans : déposez-les en plusieurs fois, 500 au plus.`)
+      for (const { chemin } of l) this.permis.add(chemin)
+      return l
+    },
+    /** Où enregistrer une copie en clair. */
+    ou: async (nom) => {
+      const n = basename(String(nom))
+      const r = await dialog.showSaveDialog(this.fenetre, { title: 'Enregistrer une copie', defaultPath: join(app.getPath('downloads'), n), filters: extname(n) ? [{ name: extname(n).slice(1).toUpperCase(), extensions: [extname(n).slice(1)] }] : [] })
+      if (!r.canceled) this.permis.add(r.filePath)
+      return r.canceled ? null : r.filePath
+    },
+    montrer: (chemin) => { if (this.permis.has(chemin)) shell.showItemInFolder(chemin) },
+    /** Les originaux restés en clair sur le disque : à la corbeille, seulement ceux qu'on vient d'ajouter. */
+    jeterOriginaux: async (chemins) => { let n = 0; for (const c of chemins) if (this.permis.has(c)) { await oublierVignettes(c); await this.jeter(c); this.permis.delete(c); n++ } return n },
+    imprimer: () => new Promise((ok, ko) => { this.fenetre.webContents.print({ silent: false, printBackground: true, margins: { marginType: 'none' } }, (fait, raison) => (fait || raison === 'cancelled' || raison === 'Print job canceled' ? ok(fait) : ko(new Error('L’impression n’est pas partie. Vérifiez l’imprimante, ou recopiez les mots à la main.')))) }),
+    ordinateur: () => etatOrdinateur(this.racine),
+  }
+}
+
+/** Interdit au système d'écrire la mémoire d'un programme sur le disque (« core dump »). */
+const sansImage = (pid) => { lancer('prlimit', ['--pid', String(pid), '--core=0:0']).catch(() => {}) }
+
+/** L'écran de session est-il verrouillé ? KDE, GNOME et les autres répondent à la même question. */
+let sansReponse = false
+async function sessionFermee() {
+  if (powerMonitor.getSystemIdleState(3600) === 'locked') return true
+  if (sansReponse) return false
+  try {
+    const { stdout } = await lancer('busctl', ['--user', '--timeout=1', 'call', 'org.freedesktop.ScreenSaver', '/ScreenSaver', 'org.freedesktop.ScreenSaver', 'GetActive'], { timeout: 1500 })
+    return /true/.test(stdout)
+  } catch { sansReponse = true; return false }
+}
+
+/** Le disque et la mémoire d'échange sont-ils chiffrés ? Le coffre l'est ; l'original d'un document, lui, est passé par là. */
+export async function etatOrdinateur(dossier) {
+  const chiffre = async (source) => {
+    if (/zram/.test(source)) return true // de la mémoire vive compressée, pas un disque
+    const { stdout } = await lancer('lsblk', ['-s', '-n', '-o', 'TYPE', source.replace(/\[.*\]$/, '')], { timeout: 3000 })
+    return /\bcrypt\b/.test(stdout)
+  }
+  let disque = null, echange = null
+  try {
+    let d = dossier
+    while (!existsSync(d)) d = join(d, '..')
+    disque = await chiffre((await lancer('findmnt', ['-n', '-o', 'SOURCE', '--target', d], { timeout: 3000 })).stdout.trim().split('\n')[0])
+  } catch { /* un disque réseau, un conteneur : on ne sait pas */ }
+  try {
+    const l = (await lancer('/usr/sbin/swapon', ['--show=NAME', '--noheadings', '--raw'], { timeout: 3000 })).stdout.trim().split('\n').filter(Boolean)
+    echange = !l.length || (await Promise.all(l.map(async (x) => { if (x.startsWith('/dev/')) return chiffre(x); return disque })))
+      .every(Boolean)
+  } catch { /* de même */ }
+  return { disque, echange }
+}

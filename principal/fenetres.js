@@ -39,7 +39,8 @@ export class Fenetres {
     for (const f of this.toutes()) if (f.webContents.id !== sauf && !f.isDestroyed()) f.webContents.send(`etabli:${evenement}`, donnees)
   }
 
-  nouvelle(cle, chemin, { largeur = 1240, hauteur = 860, min = [820, 560], decalage = 0 } = {}) {
+  /** `adresse` et `preferences` : pour une fenêtre qui n'est pas celle de l'interface (le coffre). */
+  nouvelle(cle, chemin, { largeur = 1240, hauteur = 860, min = [820, 560], decalage = 0, adresse = `${APP}/${chemin}`, preferences = {} } = {}) {
     const p = this.places[cle] ?? {}
     const visible = p.x !== undefined && screen.getAllDisplays().some(({ workArea: a }) => p.x < a.x + a.width - 80 && p.x + p.width > a.x + 80 && p.y >= a.y - 10 && p.y < a.y + a.height - 80)
     const ecran = screen.getPrimaryDisplay().workAreaSize
@@ -48,7 +49,7 @@ export class Fenetres {
       ...(visible ? { x: p.x + decalage, y: p.y + decalage } : {}),
       minWidth: min[0], minHeight: min[1], show: false, title: 'Établi', icon: ICONE, autoHideMenuBar: true,
       backgroundColor: nativeTheme.shouldUseDarkColors ? '#14181F' : '#FFFFFF',
-      webPreferences: { preload: PONT, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true },
+      webPreferences: { preload: PONT, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true, ...preferences },
     })
     if (p.maximisee) f.maximize()
     afficherPrete(f)
@@ -61,11 +62,13 @@ export class Fenetres {
     f.on('resize', retenir)
     f.on('move', retenir)
     f.webContents.setWindowOpenHandler(({ url }) => { ouvrirDehors(url); return { action: 'deny' } })
-    f.webContents.on('will-navigate', (e) => { if (!e.url.startsWith(`${APP}/`)) { e.preventDefault(); ouvrirDehors(e.url) } })
+    const maison = new URL(adresse).host
+    f.webContents.on('will-navigate', (e) => { if (!e.url.startsWith(`etabli://${maison}/`)) { e.preventDefault(); ouvrirDehors(e.url) } })
     menuContextuel(f.webContents)
-    f.loadURL(`${APP}/${chemin}`)
+    f.loadURL(adresse)
     return f
   }
+  montrer(f) { montrer(f); return f }
 
   // ---------- l'accueil ----------
   ouvrirAccueil(ou = '') {

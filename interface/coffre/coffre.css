@@ -1,0 +1,66 @@
+/* La fenêtre du coffre. Mêmes jetons que le reste d'Établi. */
+.co-marque { display: flex; align-items: baseline; gap: var(--px-3); font-size: 15px; font-weight: var(--poids-medium); }
+.et-barre { justify-content: space-between; min-height: 62px; }
+.co-seuil { max-width: 640px; margin: 5vh auto 0; }
+.co-seuil > * + * { margin-top: var(--px-4); }
+.co-seuil .as-surtitre { margin-bottom: var(--px-3); color: var(--text-muted); }
+.co-seuil .as-champ { max-width: none; }
+.co-seuil form > * + * { margin-top: var(--px-4); }
+.co-etat { min-height: 22px; color: var(--text-muted); font-size: 14.5px; }
+.co-etat--faux { color: var(--text-accent-actif); font-weight: var(--poids-medium); }
+.co-points { padding-left: 1.2em; list-style: disc; }
+.co-points li + li { margin-top: var(--px-1); }
+
+/* ---------- des mots à lire et à recopier ---------- */
+.co-mots { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 2px var(--px-4); padding: var(--px-4) var(--px-5); border: 1px solid var(--bordure-champ); background: var(--surface-page); font-family: var(--font-mono, monospace); font-size: 16px; list-style: none; user-select: none; }
+.co-mots li { display: flex; gap: var(--px-2); padding: 3px 0; }
+.co-mots li::before { content: attr(data-n); min-width: 1.6em; color: var(--text-muted); font-size: 13px; line-height: 1.85; text-align: right; }
+.co-jauge { font-variant-numeric: tabular-nums; }
+
+/* ---------- la liste ---------- */
+.co-outils { display: flex; align-items: center; gap: var(--px-3) var(--px-4); flex-wrap: wrap; margin-bottom: var(--px-5); }
+.co-outils .as-champ__saisie { width: 280px; max-width: 100%; }
+.co-alertes > * { margin-bottom: var(--px-4); }
+.co-proche { color: var(--text-accent-actif); font-weight: var(--poids-medium); }
+.co-pied { display: flex; align-items: baseline; justify-content: space-between; gap: var(--px-3) var(--px-6); flex-wrap: wrap; margin-top: var(--px-8); padding-top: var(--px-4); border-top: 1px solid var(--line-hairline); color: var(--text-muted); font-size: 14px; }
+.co-vide { padding: var(--px-10) var(--px-6); border: 1px dashed var(--bordure-champ); text-align: center; }
+.co-survol #vue { outline: 2px dashed var(--line-filet); outline-offset: -6px; }
+
+/* ---------- un document ouvert ---------- */
+.co-document { width: min(1240px, calc(100vw - 32px)); height: calc(100vh - 32px); max-height: none; }
+.co-document .as-fenetre__corps { grid-template: minmax(0, 1fr) / minmax(0, 1fr) 330px; align-content: stretch; gap: 0; min-height: 0; padding: 0; overflow: hidden; }
+.co-vue { min-width: 0; background: var(--surface-bloc); }
+.co-vue iframe { display: block; width: 100%; height: 100%; border: 0; }
+.co-vue textarea { display: block; width: 100%; height: 100%; padding: var(--px-5) var(--px-6); border: 0; background: var(--surface-page); font: 15px/1.6 var(--font-texte); resize: none; }
+.co-vue textarea:focus-visible { outline: 2px solid var(--line-filet); outline-offset: -2px; }
+.co-vue__rien { display: grid; align-content: center; justify-items: center; gap: var(--px-3); height: 100%; padding: var(--px-6); text-align: center; }
+.co-fiche { overflow-y: auto; padding: var(--px-5); border-left: 1px solid var(--line-hairline); }
+.co-fiche > * + * { margin-top: var(--px-4); }
+.co-fiche .as-champ { max-width: none; }
+.co-fiche textarea { min-height: 84px; }
+.co-fiche__actions { display: grid; justify-items: start; gap: var(--px-1); padding-top: var(--px-4); border-top: 1px solid var(--line-hairline); }
+.co-securite section { padding: var(--px-4) 0; border-top: 1px solid var(--line-hairline); }
+.co-securite section > * + * { margin-top: var(--px-2); }
+.co-securite h3 { font-family: var(--font-texte); font-size: 16px; font-weight: var(--poids-appuye); }
+.co-journal { max-height: 260px; overflow-y: auto; }
+@media (max-width: 860px) { .co-document .as-fenetre__corps { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); } .co-fiche { max-height: 44vh; border-left: 0; border-top: 1px solid var(--line-hairline); } }
+
+/* ---------- la feuille de secours : du papier ---------- */
+#feuille { display: none; }
+@media print {
+  @page { size: A4; margin: 0; }
+  html, body { height: auto; background: none; }
+  body > *:not(#feuille) { display: none !important; }
+  #feuille { display: block; color: var(--asalas-encre); }
+  .fe-page { display: flex; flex-direction: column; gap: 6mm; width: 210mm; height: 296mm; padding: 18mm 20mm; break-after: page; font: 11pt/1.45 var(--font-texte); }
+  .fe-page:last-child { break-after: auto; }
+  .fe-page h1 { font-family: var(--font-display); font-size: 25pt; font-weight: var(--poids-display-reduit); font-variation-settings: var(--bodoni-opsz-titre); line-height: 1.1; }
+  .fe-page h2 { font-family: var(--font-texte); font-size: 12pt; font-weight: var(--poids-appuye); }
+  .fe-cle { display: grid; grid-template-columns: minmax(0, 1fr) 44mm; gap: 6mm; align-items: center; padding: 5mm 0; border-top: 0.6mm solid var(--asalas-encre); border-bottom: 0.2mm solid var(--asalas-encre); }
+  .fe-cle ol { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.6mm 4mm; margin: 0; padding: 0; list-style: none; font-family: var(--font-mono, monospace); font-size: 11.5pt; }
+  .fe-cle li::before { content: attr(data-n) ' '; color: var(--gris-600); font-size: 8.5pt; }
+  .fe-cle svg { width: 44mm; height: 44mm; }
+  .fe-page code { font-family: var(--font-mono, monospace); font-size: 9.5pt; overflow-wrap: anywhere; }
+  .fe-page p + p { margin-top: 2mm; }
+  .fe-pied { margin-top: auto; font-size: 9pt; color: var(--gris-600); }
+}

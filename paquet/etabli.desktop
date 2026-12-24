@@ -8,6 +8,6 @@ Icon=etabli
 Terminal=false
 Categories=Office;
 MimeType=application/pdf;
-Keywords=courrier;lettre;motivation;cv;candidature;stage;html;outil;pdf;fusionner;signer;signature;formulaire;
+Keywords=courrier;lettre;motivation;cv;candidature;stage;html;outil;pdf;fusionner;signer;signature;formulaire;coffre;papiers;
 StartupNotify=true
 StartupWMClass=etabli

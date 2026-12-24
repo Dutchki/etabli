@@ -2,7 +2,7 @@
 
 import { BrowserWindow, Menu, app } from 'electron'
 
-export function creerMenu(fenetres) {
+export function creerMenu(fenetres, coffre) {
   const demander = (evenement) => () => BrowserWindow.getFocusedWindow()?.webContents.send(`etabli:${evenement}`)
   const aller = (ou) => () => fenetres.ouvrirAccueil(ou)
   return Menu.buildFromTemplate([
@@ -15,6 +15,9 @@ export function creerMenu(fenetres) {
         { label: 'Nouveau courrier', accelerator: 'Ctrl+N', click: () => fenetres.ouvrirDocument('courriers', { nouveau: 1 }) },
         { label: 'Nouveau PDF', accelerator: 'Ctrl+Shift+N', click: () => fenetres.ouvrirDocument('pdf', { nouveau: 1 }) },
         { label: 'Enregistrer en PDF', accelerator: 'Ctrl+P', click: demander('pdf') },
+        { type: 'separator' },
+        { label: 'Ouvrir le coffre', accelerator: 'Ctrl+Shift+K', click: () => coffre.ouvrir() },
+        { label: 'Verrouiller le coffre', accelerator: 'Ctrl+L', click: () => coffre.verrouiller() },
         { type: 'separator' },
         { label: 'Fermer la fenêtre', accelerator: 'Ctrl+W', role: 'close' },
         { label: 'Quitter', accelerator: 'Ctrl+Q', click: () => app.quit() },

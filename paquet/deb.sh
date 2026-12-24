@@ -32,6 +32,11 @@ find "$L/locales" -type f ! -name 'fr.pak' ! -name 'en-US.pak' -delete
 # Établi : le code, l'interface, et sa version
 install -d "$A"
 cp -r principal pont interface dictionnaires connecteur "$A/"
+# Ce que le coffre demande pour chiffrer : ces bibliothèques, leurs licences, et rien d'autre de node_modules
+npm ls --omit=dev --all --parseable | tail -n +2 | while read -r d; do
+  r="${d#"$PWD/"}"; mkdir -p "$A/$r"
+  (cd "$d" && find . -path ./node_modules -prune -o -path ./src -prune -o -type f \( -name '*.js' -o -name package.json -o -name 'LICENSE*' \) -print | tar cf - -T -) | tar xf - -C "$A/$r"
+done
 ETABLI_VERSION="$VERSION" node -e '
   const p = JSON.parse(require("fs").readFileSync("package.json", "utf8"))
   const garder = Object.fromEntries(["name", "productName", "description", "homepage", "author", "license", "type", "main", "desktopName"].map((k) => [k, p[k]]))
@@ -61,6 +66,8 @@ Chromium : /usr/lib/etabli/LICENSES.chromium.html
 Polices  : licence SIL OFL 1.1, /usr/lib/etabli/resources/app/interface/polices/LICENCES.txt
            et /usr/lib/etabli/resources/app/interface/asalas/polices/LICENCES.txt
 Correcteur orthographique : /usr/lib/etabli/resources/app/dictionnaires/LICENCES.txt
+Coffre   : age-encryption (typage), licence BSD ; noble et scure, licence MIT ; la liste
+           de mots est celle de BIP-39, licence MIT. /usr/lib/etabli/resources/app/node_modules/*/LICENSE
 PDF.js   : licence Apache 2.0 ; pdf-lib : licence MIT,
            /usr/lib/etabli/resources/app/interface/moteur-pdf/LICENCES.txt
 FIN
@@ -84,7 +91,8 @@ Priority: optional
 Homepage: https://github.com/Dutchki/etabli
 Description: vos outils et vos documents au même endroit
  Établi réunit un rédacteur de courriers au format français, un atelier de CV,
- un atelier PDF (réunir, remplir, signer, alléger) et un suivi de candidatures.
+ un atelier PDF (réunir, remplir, signer, alléger), un coffre chiffré pour les
+ papiers importants et un suivi de candidatures.
  Il accueille aussi n'importe quelle page HTML, qui garde ses données et range
  ce qu'elle produit.
  .

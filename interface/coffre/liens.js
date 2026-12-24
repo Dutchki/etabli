@@ -1,0 +1,54 @@
+// Les deux lignes de la fenêtre : au gardien, qui a la clé, et au processus principal, qui a les fichiers et l'imprimante.
+
+const rendre = (r) => { if (r.erreur) throw Object.assign(new Error(r.erreur), { code: r.code }); return r.valeur }
+/** Au gardien. Certaines demandes sont longues : `dire` reçoit où elles en sont. */
+export const gardien = async (action, ...donnees) => rendre(await window.coffre.gardien(action, donnees))
+export const longuement = async (dire, action, ...donnees) => rendre(await window.coffre.gardien(action, donnees, dire))
+export const demander = async (action, ...donnees) => rendre(await window.coffre.demander(action, ...donnees))
+
+export const poids = (o) => (o < 1024 * 1024 ? `${Math.max(1, Math.round(o / 1024))} Ko` : `${(o / 1024 / 1024).toFixed(1).replace('.', ',')} Mo`)
+/** Une date, telle qu'on la dit. */
+const MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.']
+export function le(date, { heure = false } = {}) {
+  const d = new Date(date), auj = new Date(), jour = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(), ecart = Math.round((jour(auj) - jour(d)) / 864e5)
+  const h = heure ? ` à ${d.getHours()}h${String(d.getMinutes()).padStart(2, '0')}` : ''
+  if (ecart === 0) return `aujourd’hui${h}`
+  if (ecart === 1) return `hier${h}`
+  if (ecart === -1) return 'demain'
+  return `le ${d.getDate() === 1 ? '1er' : d.getDate()} ${MOIS[d.getMonth()]}${d.getFullYear() === auj.getFullYear() ? '' : ` ${d.getFullYear()}`}${h}`
+}
+
+// ---------- la visionneuse ----------
+const VISIONNEUSE = 'etabli://visionneuse'
+/** Un cadre isolé où s'ouvrent les documents. Rend de quoi lui parler ; `retirer` l'arrête. */
+export function visionneuse(ou, { cache = false } = {}) {
+  const c = document.createElement('iframe')
+  c.title = 'Le document'
+  c.setAttribute('sandbox', 'allow-scripts allow-same-origin')
+  if (cache) { c.hidden = true; c.setAttribute('aria-hidden', 'true') }
+  let pret
+  const prete = new Promise((ok) => { pret = ok }), ecoutes = new Map()
+  const recevoir = ({ origin, source, data }) => {
+    if (origin !== VISIONNEUSE || source !== c.contentWindow) return
+    if (data.sorte === 'pret') pret()
+    if (data.sorte === 'activite') demander('activite').catch(() => {})
+    if (data.sorte === 'echap') c.closest('dialog')?.close()
+    ecoutes.get(data.sorte)?.(data)
+  }
+  addEventListener('message', recevoir)
+  c.src = `${VISIONNEUSE}/coffre/visionneuse.html`
+  ou.append(c)
+  return {
+    /** Envoie une demande, et attend l'une des réponses nommées. */
+    demander: async (message, reponse, avance = () => {}) => {
+      await prete
+      return new Promise((ok, ko) => {
+        ecoutes.set(reponse, ok)
+        ecoutes.set('erreur', (d) => ko(new Error(d.texte)))
+        ecoutes.set('avance', (d) => avance(d.texte))
+        c.contentWindow.postMessage(message, VISIONNEUSE)
+      })
+    },
+    retirer: () => { removeEventListener('message', recevoir); c.remove() },
+  }
+}

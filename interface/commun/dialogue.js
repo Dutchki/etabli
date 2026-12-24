@@ -48,7 +48,12 @@ export function message(texte, ...actions) {
     m = document.createElement('div')
     m.className = 'et-message'
     m.setAttribute('role', 'status')
-    document.body.append(m)
+  }
+  // Devant une fenêtre ouverte, le message est dedans : derrière, il ne se verrait pas, et ses boutons ne marcheraient pas.
+  const hote = [...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body
+  if (m.parentNode !== hote) {
+    hote.append(m)
+    if (hote !== document.body) hote.addEventListener('close', () => { if (hote.contains(m)) document.body.append(m) }, { once: true })
   }
   poser(m, html`<span>${texte}</span>${actions.map(([nom], i) => html`<button type="button" data-i="${i}">${nom}</button>`)}`)
   m.onclick = (e) => { const b = e.target.closest('[data-i]'); if (b) { cacher(); actions[b.dataset.i][1]() } }

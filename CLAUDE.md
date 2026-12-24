@@ -14,6 +14,7 @@ Application de bureau Linux (Electron, JavaScript sans étape de construction) :
 - `npm run deb` : le paquet, dans `sortie/`. `ETABLI_COMPRESSION=gzip` va plus vite.
 - `npm run apercu`, `npm run icone`, `npm run polices` : refont les images du README, l'icône et `interface/polices/`.
 - `npm run pdf` : refait `interface/moteur-pdf/` (PDF.js et pdf-lib) après un changement de version. Ne rien y modifier à la main.
+- `ETABLI_COFFRE_TRAVAIL=12` : un essai de phrase coûte moins cher, pour les essais ; l'application livrée l'ignore.
 - `npm run asalas -- <clone du dépôt ASALAS>` : recopie le système de design. `npm run dictionnaires` : après un changement de version d'Electron.
 - Après `npm ci`, télécharger Electron : `npx --no install-electron`.
 
@@ -25,10 +26,12 @@ Un changement poussé sur `main` est publié : essais, paquet, dépôt apt. La v
 | --- | --- |
 | `principal/` | Le processus principal : fichiers (`dossier`, `documents`, `candidatures`, `pages`, `fiche`), import, fenêtres, `actions.js` (tout ce que l'interface peut demander) |
 | `connecteur/` | Ce que Claude peut faire : `outils.js` (les actions), `protocole.js` (MCP, sans dépendance), `serveur.js`. Un programme à part, sans Electron : il partage les fichiers de `principal/` qui n'importent pas Electron |
-| `pont/` | `etabli.cjs` pour l'interface, `page.cjs` pour les pages ajoutées, qui ne voient rien d'Établi |
+| `principal/coffre/` | Le coffre. `coffre.js`, `mots.js`, `tar.js` : ce qui chiffre, sans Electron. `gardien.js` : le programme à part qui a la clé. `fenetre.js` : la fenêtre, et tout ce qui la verrouille |
+| `pont/` | `etabli.cjs` pour l'interface, `page.cjs` pour les pages ajoutées, qui ne voient rien d'Établi, `coffre.cjs` pour la fenêtre du coffre |
 | `interface/commun/` | `html.js` (gabarits protégés), `api.js`, `dialogue.js`, `atelier.js` (enregistrement et PDF d'un document), `fusion.js` (réunir deux changements faits en même temps), les styles |
 | `interface/outils/<outil>/` | Un outil. `resume.js` et `modele.js` n'affichent rien : le processus principal et les essais s'en servent aussi |
 | `interface/outils/pdf/` | L'atelier PDF. `donnees.js` et `objets.js` marchent sans écran ; `travail.js` est l'ouvrier, `moteur.js` parle à PDF.js, `fabrique.js` va du plan au fichier |
+| `interface/coffre/` | La fenêtre du coffre (`etabli://coffre/`) et sa visionneuse (`etabli://visionneuse/`), dans une session à part |
 | `interface/moteur-pdf/` | PDF.js et pdf-lib, copiés par `npm run pdf` |
 | `interface/asalas/` | Copie du système ASALAS. Ne rien y modifier : le changer dans son dépôt, puis `npm run asalas` |
 | `dictionnaires/` | Le correcteur orthographique, livré pour marcher hors connexion |
@@ -42,8 +45,9 @@ Un changement poussé sur `main` est publié : essais, paquet, dépôt apt. La v
 - **Un format enregistré se relit toujours.** Les champs des courriers (`dst_org`, `win_x`…), des CV et du suivi sont ceux des anciens outils. L'ordre d'`APPELS` et de `POLITESSES` ne change pas : une formule nouvelle va à la fin.
 - **Les feuilles A4** (`feuille.css`, `lettre.js`, `rendu.js`) sont au millimètre : adresse dans la fenêtre de l'enveloppe, plis à 99 et 198 mm, nombre de pages. Après un changement, comparer un PDF d'avant et un PDF d'après.
 - **Insérer du texte par `` html`…` ``**, qui le protège. Jamais de texte tapé dans `innerHTML` sans passer par lui.
-- **L'interface suit ASALAS** : jetons sémantiques, classes `as-`, préfixes `et-` (partagé), `at-` (atelier), `ca-`, `cv-`, `im-`, `pa-`, `pd-`, `ou-`. Ni dégradé, ni flou, ni icône ; ombre et arrondi par leurs jetons. Vouvoiement, impératif, pas de point d'exclamation. Vérifier le jour et la nuit : `essais/parcours/ecrans.test.mjs` mesure les contrastes.
+- **L'interface suit ASALAS** : jetons sémantiques, classes `as-`, préfixes `et-` (partagé), `at-` (atelier), `ca-`, `co-`, `cv-`, `im-`, `pa-`, `pd-`, `ou-`. Ni dégradé, ni flou, ni icône ; ombre et arrondi par leurs jetons. Vouvoiement, impératif, pas de point d'exclamation. Vérifier le jour et la nuit : `essais/parcours/ecrans.test.mjs` mesure les contrastes.
 - **Un PDF est du papier** : `.pd-cadre` reste blanc la nuit. Ce qui se pose dessus se dessine une seule fois (`poses.js`), pour l'écran et pour le fichier. Comparer la sortie dans deux lecteurs, PDFium et Poppler.
+- **Le coffre ne parle qu'à sa fenêtre.** Aucune action d'`actions.js`, aucun outil du connecteur ne lit ce qu'il contient : le reste d'Établi sait s'il existe et s'il est ouvert, rien d'autre. Pas de nom de document dans une erreur, un titre de fenêtre ou un journal du système. Rien en clair sur le disque, même un instant. Le format est décrit dans `docs/coffre.md` : un coffre d'hier s'ouvre toujours, et l'outil `age` aussi doit l'ouvrir (essayé).
 - **Une page ajoutée est étrangère** : sa session, son adresse `page://<id>/`, aucun accès à Établi. Une demande nouvelle passe par `pont/page.cjs`, et par une vérification dans `fenetres.js`.
 
 ## Ajouter un outil

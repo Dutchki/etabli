@@ -22,7 +22,7 @@ const FILTRES = {
 export const POUR_PDF = /\.(pdf|jpe?g|png|webp)$/i
 const enOctets = (x) => { if (!(x instanceof Uint8Array) || !x.length) throw new Error('Ce fichier est vide.'); return Buffer.from(x.buffer, x.byteOffset, x.byteLength) }
 
-export function brancherActions({ dossier, bibliotheque, candidatures, fiche, pages, reglages, fenetres, version, jeter }) {
+export function brancherActions({ dossier, bibliotheque, candidatures, fiche, pages, reglages, fenetres, coffre, version, jeter }) {
   const services = { dossier, bibliotheque, candidatures, fiche, pages }
   const change = (quoi, e) => fenetres.diffuser(quoi, null, e?.sender.id)
   const fenetreDe = (e) => fenetres.toutes().find((f) => f.webContents === e.sender)
@@ -156,6 +156,11 @@ export function brancherActions({ dossier, bibliotheque, candidatures, fiche, pa
       await ecrireJSON(dossier.chemin('accueil.json'), { elements: propre })
       return propre
     },
+
+    // ---------- le coffre : l'ouvrir, savoir s'il l'est ; rien de ce qu'il contient ne passe ici ----------
+    'coffre.etat': () => coffre.etat(),
+    'coffre.ouvrir': () => { coffre.ouvrir() },
+    'coffre.verrouiller': () => coffre.verrouiller(),
 
     // ---------- la fiche ----------
     'fiche.lire': () => fiche.lire(),
