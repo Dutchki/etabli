@@ -12,7 +12,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test essais/*.test.mjs",
-    "parcours": "node --test --test-concurrency=1 essais/parcours/*.test.mjs",
+    "parcours": "node --test --test-concurrency=1 --test-timeout=400000 essais/parcours/*.test.mjs",
     "polices": "node outils/polices.mjs",
     "pdf": "node outils/pdf.mjs",
     "icone": "electron outils/icone.mjs",
