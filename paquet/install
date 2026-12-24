@@ -50,17 +50,20 @@ main() {
     sed -i "s|^URIs: .*|URIs: $SITE/apt/|" "$TMP/etabli.sources"
     $SUDO install -m 644 "$TMP/etabli.sources" /etc/apt/sources.list.d/etabli.sources
     dire "Dépôt ajouté : /etc/apt/sources.list.d/etabli.sources"
-    # Une erreur d'un autre dépôt n'empêche pas d'installer celui-ci.
-    $SUDO apt-get update -q </dev/null || dire "apt a signalé une erreur (lignes « E: » au-dessus) ; l'installation continue."
-    $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y etabli </dev/null
+    PAQUET=etabli
     SUITE="Il se met à jour avec le système : sudo apt update && sudo apt upgrade"
   else
     # Le dépôt signé n'est pas publié : le paquet seul, qu'apt installe avec ses dépendances.
     dl "$SITE/etabli.deb" "$TMP/etabli.deb" || stop "téléchargement impossible : $SITE/etabli.deb"
     chmod 755 "$TMP"; chmod 644 "$TMP/etabli.deb"
-    $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y "$TMP/etabli.deb" </dev/null
+    PAQUET="$TMP/etabli.deb"
     SUITE="Pour le mettre à jour, relancez cette ligne."
   fi
+
+  # Les listes à jour : celle d'Établi, et celles d'où viennent ses dépendances.
+  # Une erreur d'un autre dépôt n'empêche pas d'installer celui-ci.
+  $SUDO apt-get update -q </dev/null || dire "apt a signalé une erreur (lignes « E: » au-dessus) ; l'installation continue."
+  $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y "$PAQUET" </dev/null
 
   dire ""
   dire "${B}Établi est installé${N} (version $(dpkg-query -W -f='${Version}' etabli)). Il est dans le menu des applications ; dans un terminal : etabli"
