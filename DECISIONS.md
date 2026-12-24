@@ -2,6 +2,12 @@
 
 Ce qui a été choisi, et pourquoi. Une décision qui change se corrige ici.
 
+## 24 décembre 2026, l'accueil
+
+- **Outils et Pages sont deux rubriques.** Un outil fabrique des documents ; une page garde ses propres données. Le suivi des candidatures est donc une page, livrée avec Établi.
+- **La disposition est dans `accueil.json`**, avec les documents : elle suit le dossier d'un ordinateur à l'autre, et entre dans les sauvegardes.
+- **Tant que rien n'est choisi, tout est là**, et une page ajoutée apparaît seule. Un accueil rangé à la main ne change plus tout seul : Établi propose.
+
 ## 24 décembre 2026, l'atelier PDF
 
 - **PDF.js pour lire, pdf-lib pour écrire.** Aucun des deux ne suffit : pdf-lib seul rate les fichiers protégés ou abîmés, PDF.js seul ne pose rien sur une page. PDF.js, le moteur de Firefox, réunit les pages et rend un fichier propre ; pdf-lib y ajoute le reste. Essayé sur 1 126 PDF difficiles, ceux des essais de Mozilla : 1 100 se réunissent, 11 demandent un mot de passe, le reste est dit ou repris en images.

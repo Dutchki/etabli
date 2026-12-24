@@ -1,8 +1,10 @@
-// Les pages : une tuile par page HTML ajoutée. Une page du même titre remplace la précédente, qui reste gardée.
+// Les pages : le suivi des candidatures, livré avec Établi, et une tuile par page HTML ajoutée.
+// Une page du même titre remplace la précédente, qui reste gardée.
 
 import { appeler, quand, taille } from '../commun/api.js'
 import { confirmer, message, prevenir, saisir, tenter } from '../commun/dialogue.js'
 import { $, boutons, html, pluriel, poser } from '../commun/html.js'
+import { elements, lireTout } from '../accueil/elements.js'
 
 /** Ajoute des pages : choisies dans une fenêtre, ou déjà connues par leur chemin. */
 export async function ajouter(chemins) {
@@ -20,31 +22,38 @@ export async function ajouter(chemins) {
       if (oui) remplace = f.jumelle.id
     }
     const p = await appeler('pages.ajouter', f.chemin, remplace)
-    message(remplace ? `« ${p.titre} » est à jour` : `« ${p.titre} » est dans Établi`, ['Ouvrir', () => appeler('pages.ouvrir', p.id)])
+    // Un accueil rangé à la main ne change pas tout seul : on propose.
+    const choix = remplace ? null : await appeler('accueil.lire')
+    message(remplace ? `« ${p.titre} » est à jour` : `« ${p.titre} » est dans Établi`, ['Ouvrir', () => appeler('pages.ouvrir', p.id)],
+      ...(choix ? [['Mettre sur l’accueil', tenter(async () => { await appeler('accueil.ecrire', [...choix, { id: `page:${p.id}`, large: 1 }]); message('Sa tuile est sur l’accueil') })]] : []))
   }
   return pris.length
 }
 
 export async function monter(vue) {
-  let pages = await appeler('pages.lister')
+  let pages = [], suivi = null
+  const lire = async () => { [pages, suivi] = await Promise.all([appeler('pages.lister'), lireTout().then((d) => elements(d).find((x) => x.id === 'candidatures'))]) }
+  await lire()
   poser(vue, html`
-    <div class="et-tete"><div><p class="as-surtitre as-surtitre--ecran">Vos outils en HTML</p><h1 class="as-titre as-titre--ecran">Pages</h1>
-      <p>Une page garde ses données entre deux ouvertures. Ce qu’elle télécharge ou imprime est rangé dans <code>Fichiers</code>, à son nom.</p></div>
+    <div class="et-tete"><div><p class="as-surtitre as-surtitre--ecran">Le suivi, et vos pages HTML</p><h1 class="as-titre as-titre--ecran">Pages</h1>
+      <p>Une page HTML garde ses données entre deux ouvertures. Ce qu’elle télécharge ou imprime est rangé dans <code>Fichiers</code>, à son nom.</p></div>
       <div class="et-actions"><button class="as-bouton" type="button" data-faire="ajouter">Ajouter une page</button></div></div>
     <div id="pages"></div>`)
   const zone = $('#pages', vue)
-  const rendre = () => poser(zone, pages.length ? html`<div class="et-tuiles">${pages.map((p) => html`
+  const rendre = () => poser(zone, html`<div class="et-tuiles">${suivi.rendre()}${pages.map((p) => html`
       <article class="et-tuile" data-id="${p.id}"><p class="et-genre">Version du ${new Date(p.modifiee).toLocaleDateString('fr-FR')}</p>
         <h3><button type="button" data-faire="ouvrir">${p.titre}</button></h3>
         <p>${[p.fichiers && pluriel(p.fichiers, 'fichier produit', 'fichiers produits'), p.versions.length && pluriel(p.versions.length, 'version gardée', 'versions gardées')].filter(Boolean).join(' · ') || `Ajoutée ${quand(p.ajoutee, { heure: false })}`}</p>
         <div class="et-tuile__pied"><button class="et-lien" type="button" data-faire="ouvrir">Ouvrir</button><button class="et-lien et-lien--doux" type="button" data-faire="details">Fichiers et versions</button>
-          <details class="et-menu"><summary class="et-lien et-lien--doux">Plus</summary><div class="et-menu__volet"><button type="button" data-faire="version">Nouvelle version…<small>Un fichier qui prend la place de celui-ci</small></button><button type="button" data-faire="renommer">Renommer</button><hr><button type="button" data-faire="supprimer">Supprimer<small>La page va à la corbeille ; ses fichiers restent</small></button></div></details></div></article>`)}</div>`
-    : html`<div class="et-note"><p><b>Aucune page pour l’instant.</b></p><p>Déposez ici un fichier <code>.html</code> : un outil fait par Claude, un quiz, une fiche de révision. Il aura sa tuile sur l’accueil, et vous ne chercherez plus la bonne version.</p></div>`)
+          <details class="et-menu"><summary class="et-lien et-lien--doux">Plus</summary><div class="et-menu__volet"><button type="button" data-faire="version">Nouvelle version…<small>Un fichier qui prend la place de celui-ci</small></button><button type="button" data-faire="renommer">Renommer</button><hr><button type="button" data-faire="supprimer">Supprimer<small>La page va à la corbeille ; ses fichiers restent</small></button></div></details></div></article>`)}</div>
+    ${!pages.length && html`<div class="et-note"><p><b>Aucune page HTML pour l’instant.</b></p><p>Déposez ici un fichier <code>.html</code> : un outil fait par Claude, un quiz, une fiche de révision. Il aura sa tuile, et vous ne chercherez plus la bonne version.</p></div>`}`)
   rendre()
 
   const de = (b) => pages.find((p) => p.id === b.closest('[data-id]').dataset.id)
   boutons(vue, {
     ajouter: tenter(() => ajouter()),
+    'nouvelle-candidature': () => { location.hash = 'candidatures/nouvelle' },
+    aller: (b) => { location.hash = b.dataset.ou },
     ouvrir: tenter((b) => appeler('pages.ouvrir', de(b).id)),
     details: tenter((b) => details(de(b))),
     version: tenter(async (b) => {
@@ -68,7 +77,7 @@ export async function monter(vue) {
   })
 
   return {
-    actualiser: async (quoi) => { if (quoi === 'pages' || quoi === 'fichiers') { pages = await appeler('pages.lister'); rendre() } },
+    actualiser: async (quoi) => { if (['pages', 'fichiers', 'candidatures'].includes(quoi)) { await lire(); if (!zone.querySelector('details[open]')) rendre() } },
     deposer: async (chemins) => {
       const html_ = chemins.filter((c) => /\.html?$/i.test(c))
       if (html_.length) await ajouter(html_)

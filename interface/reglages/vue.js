@@ -21,7 +21,7 @@ export async function monter(vue) {
         <p style="margin-bottom:var(--px-5)">Un nouveau courrier et un nouveau CV la reprennent. Les documents déjà faits ne changent pas.</p>
         <form class="et-grille" id="fiche" autocomplete="off"></form></section>
       <div>
-        <section style="margin-bottom:var(--px-10)"><h2 class="et-rubrique">Apparence</h2>
+        <section style="margin-bottom:var(--px-10)"><h2 class="et-rubrique">Apparence <a class="et-lien" href="#accueil/modifier">Ranger l’accueil</a></h2>
           <div class="et-choix" id="theme" role="group" aria-label="Thème">${[['auto', 'Comme le système'], ['jour', 'Jour'], ['nuit', 'Nuit']].map(([id, nom]) => html`<button type="button" data-faire="theme" data-id="${id}" aria-pressed="${String(infos.theme === id)}">${nom}</button>`)}</div></section>
         <section style="margin-bottom:var(--px-10)"><h2 class="et-rubrique">Votre dossier</h2>
           <p>Tout ce que vous faites est dans <code>${infos.dossier}</code>, en fichiers ordinaires. Pour sauvegarder, copiez ce dossier. Pour changer d’ordinateur, copiez-le au même endroit.</p>

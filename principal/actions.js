@@ -4,7 +4,8 @@ import { app, clipboard, dialog, ipcMain, nativeTheme, net, shell } from 'electr
 import { readFile, readdir } from 'node:fs/promises'
 import { basename, join, sep } from 'node:path'
 import { Candidatures } from './candidatures.js'
-import { ecrireFichier } from './dossier.js'
+import { ecrireFichier, ecrireJSON, lireJSON } from './dossier.js'
+import { valider } from '../interface/accueil/disposition.js'
 import { EXTENSION, ajouterAClaude, etatClaude } from './claude.js'
 import { ouvrirDehors } from './fenetres.js'
 import { analyser, ouvrir } from './import.js'
@@ -145,6 +146,15 @@ export function brancherActions({ dossier, bibliotheque, candidatures, fiche, pa
       await ecrireFichier(chemin, octets)
       change('fichiers')
       return { nom: basename(chemin), relatif: join('Candidatures', basename(chemin)) }
+    },
+
+    // ---------- l'accueil ----------
+    /** Ce qu'il montre, dans l'ordre : [{ id, large }], ou null pour tout (disposition.js). */
+    'accueil.lire': async () => valider((await lireJSON(dossier.chemin('accueil.json')).catch(() => null))?.elements),
+    'accueil.ecrire': async (e, elements) => {
+      const propre = valider(elements)
+      await ecrireJSON(dossier.chemin('accueil.json'), { elements: propre })
+      return propre
     },
 
     // ---------- la fiche ----------

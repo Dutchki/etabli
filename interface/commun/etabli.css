@@ -53,6 +53,33 @@ small { font-size: 13px; }
 .et-tuile--ajout b { margin-right: var(--px-2); color: var(--text-body); font-size: 15px; }
 .et-tuile--ajout:hover { background: var(--surface-bloc); }
 
+/* ---------- le bureau : l'accueil, tel que chacun le range ----------
+   <div class="et-bureau"><div class="et-case et-case--outil" style="--large:2"> : 1, 2 ou 4 colonnes sur quatre */
+.et-bureau { --colonnes: 4; display: grid; grid-template-columns: repeat(var(--colonnes), minmax(0, 1fr)); gap: var(--px-4); }
+.et-case { display: grid; grid-column: span min(var(--large), var(--colonnes)); min-width: 0; }
+/* Rien n'a été choisi : les listes commencent leur propre ligne, sous les tuiles. */
+.et-case--ligne { grid-column: 1 / span min(var(--large), var(--colonnes)); }
+.et-case--bloc { align-content: start; margin-top: var(--px-5); padding-right: var(--px-5); }
+.et-case--bloc[style*='--large:4'] { padding-right: 0; }
+.et-bureau__pied { margin-top: var(--px-8); text-align: right; }
+.et-bureau__aide { display: flex; align-items: center; justify-content: space-between; gap: var(--px-3) var(--px-6); flex-wrap: wrap; margin-bottom: var(--px-5); }
+.et-bureau__aide > * + * { margin-top: 0; }
+.et-bureau__reste { margin-top: var(--px-8); padding-top: var(--px-5); border-top: 1px solid var(--line-hairline); }
+.et-bureau--edition .et-case { position: relative; grid-template-rows: auto minmax(0, 1fr); align-content: start; margin: 0; padding: 0; border: 1px solid var(--bordure-champ); background: var(--surface-page); cursor: grab; }
+.et-bureau--edition .et-case:focus-visible { outline: 2px solid var(--line-filet); outline-offset: 2px; }
+.et-case__outils { display: grid; gap: var(--px-2); justify-items: start; padding: var(--px-3) var(--px-4); border-bottom: 1px solid var(--line-hairline); background: var(--surface-bloc); font-size: 14px; }
+.et-case__outils .et-choix button { padding: 3px 11px; font-size: 13px; }
+.et-case__outils .et-lien { color: var(--text-accent-actif); }
+.et-case__outils .et-lien--doux { color: var(--text-muted); }
+.et-case__ordre { display: flex; gap: 0 var(--px-4); flex-wrap: wrap; }
+.et-case__apercu { overflow: hidden; max-height: 190px; opacity: 0.55; }
+.et-case__apercu .et-tuile { border: 0; }
+.et-case__apercu section { padding: var(--px-4); }
+.et-case--partie { opacity: 0.4; }
+.et-case--avant::before, .et-case--apres::after { content: ''; position: absolute; top: 0; bottom: 0; width: 4px; background: var(--line-filet); }
+.et-case--avant::before { left: calc(var(--px-4) / -2 - 2px); }
+.et-case--apres::after { right: calc(var(--px-4) / -2 - 2px); }
+
 .et-colonnes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--px-10); align-items: start; }
 
 /* ---------- les listes : une ligne, un document ---------- */
@@ -118,9 +145,19 @@ html:has(dialog[open]) { overflow: hidden; }
 .et-question .as-champ { max-width: none; margin-top: var(--px-2); }
 .et-fenetre-large { width: min(860px, calc(100vw - 32px)); }
 
+@media (max-width: 1080px) {
+  .et-bureau { --colonnes: 2; }
+}
 @media (max-width: 960px) {
   .et-colonnes { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 720px) {
+  .et-bureau { --colonnes: 1; }
   .et-grille > .et-3, .et-grille > .et-2, .et-grille > .et-4 { grid-column: span 6; }
 }
+
+/* ---------- la rubrique Outils ---------- */
+.ou-outils { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(480px, 100%), 1fr)); gap: var(--px-8) var(--px-10); align-items: start; }
+.ou-outil { padding-top: var(--px-4); border-top: 3px solid var(--line-filet); }
+.ou-outil__dit { color: var(--text-muted); max-width: 60ch; }
+.ou-outil__neuf { margin: var(--px-3) 0 var(--px-4); }

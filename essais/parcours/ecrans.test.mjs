@@ -32,12 +32,12 @@ for (const nuit of [false, true]) {
       await e.appeler('candidatures.ecrire', { candidatures: FICHES() })
       const c = await e.appeler('documents.creer', 'courriers', { titre: 'Fabrique', donnees: courrier(), candidature: 'a' })
       const v = await e.appeler('documents.creer', 'cv', { titre: 'Stage', donnees: { nom: 'Stage', base: 'stage', cv: cv() } })
-      for (const r of ['accueil', 'candidatures', 'candidatures/a', 'documents', 'pages', 'importer', 'reglages']) {
+      for (const r of ['accueil', 'outils', 'candidatures', 'candidatures/a', 'documents', 'pages', 'importer', 'reglages', 'accueil/modifier']) {
         await e.aller(r)
         await juger(e.accueil, r)
       }
       await e.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(840, 600))
-      for (const r of ['accueil', 'candidatures', 'documents', 'importer', 'reglages']) { await e.aller(r); await juger(e.accueil, `${r}, petite fenêtre`) }
+      for (const r of ['outils', 'candidatures', 'documents', 'importer', 'reglages', 'accueil/modifier', 'pages', 'accueil']) { await e.aller(r); await juger(e.accueil, `${r}, petite fenêtre`) }
       for (const [outil, id] of [['courriers', c.id], ['cv', v.id]]) {
         const w = await e.ouvrant(() => e.appeler('documents.ouvrir', outil, { id }))
         await w.waitForSelector('#sheet *')

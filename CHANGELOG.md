@@ -2,6 +2,12 @@
 
 La version d'un paquet est la date de son dernier commit (UTC), par exemple `2026.12.24.1900`.
 
+## Fin décembre 2026, l'accueil à votre façon
+
+- **Une rubrique Outils** dans la barre : ce que chacun sait faire, de quoi commencer, les derniers documents.
+- **Le suivi des candidatures est une page**, dans la rubrique Pages.
+- **L'accueil se range** : « Modifier l'accueil » choisit les outils, les pages et les listes à y mettre, leur ordre et leur largeur.
+
 ## Fin décembre 2026, l'atelier PDF
 
 - **Réunir, ordonner, tourner** des PDF et des photos ; extraire des pages ; mettre un recto et un verso sur une même feuille.

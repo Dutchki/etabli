@@ -4,6 +4,7 @@ Vos outils et vos documents au même endroit, sous Linux : un rédacteur de cour
 
 ![L'accueil d'Établi : une recherche, une tuile par outil, les prochaines actions et les derniers documents](docs/apercu.png)
 
+- **Un accueil à votre façon.** « Modifier l'accueil » : les outils, les pages et les listes que vous voulez, dans l'ordre et à la largeur que vous voulez.
 - **Un outil, une tuile.** Une seule version en service ; les précédentes restent gardées.
 - **Chaque document a son PDF à côté**, à son nom. Chaque PDF déjà fait est gardé avec le contenu qui a servi à le faire.
 - **Un dossier en un seul fichier** : d'une candidature, « Réunir en un seul PDF » prend la lettre, le CV et le reste, dans l'ordre.
@@ -109,6 +110,7 @@ Candidatures/   le suivi, et les fichiers joints aux fiches
 Pages/          les pages ajoutées, avec leurs données et leurs versions
 Fichiers/       ce que les pages ont produit, et les PDF importés
 fiche.json      votre identité, reprise par chaque nouveau document
+accueil.json    la disposition de l'accueil
 .historique/    chaque PDF fait, avec son contenu, et les versions d'avant
 ```
 

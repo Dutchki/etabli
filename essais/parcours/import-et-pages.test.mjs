@@ -29,7 +29,7 @@ test('les anciens fichiers sont montrés, puis repris', async () => {
 
 test('l’accueil montre un outil, une tuile ; et ce qu’il y a à faire', async () => {
   await e.aller('accueil')
-  assert.deepEqual(await e.accueil.locator('.et-tuile h3').allTextContents(), ['Courriers', 'CV', 'PDF', 'Candidatures', 'Petit outil : essai'])
+  assert.deepEqual(await e.accueil.locator('.et-tuile h3').allTextContents(), ['Courriers', 'CV', 'PDF', 'Suivi des candidatures', 'Petit outil : essai'])
   await e.accueil.waitForSelector('.et-ligne:has-text("Appel de relance")')
 })
 
@@ -42,7 +42,7 @@ test('le PDF cité s’ouvre depuis sa fiche', async () => {
 
 test('une page garde ses données, range ses fichiers, et ne voit rien d’Établi', async () => {
   await e.aller('pages')
-  await e.accueil.click('.et-tuile h3 button')
+  await e.accueil.click('.et-tuile[data-id] h3 button')
   const p = await e.fenetre('page://petit-outil-essai/')
   await p.waitForSelector('#acces')
   assert.equal(await p.textContent('#acces'), 'undefined undefined undefined')

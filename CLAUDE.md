@@ -42,7 +42,7 @@ Un changement poussé sur `main` est publié : essais, paquet, dépôt apt. La v
 - **Un format enregistré se relit toujours.** Les champs des courriers (`dst_org`, `win_x`…), des CV et du suivi sont ceux des anciens outils. L'ordre d'`APPELS` et de `POLITESSES` ne change pas : une formule nouvelle va à la fin.
 - **Les feuilles A4** (`feuille.css`, `lettre.js`, `rendu.js`) sont au millimètre : adresse dans la fenêtre de l'enveloppe, plis à 99 et 198 mm, nombre de pages. Après un changement, comparer un PDF d'avant et un PDF d'après.
 - **Insérer du texte par `` html`…` ``**, qui le protège. Jamais de texte tapé dans `innerHTML` sans passer par lui.
-- **L'interface suit ASALAS** : jetons sémantiques, classes `as-`, préfixes `et-` (partagé), `at-` (atelier), `ca-`, `cv-`, `im-`, `pa-`, `pd-`. Ni dégradé, ni flou, ni icône ; ombre et arrondi par leurs jetons. Vouvoiement, impératif, pas de point d'exclamation. Vérifier le jour et la nuit : `essais/parcours/ecrans.test.mjs` mesure les contrastes.
+- **L'interface suit ASALAS** : jetons sémantiques, classes `as-`, préfixes `et-` (partagé), `at-` (atelier), `ca-`, `cv-`, `im-`, `pa-`, `pd-`, `ou-`. Ni dégradé, ni flou, ni icône ; ombre et arrondi par leurs jetons. Vouvoiement, impératif, pas de point d'exclamation. Vérifier le jour et la nuit : `essais/parcours/ecrans.test.mjs` mesure les contrastes.
 - **Un PDF est du papier** : `.pd-cadre` reste blanc la nuit. Ce qui se pose dessus se dessine une seule fois (`poses.js`), pour l'écran et pour le fichier. Comparer la sortie dans deux lecteurs, PDFium et Poppler.
 - **Une page ajoutée est étrangère** : sa session, son adresse `page://<id>/`, aucun accès à Établi. Une demande nouvelle passe par `pont/page.cjs`, et par une vérification dans `fenetres.js`.
 
@@ -50,4 +50,4 @@ Un changement poussé sur `main` est publié : essais, paquet, dépôt apt. La v
 
 Pour un outil de plus en HTML, une **page** suffit presque toujours : rien à programmer, il s'ajoute dans l'application.
 
-Un outil intégré : un dossier dans `interface/outils/`, une entrée dans `OUTILS` (`principal/documents.js`), une tuile dans `interface/accueil/accueil.js`, sa reconnaissance dans `principal/import.js` s'il remplace un ancien fichier, ses essais, une ligne dans `CHANGELOG.md`.
+Un outil intégré : un dossier dans `interface/outils/`, une entrée dans `OUTILS` (`principal/documents.js`), une entrée dans `OUTILS` (`interface/accueil/elements.js`), qui lui donne sa tuile et sa place dans la rubrique Outils, sa reconnaissance dans `principal/import.js` s'il remplace un ancien fichier, ses essais, une ligne dans `CHANGELOG.md`.

@@ -6,12 +6,16 @@ import { $, $$ } from '../commun/html.js'
 
 const RUBRIQUES = {
   accueil: () => import('./accueil.js'),
+  outils: () => import('../outils/vue.js'),
   candidatures: () => import('../outils/candidatures/vue.js'),
   documents: () => import('../documents/vue.js'),
   pages: () => import('../page/vue.js'),
   importer: () => import('../importer/vue.js'),
   reglages: () => import('../reglages/vue.js'),
 }
+
+/** Ce qui n'a pas sa place dans la barre se range sous une rubrique. */
+const SOUS = { candidatures: 'pages' }
 
 let actuelle = null // { nom, vue } : `vue` peut avoir actualiser(quoi), finir(), quitter()
 let tour = 0
@@ -32,7 +36,7 @@ async function aller() {
     neuf.dataset.rubrique = rubrique
     ancien.replaceWith(neuf)
     for (const a of $$('.as-barre__liens a')) a.toggleAttribute('aria-current', false)
-    $(`.as-barre__liens a[href="#${rubrique}"]`)?.setAttribute('aria-current', 'page')
+    $(`.as-barre__liens a[href="#${SOUS[rubrique] ?? rubrique}"]`)?.setAttribute('aria-current', 'page')
     window.scrollTo(0, 0)
     const vue = await monter(neuf, parametre)
     if (moi === tour) actuelle = { nom: rubrique, vue }
