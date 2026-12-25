@@ -1,0 +1,42 @@
+// De quoi conduire la fenêtre du coffre, comme une personne.
+
+/** La fenêtre du coffre, jointe par Electron : au verrouillage son programme est tué, ce que Playwright prend pour une panne. */
+export async function coffreDe(e) {
+  await e.appeler('coffre.ouvrir')
+  const dans = (code, cadre = false) => e.app.evaluate(async ({ BrowserWindow }, [code, cadre]) => {
+    const { mainFrame } = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith('etabli://coffre')).webContents
+    // Une page tuée pendant qu'on l'interroge ne répond jamais : on n'attend pas toujours.
+    return Promise.race([(cadre ? mainFrame.frames.at(-1) : mainFrame).executeJavaScript(code, true), new Promise((_ok, ko) => { setTimeout(() => ko(new Error('la fenêtre du coffre ne répond pas')), 4000) })])
+  }, [code, cadre])
+  const quand = (condition, delai = 15000, cadre = false) => e.quand(() => dans(`!!(${condition})`, cadre).catch(() => false), condition, delai)
+  const dit = (texte, delai) => quand(`document.body.innerText.includes(${JSON.stringify(texte)})`, delai)
+  const c = {
+    dans, quand, dit,
+    texte: () => dans('document.body.innerText'),
+    cliquer: (s) => dans(`document.querySelector(${JSON.stringify(s)}).click()`),
+    ecrire: (s, t) => dans(`(() => { const c = document.querySelector(${JSON.stringify(s)}); c.focus(); c.value = ${JSON.stringify(t)}; c.dispatchEvent(new Event('input', { bubbles: true })) })()`),
+    mots: () => dans('[...document.querySelectorAll(".co-mots li")].map((x) => x.textContent).join("-")'),
+    ligne: (nom) => dans(`[...document.querySelectorAll('.et-ligne__texte')].find((x) => x.textContent.includes(${JSON.stringify(nom)})).click()`),
+    programmes: () => e.app.evaluate(({ BrowserWindow, app }) => ({
+      fenetre: [...new Set(BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith('etabli://coffre')).webContents.mainFrame.framesInSubtree.map((x) => x.osProcessId))],
+      gardien: app.getAppMetrics().find((m) => m.type === 'Utility' && m.serviceName?.startsWith('node.'))?.pid,
+      reste: BrowserWindow.getAllWindows().filter((w) => !w.webContents.getURL().startsWith('etabli://coffre')).map((w) => w.webContents.getOSProcessId()),
+    })),
+    choisir: (chemins) => e.app.evaluate(({ dialog }, l) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: l }) }, chemins),
+    enregistrerSous: (chemin) => e.app.evaluate(({ dialog }, x) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: x }) }, chemin),
+    ouvrir: async (phrase) => { await c.ecrire('[name=phrase]', phrase); await c.cliquer('button[type=submit]') },
+    fermer: async () => { await dans('document.querySelector("dialog").close()'); await quand('!document.querySelector("dialog")') },
+    verrouille: () => quand('document.body?.dataset.pret && document.querySelector(".co-seuil [name=phrase]")'),
+  }
+  await quand('document.body?.dataset.pret')
+  return c
+}
+/** Crée un coffre : rend sa phrase et ses 24 mots, la feuille de secours étant à l'écran. */
+export async function creer(c) {
+  await c.cliquer('[data-faire=commencer]')
+  await c.quand('document.querySelectorAll(".co-mots li").length === 8')
+  const phrase = await c.mots()
+  await c.ouvrir(phrase.split('-').map((m) => m.slice(0, 4)).join(' '))
+  await c.quand('document.querySelectorAll(".co-mots li").length === 24', 90000)
+  return { phrase, mots: await c.mots() }
+}

@@ -1,0 +1,13 @@
+# Une sauvegarde d'Établi. Rien ne se passe tant qu'elles ne sont pas réglées : Établi, Outils, Sauvegardes.
+[Unit]
+Description=Sauvegarde d'Établi
+Documentation=https://github.com/Dutchki/etabli/blob/main/docs/sauvegardes.md
+ConditionPathExists=%E/etabli/sauvegardes.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/etabli-sauvegarde
+Nice=10
+IOSchedulingClass=idle
+# Un premier envoi vers Proton Drive ou un serveur peut être long.
+TimeoutStartSec=6h

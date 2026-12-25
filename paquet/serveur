@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# ------------------------------------------------------------------
+#  Prépare ce serveur à recevoir les sauvegardes d'Établi. Établi donne la
+#  ligne à taper, avec le nom du dépôt et sa clé publique :
+#    wget -qO- __URL__/serveur | sudo bash -s -- <dépôt> '<clé publique>'
+#
+#  Crée un compte à part, « etabli-sauvegardes », sans mot de passe, et lui
+#  donne la clé d'Établi. Cette clé ne peut faire ici qu'une seule chose :
+#  ajouter à la sauvegarde. Ni terminal, ni suppression, ni autre dossier :
+#  un ordinateur piraté n'effacerait pas les sauvegardes d'avant.
+#
+#  Debian ou Ubuntu, avec un serveur SSH. Installe rclone s'il manque.
+#  Relancer cette ligne ne gêne rien. La configuration de SSH n'est pas touchée.
+#  Pour retirer l'accès, sans toucher aux sauvegardes :
+#    wget -qO- __URL__/serveur | sudo bash -s -- --retirer
+# ------------------------------------------------------------------
+set -euo pipefail
+COMPTE=etabli-sauvegardes
+MAISON="${ETABLI_MAISON:-/var/lib/etabli-sauvegardes}"   # la variable sert aux essais
+B=$'\e[1m'; R=$'\e[1;31m'; N=$'\e[0m'
+[ -t 1 ] || { B=""; R=""; N=""; }
+dire() { printf '%s\n' "$*"; }
+stop() { printf '%sErreur :%s %s\n' "$R" "$N" "$*" >&2; exit 1; }
+
+# Tout est dans une fonction : avec « wget … | bash », bash lit ainsi le script
+# en entier avant de lancer quoi que ce soit.
+main() {
+  [ "$(id -u)" = 0 ] || stop "il faut les droits d'administration : la ligne commence par « wget », et passe par « sudo bash »."
+  if [ "${1:-}" = --retirer ]; then
+    rm -f "$MAISON/.ssh/authorized_keys"
+    dire "Établi n'a plus accès à ce serveur. Ses sauvegardes sont toujours dans $MAISON/depots."
+    return
+  fi
+
+  # Ce qui est donné à la ligne finit dans un fichier que lit SSH : rien d'autre qu'un nom et une clé n'y entre.
+  local depot="${1:-}" cle="${2:-}"
+  [[ "$depot" =~ ^[0-9a-f]{12}$ ]] || stop "cette ligne n'est pas complète : recopiez celle qu'affiche Établi."
+  [[ "$cle" =~ ^ssh-ed25519\ [A-Za-z0-9+/]+=*(\ [A-Za-z0-9@._-]+)?$ ]] && ssh-keygen -l -f - <<<"$cle" >/dev/null 2>&1 \
+    || stop "cette clé n'est pas celle d'Établi : recopiez la ligne en entier, apostrophes comprises."
+
+  local sshd; sshd=$(command -v sshd || ls /usr/sbin/sshd 2>/dev/null || true)
+  [ -n "$sshd" ] || stop "ce serveur n'a pas SSH : sudo apt install openssh-server"
+  if ! command -v rclone >/dev/null; then
+    command -v apt-get >/dev/null || stop "il manque rclone, à installer d'abord : https://rclone.org/install/"
+    dire "Installation de rclone, qui reçoit les sauvegardes…"
+    apt-get update -q </dev/null >/dev/null || true
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -q rclone </dev/null >/dev/null || stop "rclone ne s'est pas installé : sudo apt install rclone"
+  fi
+
+  # Le compte. Son mot de passe est « * » : aucun ne correspond. Son dossier et sa clé sont à root : il ne peut rien y changer.
+  id "$COMPTE" >/dev/null 2>&1 || useradd --system --home-dir "$MAISON" --no-create-home --shell /bin/sh "$COMPTE"
+  usermod -p '*' "$COMPTE"
+  install -d -m 755 -o root -g root "$MAISON" "$MAISON/.ssh" "$MAISON/depots"
+  install -d -m 700 -o "$COMPTE" -g "$(id -gn "$COMPTE")" "$MAISON/depots/$depot"
+  local cles="$MAISON/.ssh/authorized_keys" blob; blob=$(cut -d' ' -f2 <<<"$cle")
+  touch "$cles"
+  { grep -vF "$blob" "$cles" || true
+    printf 'restrict,command="%s serve restic --stdio --append-only --config /dev/null %s/depots/%s" %s\n' "$(command -v rclone)" "$MAISON" "$depot" "$cle"
+  } > "$cles.tmp"
+  chmod 644 "$cles.tmp"; chown root:root "$cles.tmp"; mv "$cles.tmp" "$cles"
+
+  # Ce que SSH est réglé pour accepter : on le dit, on n'y touche pas.
+  local reglages; reglages=$("$sshd" -T -C "user=$COMPTE,host=localhost,addr=127.0.0.1" 2>/dev/null || true)
+  regle() { awk -v k="$1" '$1 == k { $1 = ""; print substr($0, 2) }' <<<"$reglages"; }
+  [ "$(regle pubkeyauthentication)" != no ] || dire "${R}Attention :${N} SSH refuse ici les clés (PubkeyAuthentication no) : Établi ne pourra pas se connecter."
+  local permis; permis=$(regle allowusers | tr '\n' ' ')
+  if [ -n "${permis// /}" ] && ! grep -qw -- "$COMPTE" <<<"$permis"; then
+    dire "${R}Attention :${N} SSH n'accepte ici que certains comptes (AllowUsers). Ajoutez-y $COMPTE dans /etc/ssh/sshd_config, puis : sudo systemctl reload ssh"
+  fi
+  [ -z "$(regle allowgroups)" ] || id -nG "$COMPTE" | tr ' ' '\n' | grep -qxF -f <(regle allowgroups | tr ' ' '\n') \
+    || dire "${R}Attention :${N} SSH n'accepte ici que certains groupes (AllowGroups) : ajoutez-y celui de $COMPTE, puis : sudo systemctl reload ssh"
+  case " $(regle authorizedkeysfile) " in *" .ssh/authorized_keys "* | *" %h/.ssh/authorized_keys "* | "  ") ;; *) dire "${R}Attention :${N} SSH ne lit pas ici ~/.ssh/authorized_keys mais : $(regle authorizedkeysfile). La clé d'Établi est dans $cles.";; esac
+  if command -v tailscale >/dev/null && tailscale debug prefs 2>/dev/null | grep -q '"RunSSH": *true'; then
+    dire "${B}Tailscale SSH est actif${N} : il répond à la place de SSH sur l'adresse Tailscale. Dans Établi, donnez l'adresse du réseau local."
+  fi
+
+  local port identite adresse
+  port=$(regle port | head -1); port=${port:-22}
+  identite=$(cat /etc/ssh/ssh_host_ed25519_key.pub 2>/dev/null || cat /etc/ssh/ssh_host_ecdsa_key.pub 2>/dev/null || cat /etc/ssh/ssh_host_rsa_key.pub 2>/dev/null || true)
+  [ -n "$identite" ] || stop "ce serveur SSH n'a pas de clé d'identité : sudo ssh-keygen -A"
+  adresse=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -m1 -E '^[0-9.]+$' || true)
+  dire ""
+  dire "${B}Ce serveur est prêt.${N} Les sauvegardes iront dans $MAISON/depots/$depot, chiffrées."
+  dire "Dans Établi, collez cette ligne :"
+  dire ""
+  dire "etabli-serveur:$port:$(cut -d' ' -f1 <<<"$identite"):$(cut -d' ' -f2 <<<"$identite")${adresse:+@$adresse}"
+  dire ""
+}
+
+main "$@"

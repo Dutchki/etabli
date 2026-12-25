@@ -4,6 +4,7 @@
 #    bash paquet/site.sh site
 #  -> site/index.html      la page d'accueil, avec la ligne à copier
 #     site/install         le script de cette ligne : wget -qO- …/install | bash
+#     site/serveur         le script qui prépare un serveur à recevoir les sauvegardes
 #     site/etabli.deb      le paquet seul, pour l'installer à la main
 #     site/version.json    la version publiée (l'application la compare à la sienne)
 #     site/apt/            le paquet et les listes signées que lit apt
@@ -32,7 +33,7 @@ cp "$ICI/../interface/icone/256.png" "$SITE/icone.png"
 cp "$ICI/../docs/apercu.png" "$SITE/apercu.png"
 
 sed -e "s|__URL__|$URL|g" -e "s|__VERSION__|$VERSION|g" "$ICI/page.html" > "$SITE/index.html"
-sed "s|__URL__|$URL|g" "$ICI/install" > "$SITE/install"
+for f in install serveur; do sed "s|__URL__|$URL|g" "$ICI/$f" > "$SITE/$f"; done
 # L'application et le script d'installation y lisent la version publiée, et si le dépôt apt l'est aussi.
 publier() { printf '{"version": "%s", "apt": %s}\n' "$VERSION" "$1" > "$SITE/version.json"; }
 

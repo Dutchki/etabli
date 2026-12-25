@@ -2,7 +2,7 @@
 
 import { confirmer, message, saisir, tenter } from '../commun/dialogue.js'
 import { $, boutons, html, pluriel, poser } from '../commun/html.js'
-import { demander, gardien, le, longuement } from './liens.js'
+import { demander, gardien, le, longuement, poids } from './liens.js'
 import { feuilleDeSecours, marquerFaite } from './secours.js'
 
 const DELAIS = [2, 5, 10, 15, 30, 60]
@@ -22,6 +22,8 @@ export async function securite({ infos, etat, rafraichir }) {
         <p class="co-etat">Et tout de suite quand l’écran se verrouille, quand l’ordinateur se met en veille, ou quand cette fenêtre se ferme.</p></section>
       <section><h3>Phrase et clé</h3><div class="et-actions"><button class="et-lien" type="button" data-faire="phrase">Changer la phrase</button><button class="et-lien" type="button" data-faire="cle">Changer la clé</button></div>
         <p class="co-etat">Changer la clé rechiffre tout, et l’ancienne feuille de secours n’ouvre plus rien. À faire si la feuille est perdue, ou si quelqu’un a pu voir votre phrase.</p></section>
+      <section><h3>Un coffre d’avant</h3><p>Un document effacé trop vite est encore dans vos sauvegardes : ressortez-y « Le coffre, en entier », puis choisissez ce dossier ici.</p>
+        <div class="et-actions"><button class="et-lien" type="button" data-faire="ancien">Choisir le dossier</button></div></section>
       <section><h3>Vérification</h3><p id="co-verifie">${etat.verifie ? `${etat.verifie.abimes ? `${pluriel(etat.verifie.abimes, 'document abîmé', 'documents abîmés')} ` : 'Tout se relisait '}${le(etat.verifie.date)}.` : 'Relire chaque document, pour s’assurer qu’aucun n’est abîmé.'}</p><div class="et-actions"><button class="et-lien" type="button" data-faire="verifier">Vérifier maintenant</button></div></section>
       <section><h3>Cet ordinateur</h3><p>${ordi.disque === true ? 'Son disque est chiffré. ' : ordi.disque === false ? html`<b>Son disque n’est pas chiffré.</b> Le coffre l’est, mais l’original d’un document supprimé peut encore être retrouvé sur le disque. ` : 'Établi n’a pas pu savoir si son disque est chiffré. '}${ordi.echange === false && 'Sa mémoire d’échange (swap) non plus : elle peut garder des traces de ce qui a été affiché.'}</p>
         <p class="co-etat">Un programme malveillant lancé sous votre compte peut lire l’écran et le clavier pendant que le coffre est ouvert. Aucun coffre logiciel ne protège de cela.</p></section>
@@ -59,6 +61,41 @@ export async function securite({ infos, etat, rafraichir }) {
       await rafraichir()
       d.close()
       message('La clé est changée. Faites une nouvelle feuille de secours, et détruisez l’ancienne.')
+    }),
+    ancien: tenter(async () => {
+      const racine = await demander('choisirCoffre')
+      if (!racine) return
+      let phrase, l
+      try { l = await gardien('manquants', racine) } catch (e) {
+        if (e.code !== 'phrase') throw e
+        phrase = await secret('Un coffre d’avant', 'La phrase de ce coffre-là', 'Ouvrir', 'Sa clé n’est plus celle d’aujourd’hui : il lui faut la phrase qu’il avait alors.')
+        if (!phrase) return
+        message('Un instant…')
+        l = await gardien('manquants', racine, phrase)
+      }
+      if (!l.length) return message('Tout ce qu’il contient est déjà ici')
+      const f = document.createElement('dialog')
+      f.className = 'as-fenetre et-fenetre-large'
+      f.setAttribute('aria-labelledby', 'co-ancien')
+      poser(f, html`<div class="as-fenetre__barre"><p class="as-fenetre__chemin">coffre d’avant</p><button class="as-fenetre__fermer" type="button" data-faire="fermer">Fermer (Échap)</button></div>
+        <form class="as-fenetre__corps"><h2 id="co-ancien" class="as-titre as-titre--section-ecran">${pluriel(l.length, 'document qui n’est plus ici', 'documents qui ne sont plus ici')}</h2>
+          <ul class="et-liste co-journal">${l.map((d) => html`<li class="et-ligne"><label class="as-case"><input type="checkbox" name="id" value="${d.id}" ${d.corbeille ? '' : 'checked'}><span><b>${d.nom}</b><br><small>${[d.dossier, poids(d.taille), `ajouté ${le(d.ajoute)}`, d.corbeille && 'était dans la corbeille'].filter(Boolean).join(' · ')}</small></span></label></li>`)}</ul>
+          <div class="et-actions"><button class="as-bouton" type="submit">Remettre ceux qui sont cochés</button></div></form>`)
+      document.body.append(f)
+      boutons(f, { fermer: () => f.close() })
+      f.addEventListener('close', () => f.remove())
+      $('form', f).addEventListener('submit', tenter(async (e) => {
+        e.preventDefault()
+        const ids = new FormData(e.target).getAll('id')
+        if (!ids.length) return
+        message('Un instant…')
+        const n = await gardien('reprendreDe', racine, ids, phrase)
+        f.close()
+        d.close()
+        await rafraichir()
+        message(`${pluriel(n, 'document remis', 'documents remis')} dans le coffre`)
+      }))
+      f.showModal()
     }),
     verifier: tenter(async () => {
       const dit = $('#co-verifie', d), r = await longuement((t) => { dit.textContent = t }, 'verifier')

@@ -4,6 +4,7 @@ import { appeler, quand } from '../commun/api.js'
 import { confirmer, message, tenter } from '../commun/dialogue.js'
 import { $, $$, boutons, html, poser } from '../commun/html.js'
 import { brancher, ligne, nouveau, nouveauCV } from '../documents/actions.js'
+import { sauvegarder } from '../sauvegardes/actions.js'
 import { cherche, sansAccents, STATUTS, texteRecherche } from '../outils/candidatures/modele.js'
 import { LARGEURS, deplacer, disposer, enChoix } from './disposition.js'
 import { elements, lireTout } from './elements.js'
@@ -34,6 +35,7 @@ export async function monter(vue, parametre) {
     page: tenter((b) => appeler('pages.ouvrir', b.dataset.id)),
     coffre: tenter(() => appeler('coffre.ouvrir')),
     'verrouiller-coffre': tenter(() => appeler('coffre.verrouiller')),
+    sauvegarder,
     fichier: tenter((b) => appeler('fichiers.ouvrir', b.dataset.relatif)),
     copier: tenter(async (b) => { await appeler('app.copier', b.dataset.texte); message('Copié') }),
     modifier: () => { edition = true; rendre(); $('[data-case]', contenu)?.focus() },
@@ -52,9 +54,10 @@ export async function monter(vue, parametre) {
   // ---------- le bureau ----------
   const places = () => disposer(elements(donnees), choix)
   function bureau() {
-    const { docs, suivi, pages } = donnees, l = places()
+    const { docs, suivi, pages, sauvegardes } = donnees, l = places()
     return html`
       ${maj && html`<div class="et-note" style="margin-bottom:var(--px-6)"><p><b>Une nouvelle version d’Établi est disponible.</b> Dans un terminal : <code>${maj.commande}</code> <button class="et-lien" type="button" data-faire="copier" data-texte="${maj.commande}">Copier</button></p></div>`}
+      ${!edition && !sauvegardes.suspendues && sauvegardes.retard.length > 0 && html`<div class="et-note et-note--appui" style="margin-bottom:var(--px-6)"><p><b>${sauvegardes.retard.length > 1 ? `${sauvegardes.retard.length} sauvegardes à regarder.` : `Une sauvegarde à regarder : ${sauvegardes.retard[0].nom}.`}</b> ${sauvegardes.retard[0].dit} <a class="et-lien" href="#sauvegardes">Voir</a></p></div>`}
       ${!edition && !docs.length && !suivi.candidatures.length && !pages.length && html`<div class="et-note et-note--appui" style="margin-bottom:var(--px-8)">
         <h2 class="et-rubrique" style="margin:0">Commencez par reprendre ce que vous avez</h2>
         <p>Établi cherche vos anciens outils HTML, leurs exports et vos PDF dans Téléchargements, Documents et Bureau. Il vous montre ce qu’il a trouvé, et ne touche pas aux fichiers d’origine.</p>

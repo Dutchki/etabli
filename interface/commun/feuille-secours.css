@@ -1,0 +1,21 @@
+/* Une feuille de secours : 24 mots et un QR code, sur du papier. Ce style n'est là que le temps de l'imprimer
+   (feuille-secours.js) : il masque tout le reste, et pose ses propres marges. */
+#feuille { display: none; }
+@media print {
+  @page { size: A4; margin: 0; }
+  html, body { height: auto; background: none; }
+  body > *:not(#feuille) { display: none !important; }
+  #feuille { display: block; color: var(--asalas-encre); }
+  .fe-page { display: flex; flex-direction: column; gap: 6mm; width: 210mm; height: 296mm; padding: 18mm 20mm; break-after: page; font: 11pt/1.45 var(--font-texte); }
+  .fe-page:last-child { break-after: auto; }
+  .fe-page h1 { font-family: var(--font-display); font-size: 25pt; font-weight: var(--poids-display-reduit); font-variation-settings: var(--bodoni-opsz-titre); line-height: 1.1; }
+  .fe-page h2 { font-family: var(--font-texte); font-size: 12pt; font-weight: var(--poids-appuye); }
+  .fe-cle { display: grid; grid-template-columns: minmax(0, 1fr) 44mm; gap: 6mm; align-items: center; padding: 5mm 0; border-top: 0.6mm solid var(--asalas-encre); border-bottom: 0.2mm solid var(--asalas-encre); }
+  .fe-cle ol { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.6mm 4mm; margin: 0; padding: 0; list-style: none; font-family: var(--font-mono); font-size: 11.5pt; }
+  .fe-cle li::before { content: attr(data-n) ' '; color: var(--gris-600); font-size: 8.5pt; }
+  .fe-cle svg { width: 44mm; height: 44mm; }
+  .fe-page code { font-family: var(--font-mono); font-size: 9.5pt; overflow-wrap: anywhere; }
+  .fe-page p + p { margin-top: 2mm; }
+  .fe-page pre { margin: 2mm 0; font-family: var(--font-mono); font-size: 9.5pt; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .fe-pied { margin-top: auto; font-size: 9pt; color: var(--gris-600); }
+}

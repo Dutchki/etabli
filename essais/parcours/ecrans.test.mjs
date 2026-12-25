@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { FICHE, FICHES, courrier, cv, formulaire } from '../exemples.mjs'
 import { lancer } from './lancer.mjs'
@@ -46,6 +48,32 @@ for (const nuit of [false, true]) {
         await juger(w, outil)
         await w.close()
       }
+      // Les sauvegardes : avant, réglées avec un souci, et chaque fenêtre. L'état est écrit à la main : rien n'est lancé.
+      const conf = (n, x) => writeFileSync(join(e.config, n), JSON.stringify(x)), il = (j) => new Date(Date.now() - j * 864e5).toISOString()
+      await e.aller('sauvegardes')
+      await juger(e.accueil, 'sauvegardes, à commencer')
+      const endroits = [{ id: 'ici', genre: 'ici', nom: 'Cet ordinateur' }, { id: 'disque-1', genre: 'disque', nom: 'Clé', chemin: '/media/clé/Sauvegardes Etabli' }, { id: 'serveur', genre: 'serveur', nom: '192.0.2.1', hote: '192.0.2.1', port: 2222, identite: 'ssh-ed25519 AAAA' }, { id: 'proton', genre: 'proton', nom: 'Proton Drive' }]
+      conf('sauvegardes.json', { sauvegardes: 1, cle: Array(24).fill('abaisser').join('-'), feuille: null, suspendues: true, endroits: endroits.slice(0, 3) })
+      const bien = { dernier: il(0), empreinte: 'x', versions: 12, essai: { date: il(3), fichiers: 214, octets: 1 }, erreur: null }
+      conf('sauvegardes-etat.json', { passage: il(0), empreinte: 'x', endroits: { ici: bien, 'disque-1': { ...bien, erreur: { code: 'absent', dit: 'Ce disque n’est pas branché.', date: il(0), depuis: il(2) } }, serveur: { ...bien, erreur: { code: 'refuse', dit: 'Le serveur refuse la clé d’Établi. Relancez-y la commande de liaison.', date: il(0), depuis: il(1) } } } })
+      await e.aller('accueil')
+      await e.aller('sauvegardes')
+      await juger(e.accueil, 'sauvegardes, suspendues, avec un souci')
+      conf('sauvegardes.json', { sauvegardes: 1, cle: Array(24).fill('abaisser').join('-'), feuille: il(4), endroits })
+      await e.aller('accueil')
+      await e.accueil.waitForSelector('.et-note:has-text("Une sauvegarde à regarder")')
+      await juger(e.accueil, 'accueil, une sauvegarde à regarder')
+      await e.aller('sauvegardes')
+      await juger(e.accueil, 'sauvegardes, partout')
+      for (const [faire, attendu] of [['feuille', 'dialog .co-mots'], ['proton', 'dialog #sa-proton button'], ['serveur', 'dialog form']]) {
+        if (faire === 'proton') { conf('sauvegardes.json', { sauvegardes: 1, cle: Array(24).fill('abaisser').join('-'), feuille: il(4), endroits: endroits.slice(0, 2) }); await e.aller('accueil'); await e.aller('sauvegardes') }
+        await e.accueil.click(`[data-faire=${faire}]`)
+        await e.accueil.waitForSelector(attendu)
+        await juger(e.accueil, `sauvegardes, la fenêtre « ${faire} »`)
+        await e.accueil.keyboard.press('Escape')
+        await e.accueil.waitForSelector('dialog', { state: 'detached' })
+      }
+
       const w = await e.ouvrant(() => e.appeler('documents.ouvrir', 'pdf', { nouveau: 1 }))
       await w.waitForSelector('body[data-pret]')
       await juger(w, 'PDF vide')

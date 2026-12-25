@@ -12,6 +12,7 @@ import { existsSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { basename, extname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
+import { imprimer } from '../fenetres.js'
 import { servirCoffre } from '../protocole.js'
 import { Coffre } from './coffre.js'
 import { fichiersDe, oublierVignettes } from './originaux.js'
@@ -166,6 +167,12 @@ export class FenetreCoffre {
       for (const c of r.filePaths) this.permis.add(c)
       return r.filePaths.map((chemin) => ({ chemin }))
     },
+    /** Un coffre d'avant, sorti d'une sauvegarde : son dossier, ou celui qui le contient. */
+    choisirCoffre: async () => {
+      const r = await dialog.showOpenDialog(this.fenetre, { title: 'Le dossier du coffre d’avant', buttonLabel: 'Choisir', defaultPath: app.getPath('downloads'), properties: ['openDirectory'] }), d = r.filePaths[0]
+      if (!d) return null
+      return existsSync(join(d, 'Coffre', 'index.age')) ? join(d, 'Coffre') : d
+    },
     /** Des fichiers déposés. Un dossier donne les siens, rangés sous son nom. */
     deposes: async (chemins) => {
       const l = (await Promise.all(chemins.map(async (c) => fichiersDe(String(c))))).flat()
@@ -183,7 +190,7 @@ export class FenetreCoffre {
     montrer: (chemin) => { if (this.permis.has(chemin)) shell.showItemInFolder(chemin) },
     /** Les originaux restés en clair sur le disque : à la corbeille, seulement ceux qu'on vient d'ajouter. */
     jeterOriginaux: async (chemins) => { let n = 0; for (const c of chemins) if (this.permis.has(c)) { await oublierVignettes(c); await this.jeter(c); this.permis.delete(c); n++ } return n },
-    imprimer: () => new Promise((ok, ko) => { this.fenetre.webContents.print({ silent: false, printBackground: true, margins: { marginType: 'none' } }, (fait, raison) => (fait || raison === 'cancelled' || raison === 'Print job canceled' ? ok(fait) : ko(new Error('L’impression n’est pas partie. Vérifiez l’imprimante, ou recopiez les mots à la main.')))) }),
+    imprimer: () => imprimer(this.fenetre.webContents),
     ordinateur: () => etatOrdinateur(this.racine),
   }
 }

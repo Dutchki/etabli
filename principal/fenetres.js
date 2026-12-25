@@ -18,6 +18,11 @@ export function ouvrirDehors(url) {
   if (/^(https?|mailto|tel):/i.test(url)) shell.openExternal(url)
 }
 
+/** Ouvre la fenêtre d'impression du système. Rend vrai si c'est parti, faux si la personne a renoncé. */
+export const imprimer = (wc) => new Promise((ok, ko) => {
+  wc.print({ silent: false, printBackground: true, margins: { marginType: 'none' } }, (fait, raison) => (fait || /cancell?ed/i.test(raison) ? ok(fait) : ko(new Error('L’impression n’est pas partie. Vérifiez l’imprimante, ou recopiez les mots à la main.'))))
+})
+
 export class Fenetres {
   /** `surFermeture` reçoit l'outil dont une fenêtre vient de se fermer. */
   constructor({ reglages, pages, prevenir, surFermeture = () => {} }) {

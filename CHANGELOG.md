@@ -2,6 +2,15 @@
 
 La version d'un paquet est la date de son dernier commit (UTC), par exemple `2026.12.24.1900`.
 
+## Fin décembre 2026, les sauvegardes
+
+- **Une sauvegarde chiffrée de tout Établi, chaque heure**, avec toutes les versions : sur cet ordinateur, un disque, un serveur à la maison, Proton Drive.
+- **Un serveur se relie en deux copier-coller**, et Établi ne peut rien y supprimer.
+- **Une vraie restauration chaque mois**, de chaque endroit, comparée fichier par fichier.
+- **Retrouver** un fichier ou une version entière, sans rien remplacer ; tout remettre en place sur un ordinateur neuf.
+- **Une feuille de secours** de 24 mots, qui rouvre tout sans Établi si besoin.
+- **Dans le coffre**, reprendre un document effacé depuis un coffre d'avant.
+
 ## Fin décembre 2026, le coffre
 
 - **Un coffre chiffré** pour les papiers importants : documents, noms, notes et dates sont illisibles sans la phrase.

@@ -24,12 +24,12 @@ export async function monter(vue) {
         <section style="margin-bottom:var(--px-10)"><h2 class="et-rubrique">Apparence <a class="et-lien" href="#accueil/modifier">Ranger l’accueil</a></h2>
           <div class="et-choix" id="theme" role="group" aria-label="Thème">${[['auto', 'Comme le système'], ['jour', 'Jour'], ['nuit', 'Nuit']].map(([id, nom]) => html`<button type="button" data-faire="theme" data-id="${id}" aria-pressed="${String(infos.theme === id)}">${nom}</button>`)}</div></section>
         <section style="margin-bottom:var(--px-10)"><h2 class="et-rubrique">Votre dossier</h2>
-          <p>Tout ce que vous faites est dans <code>${infos.dossier}</code>, en fichiers ordinaires. Pour sauvegarder, copiez ce dossier. Pour changer d’ordinateur, copiez-le au même endroit.</p>
-          <p style="margin-top:var(--px-3)"><button class="et-lien" type="button" data-faire="dossier">Ouvrir le dossier</button></p>
+          <p>Tout ce que vous faites est dans <code>${infos.dossier}</code>, en fichiers ordinaires. Pour changer d’ordinateur, copiez-le au même endroit.</p>
+          <p class="et-actions" style="margin-top:var(--px-3)"><button class="et-lien" type="button" data-faire="dossier">Ouvrir le dossier</button><a class="et-lien" href="#sauvegardes">Sauvegardes</a></p>
           ${infos.abimes.length > 0 && html`<div class="et-note et-note--appui" style="margin-top:var(--px-3)"><p><b>Des fichiers sont illisibles :</b></p>${infos.abimes.map((a) => html`<p>${a.message}</p>`)}</div>`}</section>
         <section style="margin-bottom:var(--px-10)"><h2 class="et-rubrique">Claude</h2><div id="claude"></div></section>
         <section style="margin-bottom:var(--px-10)"><h2 class="et-rubrique">Mises à jour</h2><div id="maj"><p class="ca-doux">Vérification…</p></div></section>
-        <section><h2 class="et-rubrique">À propos</h2><p>Établi ${infos.version}, sur Electron ${infos.electron}. Établi ne se connecte que pour demander sa dernière version.</p>
+        <section><h2 class="et-rubrique">À propos</h2><p>Établi ${infos.version}, sur Electron ${infos.electron}. Établi ne se connecte que pour demander sa dernière version, et vers les endroits où vous avez choisi de sauvegarder.</p>
           <p style="margin-top:var(--px-3)"><button class="et-lien" type="button" data-faire="depot">Le code, sur GitHub</button></p></section>
       </div>
     </div>`)

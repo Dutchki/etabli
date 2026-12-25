@@ -50,6 +50,10 @@ ETABLI_VERSION="$VERSION" node paquet/extension.mjs "$X"
 (cd "$X" && zip -qX9 "$L/resources/etabli.mcpb" manifest.json icon.png etabli-connecteur)
 rm -rf "$X"
 
+# Les sauvegardes : la commande, et la minuterie que chacun met en route pour son compte
+cp paquet/etabli-sauvegarde "$R/usr/bin/etabli-sauvegarde"
+install -D -m 644 -t "$R/usr/lib/systemd/user" paquet/systemd/etabli-sauvegarde.service paquet/systemd/etabli-sauvegarde.timer
+
 # La commande, le lanceur, les icônes
 ln -s ../lib/etabli/etabli "$R/usr/bin/etabli"
 cp paquet/etabli.desktop "$R/usr/share/applications/etabli.desktop"
@@ -74,7 +78,7 @@ FIN
 
 find "$R" -type d -exec chmod 755 {} +
 find "$R" -type f -exec chmod 644 {} +
-chmod 755 "$L/etabli" "$L/chrome_crashpad_handler" "$R/usr/bin/etabli-connecteur"
+chmod 755 "$L/etabli" "$L/chrome_crashpad_handler" "$R/usr/bin/etabli-connecteur" "$R/usr/bin/etabli-sauvegarde"
 # Le bac à sable de Chromium : ce droit lui suffit là où le noyau refuse les espaces de noms aux comptes ordinaires.
 chmod 4755 "$L/chrome-sandbox"
 
@@ -84,7 +88,7 @@ Version: $VERSION
 Architecture: amd64
 Maintainer: Dutchki <Dutchki@users.noreply.github.com>
 Installed-Size: $(du -sk --exclude=DEBIAN "$R" | cut -f1)
-Depends: libc6, libasound2t64 | libasound2, libatk-bridge2.0-0t64 | libatk-bridge2.0-0, libatspi2.0-0t64 | libatspi2.0-0, libcairo2, libcups2t64 | libcups2, libdbus-1-3, libdrm2, libexpat1, libgbm1, libglib2.0-0t64 | libglib2.0-0, libgtk-3-0t64 | libgtk-3-0, libnspr4, libnss3, libpango-1.0-0, libx11-6, libxcb1, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxkbcommon0, libxrandr2, xdg-utils
+Depends: libc6, libasound2t64 | libasound2, libatk-bridge2.0-0t64 | libatk-bridge2.0-0, libatspi2.0-0t64 | libatspi2.0-0, libcairo2, libcups2t64 | libcups2, libdbus-1-3, libdrm2, libexpat1, libgbm1, libglib2.0-0t64 | libglib2.0-0, libgtk-3-0t64 | libgtk-3-0, libnspr4, libnss3, libpango-1.0-0, libx11-6, libxcb1, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxkbcommon0, libxrandr2, openssh-client, restic, xdg-utils
 Recommends: fonts-liberation, libnotify4, libsecret-1-0
 Section: editors
 Priority: optional
@@ -92,7 +96,8 @@ Homepage: https://github.com/Dutchki/etabli
 Description: vos outils et vos documents au même endroit
  Établi réunit un rédacteur de courriers au format français, un atelier de CV,
  un atelier PDF (réunir, remplir, signer, alléger), un coffre chiffré pour les
- papiers importants et un suivi de candidatures.
+ papiers importants, un suivi de candidatures, et des sauvegardes chiffrées sur
+ un disque, un serveur à la maison et Proton Drive.
  Il accueille aussi n'importe quelle page HTML, qui garde ses données et range
  ce qu'elle produit.
  .

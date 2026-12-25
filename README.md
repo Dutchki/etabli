@@ -1,6 +1,6 @@
 # Établi
 
-Vos outils et vos documents au même endroit, sous Linux : un rédacteur de courriers, un atelier de CV, un atelier PDF, un coffre chiffré, un suivi de candidatures, et n'importe quelle page HTML qui a sa tuile, ses données et ses fichiers.
+Vos outils et vos documents au même endroit, sous Linux : un rédacteur de courriers, un atelier de CV, un atelier PDF, un coffre chiffré, des sauvegardes, un suivi de candidatures, et n'importe quelle page HTML qui a sa tuile, ses données et ses fichiers.
 
 ![L'accueil d'Établi : une recherche, une tuile par outil, les prochaines actions et les derniers documents](docs/apercu.png)
 
@@ -8,6 +8,7 @@ Vos outils et vos documents au même endroit, sous Linux : un rédacteur de cour
 - **Un outil, une tuile.** Une seule version en service ; les précédentes restent gardées.
 - **Chaque document a son PDF à côté**, à son nom. Chaque PDF déjà fait est gardé avec le contenu qui a servi à le faire.
 - **Un coffre** pour les papiers importants : chiffré, verrouillé tout seul, fermé à Claude.
+- **Des sauvegardes chiffrées**, chaque heure : sur l'ordinateur, un disque, un serveur à la maison, Proton Drive. Établi les relit vraiment, une fois par mois.
 - **Un dossier en un seul fichier** : d'une candidature, « Réunir en un seul PDF » prend la lettre, le CV et le reste, dans l'ordre.
 - **Une recherche** dans le texte des courriers et des CV, les fiches, les pages et les noms de fichiers.
 - **Une adresse saisie une fois** : d'une candidature, « Écrire un courrier » ouvre la lettre avec le destinataire rempli.
@@ -90,9 +91,22 @@ Pièces d'identité, contrats, diplômes, codes de secours : **Coffre**, sur l'a
 | L'envoyer à quelqu'un | « Sortir une copie marquée » : « Copie réservée à… » est fondu dans l'image |
 | Savoir quand le renouveler | Donnez-lui une date d'expiration : le coffre prévient soixante jours avant |
 | Garder des codes | « Écrire une note » |
+| Reprendre un document effacé | Sécurité → « Un coffre d'avant », avec un coffre ressorti d'une sauvegarde |
 | Le fermer tout de suite | Ctrl+L. Sinon, il se verrouille après cinq minutes, à la mise en veille et à l'écran de verrouillage |
 
 Il est au format [age](https://age-encryption.org) : l'outil du même nom l'ouvre sans Établi. Comment il est fait, ce qu'il ne protège pas et comment l'ouvrir ainsi : [docs/coffre.md](docs/coffre.md).
+
+## Les sauvegardes
+
+**Sauvegardes**, dans Outils ou sur l'accueil. « Commencer » fait la première, sur cet ordinateur, et une feuille de secours à imprimer : 24 mots, qui rouvrent tout si l'ordinateur est perdu. Ajoutez ensuite un endroit au moins ailleurs :
+
+- **Un disque ou une clé USB** : il suffit de le choisir.
+- **Un serveur à la maison** : Établi donne une ligne à taper sur le serveur, et reprend celle qu'il affiche. Il ne peut qu'y ajouter, jamais y supprimer.
+- **Proton Drive**, par leur outil officiel : Établi le télécharge, le vérifie, et ouvre la page de connexion.
+
+Elles se font ensuite toutes seules, une fois par heure si quelque chose a changé. « Retrouver » ressort un fichier ou une version entière, sans rien remplacer. Sur un ordinateur neuf, « J'ai déjà des sauvegardes » remet tout en place.
+
+Le chiffrement, le serveur, et comment tout rouvrir sans Établi : [docs/sauvegardes.md](docs/sauvegardes.md).
 
 ## Travailler avec Claude
 
@@ -134,7 +148,7 @@ accueil.json    la disposition de l'accueil
 .historique/    chaque PDF fait, avec son contenu, et les versions d'avant
 ```
 
-Pour sauvegarder, copiez ce dossier. Pour changer d'ordinateur, copiez-le au même endroit. Établi n'envoie rien : il ne se connecte que pour demander sa dernière version. Le correcteur orthographique marche hors connexion.
+Pour changer d'ordinateur, copiez ce dossier au même endroit, ou reprenez une [sauvegarde](#les-sauvegardes). Établi ne se connecte que pour demander sa dernière version, et vers les endroits où vous avez choisi de sauvegarder. Le correcteur orthographique marche hors connexion.
 
 ## Ajouter une page HTML
 
@@ -182,4 +196,4 @@ Les règles du dépôt sont dans [CLAUDE.md](CLAUDE.md), les choix dans [DECISIO
 
 ## Licences
 
-L'interface suit le système de design ASALAS : le nom et le logotype ASALAS sont réservés. Les polices sont sous licence SIL OFL 1.1 ([documents](interface/polices/LICENCES.txt), [interface](interface/asalas/polices/LICENCES.txt)). Le [moteur PDF](interface/moteur-pdf/LICENCES.txt) réunit PDF.js, de Mozilla (Apache 2.0), et pdf-lib (MIT). Le coffre chiffre avec [typage](https://github.com/FiloSottile/typage) (BSD) et les bibliothèques [noble](https://paulmillr.com/noble/) (MIT). Les [dictionnaires](dictionnaires/LICENCES.txt) du correcteur sont ceux que publie Electron, lui-même sous licence MIT.
+L'interface suit le système de design ASALAS : le nom et le logotype ASALAS sont réservés. Les polices sont sous licence SIL OFL 1.1 ([documents](interface/polices/LICENCES.txt), [interface](interface/asalas/polices/LICENCES.txt)). Le [moteur PDF](interface/moteur-pdf/LICENCES.txt) réunit PDF.js, de Mozilla (Apache 2.0), et pdf-lib (MIT). Les sauvegardes sont faites par [restic](https://restic.net) (BSD), que le paquet installe à côté. Le coffre chiffre avec [typage](https://github.com/FiloSottile/typage) (BSD) et les bibliothèques [noble](https://paulmillr.com/noble/) (MIT). Les [dictionnaires](dictionnaires/LICENCES.txt) du correcteur sont ceux que publie Electron, lui-même sous licence MIT.

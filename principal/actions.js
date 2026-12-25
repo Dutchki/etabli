@@ -1,13 +1,15 @@
 // Tout ce que l'interface peut demander, et rien de plus.
 
 import { app, clipboard, dialog, ipcMain, nativeTheme, net, shell } from 'electron'
+import { existsSync } from 'node:fs'
 import { readFile, readdir } from 'node:fs/promises'
-import { basename, join, sep } from 'node:path'
+import { userInfo } from 'node:os'
+import { basename, dirname, join, sep } from 'node:path'
 import { Candidatures } from './candidatures.js'
 import { ecrireFichier, ecrireJSON, lireJSON } from './dossier.js'
 import { valider } from '../interface/accueil/disposition.js'
 import { EXTENSION, ajouterAClaude, etatClaude } from './claude.js'
-import { ouvrirDehors } from './fenetres.js'
+import { imprimer, ouvrirDehors } from './fenetres.js'
 import { analyser, ouvrir } from './import.js'
 import { dejaLa, importer } from './importer.js'
 import { derniereVersion, plusRecente } from './maj.js'
@@ -22,7 +24,7 @@ const FILTRES = {
 export const POUR_PDF = /\.(pdf|jpe?g|png|webp)$/i
 const enOctets = (x) => { if (!(x instanceof Uint8Array) || !x.length) throw new Error('Ce fichier est vide.'); return Buffer.from(x.buffer, x.byteOffset, x.byteLength) }
 
-export function brancherActions({ dossier, bibliotheque, candidatures, fiche, pages, reglages, fenetres, coffre, version, jeter }) {
+export function brancherActions({ dossier, bibliotheque, candidatures, fiche, pages, reglages, fenetres, coffre, sauvegardes, version, jeter }) {
   const services = { dossier, bibliotheque, candidatures, fiche, pages }
   const change = (quoi, e) => fenetres.diffuser(quoi, null, e?.sender.id)
   const fenetreDe = (e) => fenetres.toutes().find((f) => f.webContents === e.sender)
@@ -38,6 +40,9 @@ export function brancherActions({ dossier, bibliotheque, candidatures, fiche, pa
     if (!chemin.startsWith(dossier.chemin('Fichiers') + sep)) throw new Error('Ce fichier n’est pas dans le dossier Établi.')
     return chemin
   }
+
+  /** Un numéro de version de restic, et rien d'autre : il finit sur une ligne de commande. */
+  const versionSure = (v) => { if (!/^[0-9a-f]{8,64}$/.test(v ?? '')) throw new Error('Cette version n’existe pas.'); return v }
 
   let analyse = [] // la dernière analyse d'import : ses lignes, avec leur contenu
   const presenter = async (fichiers, { recherche = false } = {}) => {
@@ -162,6 +167,42 @@ export function brancherActions({ dossier, bibliotheque, candidatures, fiche, pa
     'coffre.ouvrir': () => { coffre.ouvrir() },
     'coffre.verrouiller': () => coffre.verrouiller(),
 
+    // ---------- les sauvegardes ----------
+    'sauvegardes.etat': () => sauvegardes.etat(),
+    'sauvegardes.bref': () => sauvegardes.bref(),
+    'sauvegardes.commencer': (e, mots) => sauvegardes.commencer(mots || null),
+    'sauvegardes.maintenant': (e, { seulement = null, essayer = false } = {}) => sauvegardes.maintenant({ seulement, essayer }),
+    'sauvegardes.suspendre': (e, oui) => sauvegardes.suspendre(oui),
+    'sauvegardes.retirer': (e, id) => sauvegardes.retirer(String(id)),
+    'sauvegardes.disque': async (e) => {
+      const branches = [`/run/media/${userInfo().username}`, `/media/${userInfo().username}`].find((d) => existsSync(d))
+      const [chemin] = await choisir(e, { title: 'Où sauvegarder', buttonLabel: 'Sauvegarder ici', defaultPath: branches ?? '/', properties: ['openDirectory', 'createDirectory'] })
+      return chemin ? sauvegardes.ajouterDisque(chemin) : null
+    },
+    'sauvegardes.serveur.preparer': () => sauvegardes.preparerServeur(),
+    'sauvegardes.serveur.lire': (e, ligne) => sauvegardes.lireServeur(ligne),
+    'sauvegardes.serveur.relier': (e, adresse, ligne) => sauvegardes.relierServeur(adresse, ligne),
+    'sauvegardes.proton.etat': () => sauvegardes.etatProton(),
+    'sauvegardes.proton.installer': () => sauvegardes.installerProton(),
+    'sauvegardes.proton.connecter': () => sauvegardes.connecterProton(),
+    'sauvegardes.proton.ajouter': () => sauvegardes.ajouterProton(),
+    'sauvegardes.proton.annuler': () => sauvegardes.annulerProton(),
+    'sauvegardes.proton.ouvrir': () => sauvegardes.ouvrirProton(),
+    // La clé ne s'affiche que pour la feuille de secours.
+    'sauvegardes.mots': () => sauvegardes.mots(),
+    'sauvegardes.imprimer': (e) => imprimer(e.sender),
+    'sauvegardes.feuilleFaite': () => sauvegardes.feuilleFaite(),
+    'sauvegardes.versions': (e, id) => sauvegardes.retrouver.versions(id),
+    'sauvegardes.fichiers': (e, id, version) => sauvegardes.retrouver.fichiers(id, versionSure(version)),
+    'sauvegardes.ressortir': async (e, id, version, chemins) => { const chemin = await sauvegardes.retrouver.ressortir(id, versionSure(version), chemins?.map(String) ?? null, app.getPath('downloads')); return { chemin, nom: basename(chemin) } },
+    'sauvegardes.montrer': (e, chemin) => { if (dirname(String(chemin)) === app.getPath('downloads')) montrer(chemin) },
+    'sauvegardes.remettre': async (e, id, version) => {
+      await sauvegardes.retrouver.remettreEnPlace(id, versionSure(version))
+      await sauvegardes.suspendre(false)
+      for (const quoi of ['documents', 'candidatures', 'pages', 'fichiers', 'fiche', 'coffre']) change(quoi)
+    },
+    'sauvegardes.fini': () => sauvegardes.retrouver.oublier(),
+
     // ---------- la fiche ----------
     'fiche.lire': () => fiche.lire(),
     'fiche.ecrire': async (e, f) => { const r = await fiche.ecrire(f); change('fiche', e); return r },
@@ -262,6 +303,8 @@ export function brancherActions({ dossier, bibliotheque, candidatures, fiche, pa
   ipcMain.handle('etabli', async (e, action, ...arguments_) => {
     if (e.senderFrame?.parent || !e.senderFrame?.url.startsWith('etabli://app/')) return { erreur: 'Demande refusée.' }
     if (!Object.hasOwn(actions, action)) return { erreur: `Action inconnue : ${action}` }
+    // La fenêtre d'un document ouvre des PDF venus d'ailleurs : elle n'a rien à demander ici.
+    if (/^(coffre|sauvegardes)\./.test(action) && e.sender !== fenetres.accueil?.webContents) return { erreur: 'Demande refusée.' }
     try {
       return { valeur: await actions[action](e, ...arguments_) }
     } catch (erreur) {

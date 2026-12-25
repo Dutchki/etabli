@@ -1,0 +1,35 @@
+/* Les sauvegardes. */
+.sa-presentation { max-width: 72ch; }
+.sa-presentation > * + * { margin-top: var(--px-4); }
+.sa-points { padding-left: 1.2em; list-style: disc; }
+.sa-points li + li { margin-top: var(--px-1); }
+.sa-lieux > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--px-2) var(--px-6); align-items: start; padding: var(--px-4) 0; border-bottom: 1px solid var(--line-hairline); }
+.sa-lieux h3 { font-family: var(--font-texte); font-size: 16px; font-weight: var(--poids-appuye); }
+.sa-lieux p { color: var(--text-muted); font-size: 14.5px; }
+.sa-lieux .sa-souci { color: var(--text-accent-actif); font-weight: var(--poids-medium); }
+.sa-lieux .et-actions { justify-content: flex-end; }
+.sa-ajouter { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: var(--px-4); margin-top: var(--px-3); }
+.sa-ajouter article { display: flex; flex-direction: column; gap: var(--px-2); padding: var(--px-4) var(--px-5); border: 1px solid var(--line-hairline); }
+.sa-ajouter h3 { font-family: var(--font-texte); font-size: 16px; font-weight: var(--poids-appuye); }
+.sa-ajouter p { color: var(--text-muted); font-size: 14.5px; }
+.sa-ajouter .et-lien { align-self: start; margin-top: auto; }
+.sa-suivi { display: grid; gap: var(--px-2); margin-bottom: var(--px-6); }
+.sa-suivi progress { width: 100%; height: 6px; appearance: none; border: 0; background: var(--surface-bloc); }
+.sa-suivi progress::-webkit-progress-bar { background: var(--surface-bloc); }
+.sa-suivi progress::-webkit-progress-value { background: var(--line-filet); }
+.sa-bloc { margin-top: var(--px-10); }
+.sa-commande { white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+.sa-etapes { display: grid; gap: var(--px-4); }
+.sa-etapes > * + * { padding-top: var(--px-4); border-top: 1px solid var(--line-hairline); }
+.sa-etapes h3 { margin-bottom: var(--px-2); font-family: var(--font-texte); font-size: 16px; font-weight: var(--poids-appuye); }
+.sa-etapes p + p { margin-top: var(--px-2); }
+.sa-doux { color: var(--text-muted); font-size: 14.5px; }
+.sa-fichiers { max-height: 52vh; margin: var(--px-4) 0; overflow-y: auto; border-top: 1px solid var(--line-hairline); }
+.sa-fichiers label { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: var(--px-3); align-items: baseline; padding: 9px 0; border-bottom: 1px solid var(--line-hairline); cursor: pointer; }
+.sa-fichiers b { font-weight: var(--poids-medium); overflow-wrap: anywhere; }
+.sa-fichiers small { color: var(--text-muted); white-space: nowrap; }
+
+/* Les 24 mots, à l'écran : comme dans la fenêtre du coffre. */
+.co-mots { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 2px var(--px-4); padding: var(--px-4) var(--px-5); border: 1px solid var(--bordure-champ); background: var(--surface-page); font-family: var(--font-mono); font-size: 16px; list-style: none; user-select: none; }
+.co-mots li { display: flex; gap: var(--px-2); padding: 3px 0; }
+.co-mots li::before { content: attr(data-n); min-width: 1.6em; color: var(--text-muted); font-size: 13px; line-height: 1.85; text-align: right; }

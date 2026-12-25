@@ -413,6 +413,31 @@ export class Coffre {
     })
   }
 
+  // ---------- un coffre d'avant, sorti d'une sauvegarde ----------
+  /** L'ouvre sans rien y écrire. La même clé suffit ; si elle a changé depuis, il faut la phrase de ce temps-là. */
+  async ancien(racine, phrase = null) {
+    this.exiger()
+    if (!(await Coffre.existe(racine))) throw dire('Il n’y a pas de coffre dans ce dossier : choisissez celui qui s’appelle « Coffre ».')
+    const autre = new Coffre(racine, { travail: this.travail }), mots = phrase === null ? this.mots : await autre.motsAvec(phrase)
+    const { index } = await autre.lireIndex(mots).catch((e) => { throw e.code === 'mots' && phrase === null ? dire('Ce coffre a une autre clé.', 'phrase') : e })
+    return Object.assign(autre, { mots, index })
+  }
+  /** Ce qu'il contient et qui n'est plus ici : [{ id, nom, dossier, taille, ajoute }]. */
+  async manquants(racine, phrase) {
+    const autre = await this.ancien(racine, phrase), la = new Set(this.index.documents.filter((d) => !d.supprime).map((d) => d.sha256))
+    return autre.index.documents.filter((d) => !la.has(d.sha256)).map(({ id, nom, dossier, taille, ajoute, supprime }) => ({ id, nom, dossier, taille, ajoute, corbeille: !!supprime })).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
+  }
+  /** Les remet ici, avec leur fiche. L'autre coffre ne change pas. */
+  async reprendreDe(racine, ids, phrase) {
+    const autre = await this.ancien(racine, phrase)
+    let n = 0
+    for (const id of ids) {
+      const d = autre.trouver(id), { octets } = await autre.lire(id)
+      if (!(await this.ajouter({ nom: d.nom, octets, type: d.type, dossier: d.dossier, note: d.note, expire: d.expire })).deja) n++
+    }
+    return n
+  }
+
   /** Relit tout, document par document. */
   async verifier(avance = () => {}) {
     this.exiger()

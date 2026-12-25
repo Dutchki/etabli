@@ -289,6 +289,34 @@ code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
 sys.stdout.buffer.write(vu); sys.exit(code)
 `
 
+// ---------- un coffre d'avant ----------
+test('un document effacé se reprend dans un coffre d’avant, sans rien y changer, même si la clé a changé depuis', async () => {
+  const { d, racine, c, blobs } = await neuf(), avant = join(d, 'Retrouvé', 'Coffre')
+  const { id } = await mettre(c, 'Diplôme.pdf', 'licence', { dossier: 'Études', note: 'original chez mes parents', expire: '2030-01-02' })
+  await mettre(c, 'Bail.pdf', 'bail')
+  cpSync(racine, avant, { recursive: true })
+  const image = () => readdirSync(avant, { recursive: true }).sort().map((n) => [n, statSync(join(avant, n)).mtimeMs]), copie = image()
+  await c.jeter(id)
+  await c.effacer()
+  assert.equal(blobs().length, 1)
+  const l = await c.manquants(avant)
+  assert.deepEqual(l.map((x) => [x.nom, x.corbeille]), [['Diplôme.pdf', false]])
+  assert.equal(await c.reprendreDe(avant, l.map((x) => x.id)), 1)
+  const [r] = c.lister({ demande: 'diplome' })
+  assert.deepEqual([r.dossier, r.note, r.expire, (await c.lire(r.id)).octets.toString()], ['Études', 'original chez mes parents', '2030-01-02', 'licence'])
+  assert.deepEqual(await c.manquants(avant), [])
+  // Une nouvelle clé, une nouvelle phrase : l'ancien coffre s'ouvre avec la phrase de son temps.
+  await c.renouveler(PHRASE)
+  await c.changerPhrase(PHRASE, 'abriter-bambin-cadeau-daigner-ecarlate-fabuleux-galaxie-habitude')
+  await c.jeter(c.lister({ demande: 'bail' })[0].id)
+  await rejette(c.manquants(avant), (e) => e.code === 'phrase' && /autre clé/.test(e.message))
+  await rejette(c.manquants(avant, 'ce n’est pas la bonne phrase'), /pas la bonne phrase/)
+  assert.deepEqual((await c.manquants(avant, PHRASE)).map((x) => x.nom), ['Bail.pdf'])
+  assert.equal(await c.reprendreDe(avant, (await c.manquants(avant, PHRASE)).map((x) => x.id), PHRASE), 1)
+  await rejette(c.manquants(d), /pas de coffre dans ce dossier/)
+  assert.deepEqual(image(), copie, 'l’ancien coffre n’a pas bougé')
+})
+
 // ---------- autour des documents ----------
 test('la recherche garde les mots d’un document, pas son texte', async () => {
   const { c } = await neuf(), { id } = await mettre(c, 'bail.pdf', 'x')

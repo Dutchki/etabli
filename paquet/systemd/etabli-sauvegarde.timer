@@ -1,0 +1,12 @@
+# Une fois par heure. Une heure manquée, ordinateur éteint ou en veille, se rattrape au réveil.
+# Établi la met en route quand vous réglez les sauvegardes : systemctl --user enable --now etabli-sauvegarde.timer
+[Unit]
+Description=Sauvegarde d'Établi, chaque heure
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

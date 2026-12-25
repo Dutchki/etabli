@@ -29,7 +29,7 @@ test('les anciens fichiers sont montrés, puis repris', async () => {
 
 test('l’accueil montre un outil, une tuile ; et ce qu’il y a à faire', async () => {
   await e.aller('accueil')
-  assert.deepEqual(await e.accueil.locator('.et-tuile h3').allTextContents(), ['Courriers', 'CV', 'PDF', 'Coffre', 'Suivi des candidatures', 'Petit outil : essai'])
+  assert.deepEqual(await e.accueil.locator('.et-tuile h3').allTextContents(), ['Courriers', 'CV', 'PDF', 'Coffre', 'Sauvegardes', 'Suivi des candidatures', 'Petit outil : essai'])
   await e.accueil.waitForSelector('.et-ligne:has-text("Appel de relance")')
 })
 

@@ -8,8 +8,8 @@ import { aFaire, aujourdhui, dateCourte, enDiscussion, enRetard, relatif } from 
 
 /** Tout ce que les tuiles montrent, lu d'un coup. */
 export async function lireTout() {
-  const [docs, suivi, pages, fichiers, coffre] = await Promise.all(['documents.lister', 'candidatures.lire', 'pages.lister', 'fichiers.lister', 'coffre.etat'].map((a) => appeler(a)))
-  return { docs, suivi, pages, fichiers, coffre }
+  const [docs, suivi, pages, fichiers, coffre, sauvegardes] = await Promise.all(['documents.lister', 'candidatures.lire', 'pages.lister', 'fichiers.lister', 'coffre.etat', 'sauvegardes.bref'].map((a) => appeler(a)))
+  return { docs, suivi, pages, fichiers, coffre, sauvegardes }
 }
 
 export function tuile(genre, titre, detail, pied, ouvre) {
@@ -31,11 +31,22 @@ export const OUTILS = [
 export const COFFRE = { titre: 'Coffre', dit: 'Vos papiers importants, chiffrés : pièces d’identité, contrats, diplômes, codes de secours. Il se verrouille seul.' }
 export const boutonsCoffre = ({ existe, ouvert }) => html`${lien('coffre', existe ? 'Ouvrir' : 'Créer le coffre')}${ouvert && html`<button class="et-lien et-lien--doux" type="button" data-faire="verrouiller-coffre">Verrouiller</button>`}`
 
+export const SAUVEGARDES = { titre: 'Sauvegardes', dit: 'Une copie chiffrée de tout Établi, chaque heure : sur cet ordinateur, un disque, un serveur à la maison, Proton Drive.' }
+/** Où elles en sont, en une ligne. */
+export function direSauvegardes(s) {
+  if (!s.reglees) return 'Rien n’est sauvegardé pour l’instant'
+  if (s.suspendues) return 'Suspendues'
+  if (s.enCours) return 'En cours'
+  if (s.retard.length) return `À regarder : ${s.retard[0].nom}`
+  const la = s.endroits.filter((e) => e.dernier)
+  return la.length ? `${pluriel(la.length, 'endroit')} · dernière ${quand(la.map((e) => e.dernier).sort().at(-1))}` : 'Pas encore faite'
+}
+
 /**
  * @returns {{ id: string, genre: 'outil' | 'page' | 'bloc', titre: string, large: number, rendre: () => object }[]}
  *   `large` : combien de colonnes sur quatre, si l'on n'a rien choisi
  */
-export function elements({ docs, suivi, pages, coffre }) {
+export function elements({ docs, suivi, pages, coffre, sauvegardes }) {
   const c = suivi.candidatures, retard = c.filter(enRetard).length, discussion = c.filter(enDiscussion).length
   return [
     ...OUTILS.map((o) => {
@@ -43,6 +54,7 @@ export function elements({ docs, suivi, pages, coffre }) {
       return { id: o.id, genre: 'outil', titre: o.titre, large: 1, rendre: () => tuile('Outil', o.titre, etat(l, o.un, o.plusieurs), html`${lien(o.faire, o.neuf)}${toutVoir(`documents/${o.id}`)}`, l.length ? vers(`documents/${o.id}`) : html`data-faire="${o.faire}"`) }
     }),
     { id: 'coffre', genre: 'outil', titre: COFFRE.titre, large: 1, rendre: () => tuile('Outil', COFFRE.titre, !coffre.existe ? 'Un endroit chiffré pour vos papiers' : coffre.ouvert ? 'Ouvert' : 'Verrouillé', boutonsCoffre(coffre), html`data-faire="coffre"`) },
+    { id: 'sauvegardes', genre: 'outil', titre: SAUVEGARDES.titre, large: 1, rendre: () => tuile('Outil', SAUVEGARDES.titre, direSauvegardes(sauvegardes), sauvegardes.reglees ? html`${lien('sauvegarder', 'Sauvegarder')}${toutVoir('sauvegardes')}` : html`<a class="et-lien" href="#sauvegardes">Commencer</a>`, vers('sauvegardes')) },
     { id: 'candidatures', genre: 'page', titre: 'Suivi des candidatures', large: 1, rendre: () => tuile('Page', 'Suivi des candidatures', c.length ? [pluriel(c.length, 'fiche'), discussion && `${discussion} en discussion`, retard && `${pluriel(retard, 'relance')} en retard`].filter(Boolean).join(' · ') : 'Aucune fiche pour l’instant', html`${lien('nouvelle-candidature', 'Nouvelle fiche')}${toutVoir('candidatures')}`, vers('candidatures')) },
     ...pages.map((p) => ({ id: `page:${p.id}`, genre: 'page', titre: p.titre, large: 1, rendre: () => tuile('Page', p.titre, p.fichiers ? pluriel(p.fichiers, 'fichier produit', 'fichiers produits') : `Version du ${dateCourte(p.modifiee.slice(0, 10))}`, html`<button class="et-lien" type="button" data-faire="page" data-id="${p.id}">Ouvrir</button>`, html`data-faire="page" data-id="${p.id}"`) })),
     { id: 'a-faire', genre: 'bloc', titre: 'À faire', large: 2, rendre: () => html`<section><h2 class="et-rubrique">À faire ${c.length > 0 && html`<a class="et-lien" href="#candidatures">Candidatures</a>`}</h2>${actions(c)}</section>` },

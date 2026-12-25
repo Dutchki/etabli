@@ -33,8 +33,9 @@ jobs:
       - name: Télécharger Electron
         run: npx --no install-electron
 
-      # Le coffre s'ouvre aussi avec l'outil « age » : l'essai le vérifie quand il est là.
-      - run: sudo apt-get update -q && sudo apt-get install -y age
+      # L'outil « age », qui ouvre le coffre sans Établi ; restic, et rclone de l'autre côté du serveur SSH d'essai.
+      - name: Installer ce qu'emploient les essais
+        run: sudo apt-get update -q && sudo apt-get install -y age openssh-server rclone restic
       - name: Essais du code
         run: npm test
 

@@ -27,11 +27,13 @@ Un changement poussé sur `main` est publié : essais, paquet, dépôt apt. La v
 | `principal/` | Le processus principal : fichiers (`dossier`, `documents`, `candidatures`, `pages`, `fiche`), import, fenêtres, `actions.js` (tout ce que l'interface peut demander) |
 | `connecteur/` | Ce que Claude peut faire : `outils.js` (les actions), `protocole.js` (MCP, sans dépendance), `serveur.js`. Un programme à part, sans Electron : il partage les fichiers de `principal/` qui n'importent pas Electron |
 | `principal/coffre/` | Le coffre. `coffre.js`, `mots.js`, `tar.js` : ce qui chiffre, sans Electron. `gardien.js` : le programme à part qui a la clé. `fenetre.js` : la fenêtre, et tout ce qui la verrouille |
+| `principal/sauvegardes/` | Les sauvegardes. `passage.js` : un passage, de l'image du dossier (`instantane.js`) à la restauration d'essai. `restic.js`, `serveur.js`, `proton.js` : les endroits. `retrouver.js` : ce qui revient. `service.js` : ce que lance la minuterie, sans Electron |
 | `pont/` | `etabli.cjs` pour l'interface, `page.cjs` pour les pages ajoutées, qui ne voient rien d'Établi, `coffre.cjs` pour la fenêtre du coffre |
 | `interface/commun/` | `html.js` (gabarits protégés), `api.js`, `dialogue.js`, `atelier.js` (enregistrement et PDF d'un document), `fusion.js` (réunir deux changements faits en même temps), les styles |
 | `interface/outils/<outil>/` | Un outil. `resume.js` et `modele.js` n'affichent rien : le processus principal et les essais s'en servent aussi |
 | `interface/outils/pdf/` | L'atelier PDF. `donnees.js` et `objets.js` marchent sans écran ; `travail.js` est l'ouvrier, `moteur.js` parle à PDF.js, `fabrique.js` va du plan au fichier |
 | `interface/coffre/` | La fenêtre du coffre (`etabli://coffre/`) et sa visionneuse (`etabli://visionneuse/`), dans une session à part |
+| `interface/sauvegardes/` | L'écran des sauvegardes |
 | `interface/moteur-pdf/` | PDF.js et pdf-lib, copiés par `npm run pdf` |
 | `interface/asalas/` | Copie du système ASALAS. Ne rien y modifier : le changer dans son dépôt, puis `npm run asalas` |
 | `dictionnaires/` | Le correcteur orthographique, livré pour marcher hors connexion |
@@ -45,9 +47,10 @@ Un changement poussé sur `main` est publié : essais, paquet, dépôt apt. La v
 - **Un format enregistré se relit toujours.** Les champs des courriers (`dst_org`, `win_x`…), des CV et du suivi sont ceux des anciens outils. L'ordre d'`APPELS` et de `POLITESSES` ne change pas : une formule nouvelle va à la fin.
 - **Les feuilles A4** (`feuille.css`, `lettre.js`, `rendu.js`) sont au millimètre : adresse dans la fenêtre de l'enveloppe, plis à 99 et 198 mm, nombre de pages. Après un changement, comparer un PDF d'avant et un PDF d'après.
 - **Insérer du texte par `` html`…` ``**, qui le protège. Jamais de texte tapé dans `innerHTML` sans passer par lui.
-- **L'interface suit ASALAS** : jetons sémantiques, classes `as-`, préfixes `et-` (partagé), `at-` (atelier), `ca-`, `co-`, `cv-`, `im-`, `pa-`, `pd-`, `ou-`. Ni dégradé, ni flou, ni icône ; ombre et arrondi par leurs jetons. Vouvoiement, impératif, pas de point d'exclamation. Vérifier le jour et la nuit : `essais/parcours/ecrans.test.mjs` mesure les contrastes.
+- **L'interface suit ASALAS** : jetons sémantiques, classes `as-`, préfixes `et-` (partagé), `at-` (atelier), `ca-`, `co-`, `cv-`, `im-`, `pa-`, `pd-`, `ou-`, `sa-`, `fe-` (feuille de secours). Ni dégradé, ni flou, ni icône ; ombre et arrondi par leurs jetons. Vouvoiement, impératif, pas de point d'exclamation. Vérifier le jour et la nuit : `essais/parcours/ecrans.test.mjs` mesure les contrastes.
 - **Un PDF est du papier** : `.pd-cadre` reste blanc la nuit. Ce qui se pose dessus se dessine une seule fois (`poses.js`), pour l'écran et pour le fichier. Comparer la sortie dans deux lecteurs, PDFium et Poppler.
 - **Le coffre ne parle qu'à sa fenêtre.** Aucune action d'`actions.js`, aucun outil du connecteur ne lit ce qu'il contient : le reste d'Établi sait s'il existe et s'il est ouvert, rien d'autre. Pas de nom de document dans une erreur, un titre de fenêtre ou un journal du système. Rien en clair sur le disque, même un instant. Le format est décrit dans `docs/coffre.md` : un coffre d'hier s'ouvre toujours, et l'outil `age` aussi doit l'ouvrir (essayé).
+- **Une sauvegarde ne supprime rien, nulle part**, et rien n'est restauré par-dessus un fichier. La clé reste dans les réglages, jamais dans le dossier sauvegardé, un journal ou une erreur. Un endroit nouveau a sa restauration d'essai. `essais/sauvegardes-ailleurs.test.mjs` les essaie avec un vrai serveur SSH et un faux Proton Drive.
 - **Une page ajoutée est étrangère** : sa session, son adresse `page://<id>/`, aucun accès à Établi. Une demande nouvelle passe par `pont/page.cjs`, et par une vérification dans `fenetres.js`.
 
 ## Ajouter un outil

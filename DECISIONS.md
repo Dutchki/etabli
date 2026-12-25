@@ -2,6 +2,18 @@
 
 Ce qui a été choisi, et pourquoi. Une décision qui change se corrige ici.
 
+## 25 décembre 2026, les sauvegardes
+
+- **restic, pas un format à nous.** Il est éprouvé, chiffre avant d'écrire, ne garde qu'une fois ce qui se répète, et rouvre tout sans Établi. Le paquet en dépend.
+- **La clé des sauvegardes n'est pas celle du coffre.** Elle est sur l'ordinateur, pour que tout se fasse sans personne ; le coffre, lui, ne s'ouvre qu'avec quelqu'un. Il est donc chiffré deux fois dans une sauvegarde.
+- **Le serveur n'accepte que des ajouts.** Une clé SSH à part, une commande forcée, un dépôt « append-only » : un ordinateur piraté n'efface pas les sauvegardes d'avant.
+- **L'identité du serveur se colle à la main**, elle ne s'apprend pas à la première connexion : c'est là qu'on se ferait avoir.
+- **L'outil officiel de Proton, pas rclone.** Le module Proton de rclone est reconstitué, et a [abîmé des dépôts restic](https://github.com/rclone/rclone/issues/9722). Le dépôt de l'ordinateur est recopié tel quel : ses fichiers ne changent jamais, et portent leur empreinte.
+- **L'outil de Proton est téléchargé à la demande**, à une version choisie et vérifiée : le livrer dans le paquet obligerait tout le monde à le recevoir.
+- **Rien n'est jamais supprimé d'un dépôt.** Quelques documents par jour ne prennent pas de place ; une règle d'effacement mal réglée, si.
+- **Une restauration d'essai chaque mois** : c'est la seule preuve qu'une sauvegarde en est une.
+- **Une image du dossier, faite de liens**, avant chaque passage : le coffre et sa liste sont toujours du même instant.
+
 ## 24 décembre 2026, le coffre
 
 - **Le format age, écrit par la bibliothèque de son auteur.** Aucune cryptographie maison, et l'outil `age` des distributions ouvre le coffre sans Établi. La version est figée au numéro près.

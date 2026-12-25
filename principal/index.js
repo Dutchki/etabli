@@ -1,6 +1,6 @@
 // Établi : le démarrage.
 
-import { Menu, app, nativeTheme, protocol, session, shell } from 'electron'
+import { Menu, app, nativeTheme, net, protocol, session, shell } from 'electron'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
 import { mkdir, readFile, rename } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
@@ -9,11 +9,12 @@ import { Candidatures } from './candidatures.js'
 import { FenetreCoffre } from './coffre/fenetre.js'
 import { Bibliotheque } from './documents.js'
 import { Dossier, HISTORIQUE, ecrireFichier, ecrireJSON, horodatage } from './dossier.js'
-import { Fenetres, corriger } from './fenetres.js'
+import { Fenetres, corriger, ouvrirDehors } from './fenetres.js'
 import { Fiche } from './fiche.js'
 import { creerMenu } from './menu.js'
 import { Pages } from './pages.js'
 import { SCHEMAS, servirInterface } from './protocole.js'
+import { AtelierSauvegardes } from './sauvegardes/index.js'
 import { veiller } from './veille.js'
 
 const paquet = JSON.parse(readFileSync(resolve(import.meta.dirname, '..', 'package.json'), 'utf8'))
@@ -62,7 +63,7 @@ fiche.json      votre identité, reprise par chaque nouveau document
 accueil.json    la disposition de l'accueil
 .historique/    chaque PDF fait, avec son contenu exact, et les versions d'avant
 
-Pour sauvegarder, copiez ce dossier. Pour changer d'ordinateur, copiez-le au même endroit.
+Pour sauvegarder : Outils, Sauvegardes, ou copiez ce dossier. Pour changer d'ordinateur, copiez-le au même endroit.
 `
 
 let rangement = null // ce qui se range à la fermeture : on l'attend avant de quitter
@@ -79,7 +80,7 @@ async function demarrer() {
   const dossier = new Dossier(process.env.ETABLI_DOSSIER ? resolve(process.env.ETABLI_DOSSIER) : join(app.getPath('documents'), 'Etabli'))
   await dossier.preparer({ 'Lisez-moi.txt': LISEZ_MOI })
   // Celui d'une version d'avant est complété, sauf si vous l'avez changé : le sien n'a que des lignes de celui-ci.
-  const la = await readFile(dossier.chemin('Lisez-moi.txt'), 'utf8').catch(() => ''), lignes = new Set(LISEZ_MOI.split('\n'))
+  const la = await readFile(dossier.chemin('Lisez-moi.txt'), 'utf8').catch(() => ''), lignes = new Set([...LISEZ_MOI.split('\n'), 'Pour sauvegarder, copiez ce dossier. Pour changer d\'ordinateur, copiez-le au même endroit.'])
   if (la !== LISEZ_MOI && la.split('\n').every((l) => lignes.has(l))) await ecrireFichier(dossier.chemin('Lisez-moi.txt'), LISEZ_MOI)
 
   /** À la corbeille du bureau ; sans corbeille, dans l'historique du dossier. Rien n'est effacé pour de bon. */
@@ -109,15 +110,17 @@ async function demarrer() {
   })
 
   const coffre = new FenetreCoffre({ dossier, fenetres, reglages, jeter, prevenir: (quoi) => fenetres.diffuser(quoi) })
+  const sauvegardes = new AtelierSauvegardes({ dossier, config: app.getPath('userData'), prevenir: () => fenetres.diffuser('sauvegardes'), ouvrirAdresse: ouvrirDehors, chercher: (...x) => net.fetch(...x) })
   protocol.handle('etabli', servirInterface)
   corriger(session.defaultSession)
   session.defaultSession.setPermissionRequestHandler((_wc, demande, repondre) => repondre(demande === 'clipboard-sanitized-write'))
   nativeTheme.on('updated', () => fenetres.diffuser('theme', nativeTheme.shouldUseDarkColors))
 
-  brancherActions({ dossier, bibliotheque, candidatures, fiche, pages, reglages, fenetres, coffre, version: VERSION, jeter })
+  brancherActions({ dossier, bibliotheque, candidatures, fiche, pages, reglages, fenetres, coffre, sauvegardes, version: VERSION, jeter })
   fenetres.ecouterPages()
   Menu.setApplicationMenu(creerMenu(fenetres, coffre))
   recevoir(fenetres, fichiersDe(process.argv))
+  sauvegardes.veiller()
   await veiller({ dossier, bibliotheque, candidatures }, (quoi) => fenetres.diffuser(quoi))
 }
 
