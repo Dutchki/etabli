@@ -17,6 +17,10 @@ import { SCHEMAS, servirInterface } from './protocole.js'
 import { AtelierSauvegardes } from './sauvegardes/index.js'
 import { veiller } from './veille.js'
 
+// Electron ne charge de quoi servir une page qu'à la première demande. Interrompu à cet instant par un débogueur (celui des
+// essais), il s'y prend les pieds, et la fenêtre reste vide. Chargé d'avance, il n'y a plus d'instant.
+void [globalThis.performance, new Response()]
+
 const paquet = JSON.parse(readFileSync(resolve(import.meta.dirname, '..', 'package.json'), 'utf8'))
 const VERSION = paquet.etabli?.version ?? 'dev'
 

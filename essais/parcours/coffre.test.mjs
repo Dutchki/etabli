@@ -168,6 +168,7 @@ test('rien d’autre qu’elle ne parle au coffre : ni l’accueil, ni une page,
     cadre: (() => { try { top.location.href = 'https://example.com'; return 'essayé' } catch { return 'refusé' } })(),
   }))()`, true)
   assert.deepEqual(dedans, { pont: ['undefined', 'undefined', 'undefined'], parent: 'refusé', dehors: 'refusé', coffre: 'refusé', image: 'refusé', cadre: 'refusé' })
+  await c.quand('frames.length === 1') // le cadre caché qui lit les mots du PDF, pour la recherche, a fini
   const p = await c.programmes()
   assert.equal(p.fenetre.length, 2, 'la visionneuse est un programme à part')
   // Deux documents ouverts en même temps : deux adresses, deux programmes, et l'un ne voit pas l'autre.
