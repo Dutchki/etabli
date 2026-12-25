@@ -172,13 +172,21 @@ test('un contenu qui finit par une remarque, ou que deux pages partagent : chacu
   }
 })
 
-test('les métadonnées du fichier restent, avec le numéro en plus', async () => {
+test('les métadonnées du fichier restent, avec le numéro en plus ; celles des images qu’on y a placées ne changent pas', async () => {
   const avec = async (xmp) => { const d = await PDFDocument.create(), o = new TextEncoder().encode(xmp); d.addPage([300, 200]); d.catalog.set(PDFName.of('Metadata'), d.context.register(PDFRawStream.of(d.context.obj({ Type: 'Metadata', Subtype: 'XML', Length: o.length }), o))); cacher(d, { ref: REF, numero: NUMERO }); const s = await d.save(); return [Buffer.from((await ouvrirPdf(s)).catalog.lookup(PDFName.of('Metadata')).contents).toString(), (await caches(s)).numeros] }
-  const corps = (plus) => `<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="uuid:a" xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/" pdfaid:part="2"><dc:creator>Camille</dc:creator>${plus}</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>`
-  const mm = (p) => `xmlns:${p}="http://ns.adobe.com/xap/1.0/mm/"`, vieux = 'uuid:0f9d3c1a-0000-4c2d-9a10-6e5f4d3c2b1a'
-  for (const plus of ['', `<xmpMM:InstanceID ${mm('xmpMM')}>${vieux}</xmpMM:InstanceID>`, `<rdf:Description ${mm('xmpMM')} xmpMM:InstanceID='${vieux}'/>`, `<rdf:Description ${mm('xapMM')} xapMM:InstanceID="${vieux}"/>`, `<rdf:Description ${mm('xapMM')}><xapMM:InstanceID/></rdf:Description>`, `<a ${mm('x')} x:InstanceID="${vieux}"><x:InstanceID>${vieux}</x:InstanceID></a>`]) {
-    const [t, numeros] = await avec(corps(plus))
-    assert.ok(/pdfaid:part="2"/.test(t) && /Camille/.test(t) && t.split(`uuid:${NUMERO}`).length === 2 && t.split(/InstanceID(?=[\s=>])/).length <= 3 && !t.includes('0f9d3c1a-0000'), t)
+  const corps = (dedans, plus = '', attribut = '') => `<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><!-- <rdf:Description> --><rdf:Description rdf:about="uuid:a" xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/" pdfaid:part="2"${attribut}><dc:creator>Camille</dc:creator>${dedans}</rdf:Description>${plus}</rdf:RDF></x:xmpmeta><?xpacket end="w"?>`
+  const mm = (p) => `xmlns:${p}="http://ns.adobe.com/xap/1.0/mm/"`, vieux = 'uuid:0f9d3c1a-0000-4c2d-9a10-6e5f4d3c2b1a', photo = (n) => `<rdf:li rdf:parseType="Resource"><xmpMM:InstanceID>uuid:photo-${n}</xmpMM:InstanceID></rdf:li>`
+  const reserve = `<xmpMM:Pantry ${mm('xmpMM')}><rdf:Bag>${photo(1)}<rdf:li><rdf:Description xmpMM:InstanceID="uuid:photo-2"/></rdf:li></rdf:Bag></xmpMM:Pantry>`
+  for (const [x, combien] of [
+    [corps(''), 1], [corps(`<xmpMM:InstanceID ${mm('xmpMM')}>${vieux}</xmpMM:InstanceID>`), 1], [corps('', `<rdf:Description ${mm('xmpMM')} xmpMM:InstanceID='${vieux}'/>`), 1],
+    [corps('', `<rdf:Description ${mm('xapMM')} xapMM:DocumentID="uuid:d" xapMM:InstanceID="${vieux}"/>`), 1], [corps('', `<rdf:Description ${mm('xapMM')}><xapMM:InstanceID/></rdf:Description>`), 1],
+    [corps(`<x:InstanceID>${vieux}</x:InstanceID>`, `<rdf:Description ${mm('x')} x:InstanceID="${vieux}"/>`, ` ${mm('x')} x:InstanceID="${vieux}"`), 1],
+    [corps(`${reserve}<xmpMM:InstanceID>${vieux}</xmpMM:InstanceID>`), 3], [corps(reserve), 3],
+  ]) {
+    const [t, numeros] = await avec(x)
+    assert.ok(/pdfaid:part="2"/.test(t) && /Camille/.test(t) && !t.includes('0f9d3c1a-0000'), t)
+    assert.deepEqual([t.split(`uuid:${NUMERO}`).length - 1, t.match(/InstanceID(?=>uuid|\s*=)/g).length, t.split('uuid:photo-').length - 1], [1, combien, combien - 1], t)
+    assert.equal(t.includes('uuid:d"'), x.includes('uuid:d"'))
     assert.deepEqual(numeros, [NUMERO])
   }
   assert.deepEqual((await avec('ceci n’est pas du XMP'))[1], [NUMERO])
@@ -230,10 +238,63 @@ test('la marque tracée se lit dans le fichier, sans rien dessiner ; et l’on s
   doc.getPage(2).pushOperators(concatTransformationMatrix(300, 0, 0, 300, 50, 50), drawObject(nom))
   writeFileSync(f, await enregistrerPdf(doc))
   assert.deepEqual(parcourirPages(await ouvrirPdf(readFileSync(f))), { dessinees: [REF], images: [2] })
-  for (const outil of [['qpdf', '--object-streams=generate', '--recompress-flate', f, g], ['gs', '-q', '-dNOPAUSE', '-dBATCH', '-sDEVICE=pdfwrite', '-dPDFSETTINGS=/ebook', `-sOutputFile=${g}`, f]]) {
+  for (const outil of [['qpdf', '--object-streams=generate', '--recompress-flate', f, g], ['gs', '-q', '-dNOPAUSE', '-dBATCH', '-sDEVICE=pdfwrite', '-dPDFSETTINGS=/ebook', `-sOutputFile=${g}`, f], ['pdftocairo', '-pdf', f, g], ['mutool', 'convert', '-o', g, f]]) {
     if (manque(outil[0], '--version')) continue
     execFileSync(outil[0], outil.slice(1))
     assert.deepEqual(parcourirPages(await ouvrirPdf(readFileSync(g))), { dessinees: [REF], images: [2] }, outil[0])
+  }
+})
+
+test('refaite par un programme qui réécrit chaque rectangle en tracé fermé, la marque se lit encore', async () => {
+  // Quatre façons de l'écrire : cairo, qui imprime pour GNOME ; LibreOffice et Poppler ; d'un autre coin, dans l'autre sens ; et, la dernière, fermée par le remplissage seul.
+  const facons = [
+    ([x, y, l, h]) => `${x} ${y} m ${x + l} ${y} l ${x + l} ${y + h} l ${x} ${y + h} l h`, ([x, y, l, h]) => `${x} ${y} m ${x + l} ${y} l ${x + l} ${y + h} l ${x} ${y + h} l ${x} ${y} l h`,
+    ([x, y, l, h]) => `${x + l} ${y + h} m ${x + l} ${y} l ${x} ${y} l ${x} ${y + h} l h`, ([x, y, l, h]) => `${x} ${y} m ${x} ${y + h} l ${x + l} ${y + h} l ${x + l} ${y} l`,
+  ]
+  const lue = async (t) => { const d = await PDFDocument.create(), p = d.addPage([600, 800]), o = new TextEncoder().encode(t); p.node.set(PDFName.of('Contents'), d.context.register(PDFRawStream.of(d.context.obj({ Length: o.length }), o))); return parcourirPages(d) }
+  const carres = dessin(REF).carres.map((r) => r.map((v) => +(v * 1.5 + 0).toFixed(3))), autour = (t) => `0 0 600 800 re f q 1 0 0 -1 400 90 cm 0 g ${t} Q 10 10 m 20 20 l S`
+  for (const facon of facons) for (const fin of ['f', 'f*', 'h f']) assert.deepEqual(await lue(autour(`${carres.map(facon).join('\n')} ${fin}`)), { dessinees: [REF], images: [] }, `${facon} ${fin}`)
+  // Un autre morceau dans le même tracé ne gêne pas ; une case de travers, si.
+  assert.deepEqual((await lue(autour(`${carres.map(facons[0]).join(' ')} 1 1 m 9 1 l 5 9 l h 2 2 m 3 3 4 4 5 5 c h f`))).dessinees, [REF])
+  assert.deepEqual((await lue(autour(`${carres.map((r, i) => (i === 9 ? `${r[0]} ${r[1]} m ${r[0] + r[2]} ${r[1] + 1} l ${r[0] + r[2]} ${r[1] + r[3] + 1} l ${r[0]} ${r[1] + r[3]} l h` : facons[0](r))).join(' ')} f`))).dessinees, [])
+  assert.deepEqual(await lue('1 1 m 2 2 l h m l re c h f q Q 5 5 m f*'), { dessinees: [], images: [] })
+})
+
+test('un scan en bandes, des images écrites sur place, un même dessin pour toutes les pages : rien n’échappe, et chaque dessin se lit une fois', async () => {
+  const d = await PDFDocument.create(), { context } = d, contenu = (page, t) => { const o = Buffer.from(t, 'latin1'); page.node.set(PDFName.of('Contents'), context.register(PDFRawStream.of(context.obj({ Length: o.length }), o))) }
+  const image = (l, h) => context.register(PDFRawStream.of(context.obj({ Type: 'XObject', Subtype: 'Image', Width: l, Height: h, ColorSpace: 'DeviceGray', BitsPerComponent: 1, Length: 1 }), new Uint8Array(1)))
+  const forme = (t, plus = {}) => { const o = Buffer.from(t, 'latin1'); return context.register(PDFRawStream.of(context.obj({ Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 600, 800], Length: o.length, ...plus }), o)) }
+  const avec = (objets, t) => { const p = d.addPage([600, 800]); p.node.set(PDFName.of('Resources'), context.obj({ XObject: objets })); contenu(p, t); return p }
+  avec({ B: image(1180, 8) }, 'q /B Do Q '.repeat(30)) // des bandes de huit points : aucune ne suffit seule
+  avec({ L: image(60, 60) }, '/L Do /L Do /L Do') // trois petits dessins
+  avec({}, `q BI /W 200 /H 120 /IM true /D[1 0] /BPC 1 ID ${'\xaa'.repeat(3000)}\nEI Q`)
+  avec({}, `BI /Width 20 /Height 12 /CS /G /BPC 8 /F [/Fl] ID ${'\xaa'.repeat(30)}\nEI 0 0 5 5 re f`)
+  // Un papier à en-tête, qui porte la marque, sur trois pages ; et une boîte dans une boîte, vingt fois, chacune ouverte dix fois.
+  const entete = forme(`q 0 g ${dessin(REF).carres.map((r) => `${r.join(' ')} re`).join(' ')} f Q`, { Resources: context.obj({}) })
+  for (let i = 0; i < 3; i++) avec({ E: entete }, '/E Do')
+  let boite = forme('/I Do', { Resources: context.obj({ XObject: { I: image(10, 10) } }) })
+  for (let i = 0; i < 12; i++) boite = forme('/X Do '.repeat(10), { Resources: context.obj({ XObject: { X: boite } }) })
+  avec({ X: boite }, '/X Do')
+  const soi = forme('/S Do', {})
+  context.lookup(soi).dict.set(PDFName.of('Resources'), context.obj({ XObject: { S: soi } }))
+  avec({ S: soi }, '/S Do')
+  const x = await ouvrirPdf(await d.save()), flux = x.context.lookup(x.getPage(4).node.Resources().lookup(PDFName.of('XObject')).get(PDFName.of('E'))), { contents } = flux
+  let lus = 0
+  Object.defineProperty(flux, 'contents', { get: () => { lus++; return contents } })
+  assert.deepEqual(parcourirPages(x), { dessinees: [REF], images: [0, 2, 7] })
+  assert.ok(lus > 0 && lus < 3, `lu ${lus} fois`)
+})
+
+test('un contenu où traîne autre chose qu’un flux : la page garde ce qu’elle a, et porte sa marque', async () => {
+  const x = await PDFDocument.create(), o = new TextEncoder().encode('0 0 5 5 re f'), flux = x.context.register(PDFRawStream.of(x.context.obj({ Length: o.length }), o))
+  for (const l of [[flux, 999, 0], [0], flux, 12]) x.addPage([300, 200]).node.set(PDFName.of('Contents'), Array.isArray(l) ? x.context.obj(l) : typeof l === 'number' ? x.context.obj(l) : l)
+  poserMarques(x, REF, [0, 1, 2, 3].map((page) => ({ page, x: 30, y: 40, vue: [1, 0, 0, -1, 0, 200], fond: false })))
+  cacher(x, { ref: REF, numero: NUMERO })
+  const y = await ouvrirPdf(await x.save())
+  for (const [n, p] of y.getPages().entries()) {
+    const l = p.node.lookup(PDFName.of('Contents')).asArray().map((r) => y.context.lookup(r))
+    assert.ok(l.every((f) => f instanceof PDFRawStream), `page ${n + 1}`)
+    assert.equal([...ordres(contenuPage(p))].filter(([z]) => z === 're').length, dessin(REF).carres.length + (n % 2 ? 0 : 1), `page ${n + 1}`)
   }
 })
 

@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { crc32, deflateRawSync } from 'node:zlib'
 import { PDFDocument, PDFName } from '../interface/moteur-pdf/pdf-lib.min.mjs'
 import { nouveauCV } from '../interface/outils/cv/donnees.js'
+import { contenuPage } from '../interface/outils/pdf/objets.js'
 
 export const dossierJetable = (nom = 'essai') => mkdtempSync(join(tmpdir(), `etabli-${nom}-`))
 
@@ -96,6 +97,19 @@ export async function pages(textes, format = [595.28, 841.89]) {
   for (const quand of ['setCreationDate', 'setModificationDate']) doc[quand](new Date(1.8e12)) // le même texte, le même fichier, même une seconde plus tard
   for (const t of textes) doc.addPage(format).drawText(t, { x: 60, y: format[1] - 80, ...T(16) })
   return Buffer.from(await doc.save())
+}
+
+/** Un PDF tel qu'un autre programme le réimprime : chaque rectangle devient un tracé fermé, et ce qui y était caché s'en va. C'est ce que fait l'impression de GNOME. */
+export async function reimprimer(octets) {
+  const de = await PDFDocument.load(octets, { updateMetadata: false }), vers = await PDFDocument.create()
+  for (const p of await vers.copyPages(de, de.getPageIndices())) {
+    vers.addPage(p)
+    const t = Buffer.from(contenuPage(p)).toString('latin1').replace(/(-?[\d.]+ -?[\d.]+) m\s+\1 l\s+/g, '')
+      .replace(/(-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) re\b/g, (_, ...n) => { const [x, y, l, h] = n.map(Number); return `${x} ${y} m ${x + l} ${y} l ${x + l} ${y + h} l ${x} ${y + h} l h` })
+    for (const avant of p.node.Contents().asArray()) vers.context.delete(avant)
+    p.node.set(PDFName.of('Contents'), vers.context.register(vers.context.flateStream(Buffer.from(t, 'latin1'))))
+  }
+  return vers.save()
 }
 
 export const pdf = (texte = 'essai') => Buffer.from(`%PDF-1.4\n% ${texte}\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n`)

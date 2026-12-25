@@ -16,17 +16,41 @@ export const A4 = [595.28, 841.89]
 /**
  * Un PDF, prêt à changer. Deux choses que pdf-lib laisse de travers se redressent ici :
  *   - un objet remplacé depuis garde parfois son ancien état, sous le même numéro : les deux ensemble fausseraient l'index ;
- *   - un flux qui finit par un retour chariot le perd, pris pour une fin de ligne. Sa longueur annoncée le dit : on le lui rend.
+ *   - un flux qui finit par un retour chariot ou un saut de ligne le perd, pris pour une fin de ligne. Sa longueur annoncée le dit.
  */
 export async function ouvrirPdf(octets) {
-  const doc = await PDFDocument.load(octets, { updateMetadata: false, throwOnInvalidObject: false }), { context } = doc, connus = new Map()
+  const doc = await PDFDocument.load(octets, { updateMetadata: false, throwOnInvalidObject: false }), { context } = doc, connus = new Map(), courts = new Map()
   for (const [ref, o] of context.enumerateIndirectObjects()) {
     const autre = connus.get(ref.objectNumber), [garde, part] = autre?.generationNumber > ref.generationNumber ? [autre, ref] : [ref, autre]
     if (part && part !== context.trailerInfo.Root) context.delete(part)
     connus.set(ref.objectNumber, garde)
-    if (o instanceof PDFRawStream && n(o.dict.lookup(N('Length'))) === o.contents.length + 1) { const entier = new Uint8Array(o.contents.length + 1).fill(13); entier.set(o.contents); o.contents = entier }
+    const manque = o instanceof PDFRawStream ? n(o.dict.lookup(N('Length'))) - o.contents.length : 0
+    if (manque === 1 || manque === 2) courts.set(`${ref.objectNumber} ${ref.generationNumber}`, { flux: o, long: o.contents.length + manque })
   }
+  if (courts.size) finirFlux(octets, courts)
   return doc
+}
+/** Rend à ces flux (« 12 0 » → { flux, long }) la fin qu'ils ont dans le fichier. */
+function finirFlux(o, courts) {
+  const vide = (c) => c === 32 || (c > 8 && c < 14), nombre = (i) => { while (vide(o[i])) i--; const fin = i; while (o[i] > 47 && o[i] < 58) i--; return [String.fromCharCode(...o.subarray(i + 1, fin + 1)), i] }
+  const mot = (i, m) => [...m].every((c, k) => o[i + k] === c.charCodeAt(0))
+  for (let i = o.indexOf(98); i >= 0 && courts.size; i = o.indexOf(98, i + 1)) {
+    if (!mot(i - 1, 'obj')) continue
+    const [generation, la] = nombre(i - 2), cle = `${nombre(la)[0]} ${generation}`, court = courts.get(cle)
+    // Le même numéro sert parfois à plusieurs états d'un objet : le bon est celui qui commence comme ce qu'on a lu.
+    for (let j = o.indexOf(115, i), essais = 0; court && j >= 0 && essais < 9; j = o.indexOf(115, j + 1)) {
+      if (!mot(j, 'stream')) continue
+      essais++
+      let debut = j + 6
+      if (mot(debut, ' \r\n')) debut++
+      debut += mot(debut, '\r\n') ? 2 : o[debut] === 13 || o[debut] === 10 ? 1 : 0
+      const entier = o.slice(debut, debut + court.long), { contents } = court.flux
+      if (!entier.every((x, k) => (k < contents.length ? x === contents[k] : x === 10 || x === 13))) continue
+      court.flux.contents = entier
+      courts.delete(cle)
+      break
+    }
+  }
 }
 export const enregistrerPdf = (doc) => doc.save({ useObjectStreams: true, addDefaultPage: false, updateFieldAppearances: false, objectsPerTick: 500 })
 
@@ -226,9 +250,9 @@ export function poserCalques(doc, parPage) {
 // ---------- lire ce que dessine une page ----------
 const BLANC = new Set([0, 9, 10, 12, 13, 32]), COUPE = new Set([...BLANC, 40, 41, 60, 62, 91, 93, 123, 125, 47, 37])
 
-/** Les ordres d'un contenu de page : [nom, nombres et noms donnés]. Les textes et les images en ligne sont passés. */
+/** Les ordres d'un contenu de page : [nom, nombres et noms donnés]. Les textes sont passés, et les points des images écrites sur place (EI). */
 export function* ordres(o) {
-  let i = 0, donnes = []
+  let i = 0, donnes = [], surPlace = false
   const chaine = () => { for (let p = 1; ++i < o.length && p;) { if (o[i] === 92) i++; else if (o[i] === 40) p++; else if (o[i] === 41) p-- } i++ }
   while (i < o.length) {
     const c = o[i]
@@ -242,12 +266,14 @@ export function* ordres(o) {
     for (let k = debut; k < i; k++) mot += String.fromCharCode(o[k])
     if (c === 47) { donnes.push(mot.slice(1).replace(/#([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))); continue }
     if (/^[-+.\d]/.test(mot)) { donnes.push(parseFloat(mot) || 0); continue }
-    if (mot === 'BI') {
-      // Une image dans le texte même de la page : on va jusqu'à sa fin.
+    if (mot === 'true' || mot === 'false' || mot === 'null') { donnes.push(mot); continue }
+    if (mot === 'BI') { donnes = []; surPlace = true; continue }
+    if (mot === 'ID' && surPlace) {
+      // Une image dans le texte même de la page : on passe ses points, jusqu'à sa fin. Ce qu'elle a dit d'elle (W, 12, H, 8…) reste.
       while (i < o.length && !(o[i] === 69 && o[i + 1] === 73 && BLANC.has(o[i - 1]) && (i + 2 >= o.length || BLANC.has(o[i + 2])))) i++
       i += 2
-      donnes = []
-      continue
+      mot = 'EI'
+      surPlace = false
     }
     yield [mot, donnes]
     donnes = []
@@ -268,6 +294,7 @@ export function contenuPage(page) {
 /** Chaque image, avec la plus grande taille à laquelle elle est dessinée, en points : Map « 12 0 R » → { ref, l, h }. */
 export function mesurerImages(doc) {
   const { context } = doc, images = new Map()
+  let dessins = 1e5 // des dessins dans des dessins, à l'infini : on n'en ouvre pas plus
   const noter = (ref, l, h) => { const cle = ref.toString(), x = images.get(cle) ?? { ref, l: 0, h: 0 }; x.l = Math.max(x.l, l); x.h = Math.max(x.h, h); images.set(cle, x) }
   const parcourir = (octets, ressources, m, profondeur) => {
     const pile = [], objets = ressources?.lookup(N('XObject'))
@@ -279,7 +306,7 @@ export function mesurerImages(doc) {
         const cle = N(String(donnes.at(-1))), ref = objets.get(cle), x = objets.lookup(cle)
         if (!(ref instanceof PDFRef) || !(x instanceof PDFStream)) continue
         if (est(x.dict.lookup(N('Subtype')), 'Image')) noter(ref, Math.hypot(m[0], m[1]), Math.hypot(m[2], m[3]))
-        else if (profondeur < 10) { const r = x.dict.lookup(N('Resources')); parcourir(contenu(x), r instanceof PDFDict ? r : ressources, multiplier(nombres(x.dict.lookup(N('Matrix'))) ?? [1, 0, 0, 1, 0, 0], m), profondeur + 1) }
+        else if (profondeur < 10 && dessins-- > 0) { const r = x.dict.lookup(N('Resources')); parcourir(contenu(x), r instanceof PDFDict ? r : ressources, multiplier(nombres(x.dict.lookup(N('Matrix'))) ?? [1, 0, 0, 1, 0, 0], m), profondeur + 1) }
       }
     }
   }

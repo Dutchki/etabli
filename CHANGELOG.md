@@ -5,7 +5,7 @@ La version d'un paquet est la date de son dernier commit (UTC), par exemple `202
 ## 25 décembre 2026, à chacun son exemplaire
 
 - **« En faire un exemplaire pour quelqu'un »**, dans le coffre, remplace la copie marquée. Chacun a sa référence, dix chiffres au hasard, et le coffre retient à qui elle est, avec le fichier exact qui est parti.
-- **Une petite marque imprimée** : un carré de cinq millimètres et ses dix chiffres, dans un coin de chaque page. Elle se retrouve sur un scan, une photocopie de photocopie ou une photo de messagerie.
+- **Une petite marque imprimée** : un carré de cinq millimètres et ses dix chiffres, dans un coin de chaque page. Elle se retrouve sur un scan, une photocopie de photocopie, une photo de messagerie, ou dans un PDF « imprimé en PDF » par un autre programme.
 - **Une référence cachée** dans le fichier, qui reste s'il est réuni à d'autres ou allégé, et le filigrane « Copie réservée à… » pour une pièce d'identité. Tout se coche ou non.
 - **Rien ne sort sans avoir été relu** : la marque se retrouve sur chaque page, la référence dans le fichier. Le nom proposé dit à qui il est, et ne prend la place d'aucun autre fichier sans qu'on le dise.
 - **« À qui est cet exemplaire ? »** Déposez le PDF, le scan ou la photo retrouvé dans « Exemplaires », ou tapez les chiffres qui se lisent encore.
@@ -14,7 +14,7 @@ La version d'un paquet est la date de son dernier commit (UTC), par exemple `202
 - **Une date prouvée**, par OpenTimestamps : une empreinte part, jamais le document. Elle se demande pour n'importe quel document du coffre. Si un texte daté change, sa version datée reste à côté.
 - **La fiche d'un document** du coffre dit à qui il a déjà été donné.
 - **PDF** : un calque masqué reste masqué quand le fichier sort de son mot de passe, ou que son filigrane est fondu. Avant, il se voyait.
-- **PDF** : un fichier un peu de travers (un objet et son ancien état, un flux qui finit par un retour chariot) ressort sans défaut de l'atelier, comme du coffre.
+- **PDF** : un fichier un peu de travers (un objet et son ancien état, un flux qui finit par un saut de ligne) ressort sans défaut de l'atelier, comme du coffre.
 
 ## 25 décembre 2026, par dossier
 

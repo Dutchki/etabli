@@ -70,12 +70,13 @@ function point({ g, l, h }, x, y) {
   const u = Math.max(0, Math.min(l - 1.001, x)), v = Math.max(0, Math.min(h - 1.001, y)), i = u | 0, j = v | 0, a = u - i, b = v - j, p = j * l + i
   return (g[p] * (1 - a) + g[p + 1] * a) * (1 - b) + (g[p + l] * (1 - a) + g[p + l + 1] * a) * b
 }
-/** Du carré de côté 1 à quatre coins quelconques : haut gauche, haut droit, bas droit, bas gauche. */
-function passage([[x0, y0], [x1, y1], [x2, y2], [x3, y3]]) {
+/** Du carré de côté 1 à quatre coins quelconques (haut gauche, haut droit, bas droit, bas gauche) : les huit nombres qui y mènent. */
+function versCoins([[x0, y0], [x1, y1], [x2, y2], [x3, y3]]) {
   const dx1 = x1 - x2, dx2 = x3 - x2, sx = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, sy = y0 - y1 + y2 - y3, d = dx1 * dy2 - dx2 * dy1
-  const g = d ? (sx * dy2 - dx2 * sy) / d : 0, k = d ? (dx1 * sy - sx * dy1) / d : 0, a = x1 - x0 + g * x1, b = x3 - x0 + k * x3, c = y1 - y0 + g * y1, e = y3 - y0 + k * y3
-  return (u, v) => { const w = g * u + k * v + 1; return [(a * u + b * v + x0) / w, (c * u + e * v + y0) / w] }
+  const g = d ? (sx * dy2 - dx2 * sy) / d : 0, k = d ? (dx1 * sy - sx * dy1) / d : 0
+  return [x1 - x0 + g * x1, x3 - x0 + k * x3, x0, y1 - y0 + g * y1, y3 - y0 + k * y3, y0, g, k]
 }
+const passage = (coins) => { const [a, b, x0, c, e, y0, g, k] = versCoins(coins); return (u, v) => { const w = g * u + k * v + 1; return [(a * u + b * v + x0) / w, (c * u + e * v + y0) / w] } }
 
 // Ce qu'on sait d'avance, [ligne, colonne, encre] : deux bords pleins, deux bords une case sur deux ; et le blanc autour.
 const BORDS = [], AUTOUR = []
@@ -85,15 +86,24 @@ for (let i = 0; i < N; i++) {
   if (i && i < N - 1) BORDS.push([i, N - 1, i % 2 === 1])
 }
 for (let i = -1; i <= N; i++) AUTOUR.push([-1, i], [N, i], [i, -1], [i, N])
+/** Le milieu de chacune de ces cases, à la suite : l'encre, le papier du bord, puis le blanc autour. */
+const MILIEUX = Float64Array.from([...BORDS.filter(([, , encre]) => encre), ...BORDS.filter(([, , encre]) => !encre), ...AUTOUR].flatMap(([y, x]) => [(x + 0.5) / N, (y + 0.5) / N]))
+const ENCRE = BORDS.filter(([, , encre]) => encre).length, PAPIER = BORDS.length - ENCRE
 
-/** À quel point ces quatre coins sont les siens : l'écart entre l'encre et le papier là où l'on sait, au regard de ce qui y varie. */
-function juger(image, coins) {
-  const p = passage(coins)
-  let n1 = 0, s1 = 0, q1 = 0, n0 = 0, s0 = 0, q0 = 0
-  for (const [y, x, encre] of BORDS) { const [u, v] = p((x + 0.5) / N, (y + 0.5) / N), t = point(image, u, v); if (encre) { n1++; s1 += t; q1 += t * t } else { n0++; s0 += t; q0 += t * t } }
-  for (const [y, x] of AUTOUR) { const [u, v] = p((x + 0.5) / N, (y + 0.5) / N), t = point(image, u, v); n0 += 0.5; s0 += t * 0.5; q0 += t * t * 0.5 }
-  const m1 = s1 / n1, m0 = s0 / n0
-  return (m0 - m1) / (Math.sqrt(Math.max(0, q1 / n1 - m1 * m1) + Math.max(0, q0 / n0 - m0 * m0)) + 6)
+/**
+ * À quel point ces quatre coins sont les siens : l'écart entre l'encre et le papier là où l'on sait, au regard de ce qui y varie.
+ * Une page chargée le demande un demi-million de fois : tout est écrit ici, sans rien créer en chemin.
+ */
+function juger({ g, l, h }, coins) {
+  const [a, b, x0, c, e, y0, p, q] = versCoins(coins), droite = l - 1.001, bas = h - 1.001
+  let s1 = 0, q1 = 0, s0 = 0, q0 = 0
+  for (let n = 0, m = 0; m < MILIEUX.length; n++) {
+    const u = MILIEUX[m++], v = MILIEUX[m++], w = p * u + q * v + 1, x = Math.max(0, Math.min(droite, (a * u + b * v + x0) / w)), y = Math.max(0, Math.min(bas, (c * u + e * v + y0) / w))
+    const i = x | 0, j = y | 0, dx = x - i, dy = y - j, o = j * l + i, t = (g[o] * (1 - dx) + g[o + 1] * dx) * (1 - dy) + (g[o + l] * (1 - dx) + g[o + l + 1] * dx) * dy
+    if (n < ENCRE) { s1 += t; q1 += t * t } else if (n < BORDS.length) { s0 += t; q0 += t * t } else { s0 += t * 0.5; q0 += t * t * 0.5 }
+  }
+  const n0 = PAPIER + AUTOUR.length / 2, m1 = s1 / ENCRE, m0 = s0 / n0
+  return (m0 - m1) / (Math.sqrt(Math.max(0, q1 / ENCRE - m1 * m1) + Math.max(0, q0 / n0 - m0 * m0)) + 6)
 }
 
 /** D'où partir pour la caler sur une tache : quatre sens, toute inclinaison, un peu plus grand ou plus petit. Les meilleurs d'abord. */
@@ -141,9 +151,11 @@ const ASSEZ = 3000, TROP = 20000
  */
 export function trouver(image, { assez = ASSEZ, incomplet = () => {} } = {}) {
   const { g, l, h } = image, vues = new Map(), pistes = [], petit = Math.min(l, h), une = (Math.max(l, h) * 5) / 297 / N // une case, si l'image est une page entière
-  for (const [rayon, plus] of [[petit / 60, 0], [petit / 25, 0], [petit / 25, une * 0.6], [petit / 25, une * 1.6]]) {
-    const r = Math.round(plus), encre = separer(g, l, h, Math.max(rayon < petit / 40 ? 6 : 12, Math.round(rayon)))
-    for (const b of taches(r ? epaissir(encre, l, h, r) : encre, l, h)) {
+  let encre = null
+  for (const [rayon, plus] of [[Math.max(6, Math.round(petit / 60)), 0], [Math.max(12, Math.round(petit / 25)), 0], [0, une * 0.6], [0, une * 1.6]]) {
+    if (rayon) encre = separer(g, l, h, rayon) // sinon, la même que juste avant
+    const r = Math.round(plus)
+    for (const b of taches(r ? epaissir(encre, l, h, r) : encre.slice(), l, h)) {
       const t = { x0: b.x0 + r, x1: b.x1 - r, y0: b.y0 + r, y1: b.y1 - r }, L = t.x1 - t.x0 + 1, H = t.y1 - t.y0 + 1, cote = Math.max(L, H), plein = b.n / ((L + 2 * r) * (H + 2 * r))
       if (Math.min(L, H) < 12 || cote > 600 || Math.min(L, H) < cote * 0.7 || plein < 0.2 || (plein > 0.95 && !r)) continue
       // La même tache, vue d'un passage à l'autre, ne compte qu'une fois : ses voisines sont dans la même case d'une grille, ou à côté.

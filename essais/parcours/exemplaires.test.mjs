@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test'
 import { PDFDocument, PDFName } from '../../interface/moteur-pdf/pdf-lib.min.mjs'
 import { lireCaches } from '../../interface/outils/pdf/marquer.js'
 import { contenuPage, ordres, ouvrirPdf } from '../../interface/outils/pdf/objets.js'
-import { CALQUE_RESTREINT, FICHES, PDF_PROTEGE, PDF_RESTREINT, courrier, dossierJetable, formulaire, pages } from '../exemples.mjs'
+import { CALQUE_RESTREINT, FICHES, PDF_PROTEGE, PDF_RESTREINT, courrier, dossierJetable, formulaire, pages, reimprimer } from '../exemples.mjs'
 import { coffreDe, creer } from './coffre.mjs'
 import { lancer } from './lancer.mjs'
 
@@ -51,13 +51,18 @@ const photographier = async (de, vers, rang = 0) => writeFileSync(sortie(vers), 
   let s = ''; for (const v of o) s += String.fromCharCode(v)
   return btoa(s)
 }, [readFileSync(sortie(de)).toString('base64'), rang]), 'base64'))
-/** Un PDF de quelques pages écrites, puis d'une photo prise d'un exemplaire. */
-async function numeriser(nom, photo, devant) {
+/** Un PDF de quelques pages écrites, puis de photos prises d'un exemplaire. */
+async function numeriser(nom, photos, devant) {
   const l = await PDFDocument.create()
   for (let i = 0; i < devant; i++) l.addPage([595, 842]).drawText(`Page ${i + 1}`, { x: 60, y: 700, size: 14 })
-  l.addPage([595, 842]).drawImage(await l.embedJpg(readFileSync(sortie(photo))), { x: 0, y: 0, width: 595, height: 842 })
+  const images = new Map()
+  for (const photo of [photos].flat()) { if (!images.has(photo)) images.set(photo, await l.embedJpg(readFileSync(sortie(photo)))); l.addPage([595, 842]).drawImage(images.get(photo), { x: 0, y: 0, width: 595, height: 842 }) }
   writeFileSync(sortie(nom), await l.save())
 }
+/** Répond oui à la question du dessus. */
+const oui = () => c.dans(`[...document.querySelectorAll('dialog[open]')].at(-1).querySelector('button[type=submit]').click()`)
+/** Fait un exemplaire d'un fichier de l'ordinateur. */
+const dehors = async (nom) => { await c.choisir([sortie(nom)]); await c.cliquer('[data-faire=exemplaire-dehors]') }
 
 before(async () => {
   process.env.ETABLI_COFFRE_TRAVAIL = '12'
@@ -260,6 +265,76 @@ test('un exemplaire fait d’après celui d’un autre : on est prévenu, et c�
   await photographier('emma.pdf', 'emma.jpg', 1)
   const elle = await retrouver(sortie('emma.jpg'))
   assert.ok(/Donné à Emma/.test(elle) && !/Donné à Alice/.test(elle), elle)
+})
+
+test('réimprimé par un autre programme, l’exemplaire de quelqu’un se reconnaît encore : le fichier, et ce qu’on en fait', async () => {
+  writeFileSync(sortie('alice réimprimée.pdf'), await reimprimer(readFileSync(sortie('convention - Alice.pdf'))))
+  assert.deepEqual(lireCaches(await ouvrirPdf(readFileSync(sortie('alice réimprimée.pdf')))), { numeros: [], refs: [] })
+  assert.match(await retrouver(sortie('alice réimprimée.pdf')), /Donné à Alice[^]*marque imprimée/)
+  // Fait en papier, elle porte un filigrane : c'est une image. Celle-ci est restée du texte, avec sa marque tracée.
+  writeFileSync(sortie('mandat.pdf'), await pages(['Mandat de vente', 'Suite']))
+  await dehors('mandat.pdf')
+  await donner('Alice', 'mandat alice.pdf', { imprimee: true, cachee: true, filigrane: false })
+  writeFileSync(sortie('mandat réimprimé.pdf'), await reimprimer(readFileSync(sortie('mandat alice.pdf'))))
+  await dehors('mandat réimprimé.pdf')
+  await c.quand('/déjà l’exemplaire de quelqu’un : Alice/.test(document.querySelector("#co-deja:not([hidden])")?.innerText)', 30000)
+  await donner('Zoé', 'mandat zoé.pdf', { imprimee: true, cachee: false }, { attendre: false })
+  await c.quand('document.querySelectorAll("dialog[open]").length === 2')
+  await oui()
+  await c.quand('!document.querySelector(".co-exemplaire")', 30000)
+  await photographier('mandat zoé.pdf', 'zoé.jpg')
+  const dit = await retrouver(sortie('zoé.jpg'))
+  assert.ok(/Donné à Zoé/.test(dit) && !/Donné à Alice/.test(dit), dit)
+
+  // Trois de suite : Alice, Zoé, puis Claire d'après celui de Zoé. Le scan n'a la marque de Zoé que sur une page.
+  await dehors('mandat zoé.pdf')
+  await donner('Claire', 'mandat claire.pdf', {}, { attendre: false })
+  await c.quand('document.querySelectorAll("dialog[open]").length === 2', 30000)
+  await oui()
+  await c.quand('!document.querySelector(".co-exemplaire")', 30000)
+  await photographier('mandat alice.pdf', 'mandat alice.jpg')
+  await numeriser('chaîne.pdf', ['mandat alice.jpg', 'zoé.jpg'], 0)
+  const chaine = await retrouver(sortie('chaîne.pdf'))
+  assert.ok(/Donné à Zoé[^]*Ou l’un de ceux faits d’après lui : Claire/.test(chaine) && !/Donné à Alice/.test(chaine), chaine)
+})
+
+test('un long scan : la place se choisit pendant que ses pages se lisent, et l’on peut ne pas les attendre toutes', async () => {
+  await numeriser('acte.pdf', Array(40).fill('mandat alice.jpg'), 0)
+  await dehors('acte.pdf')
+  await c.quand('document.querySelector(".co-exemplaire[open]")', 20000)
+  await e.app.evaluate(({ dialog }, ou) => { globalThis.demandee = 0; dialog.showSaveDialog = async () => { globalThis.demandee++; return { canceled: false, filePath: ou } } }, sortie('acte notaire.pdf'))
+  await c.ecrire('.co-exemplaire [name=pour]', 'Notaire')
+  await c.cliquer('.co-exemplaire button[type=submit]')
+  await c.quand('/[1-9]\\d? pages? vues? sur 40/.test(document.querySelector("#co-verif")?.innerText)', 30000)
+  assert.equal(await e.app.evaluate(() => globalThis.demandee), 1, 'la place est déjà choisie')
+  assert.deepEqual(await c.dans('[...document.querySelectorAll(".co-exemplaire form :is(input, button)")].filter((x) => !x.disabled).map((x) => x.innerText)'), ['Ne pas attendre'])
+  await c.cliquer('.co-exemplaire [data-faire=passer]')
+  // Ce qu'on savait déjà se dit quand même.
+  await c.quand('document.querySelectorAll("dialog[open]").length === 2', 5000)
+  assert.match(await c.dans(`[...document.querySelectorAll('dialog[open]')].at(-1).innerText`), /déjà la marque de celui donné à Alice/)
+  await oui()
+  await e.quand(() => existsSync(sortie('acte notaire.pdf')), 'l’exemplaire du notaire', 90000)
+  await c.quand('!document.querySelector(".co-exemplaire")')
+  await photographier('acte notaire.pdf', 'acte notaire.jpg', 20)
+  const dit = await retrouver(sortie('acte notaire.jpg'))
+  assert.ok(/Donné à Notaire/.test(dit) && !/Donné à Alice/.test(dit), dit)
+})
+
+test('donné tel quel, sans aucune marque : rien ne distingue deux personnes, et le document reste le même', async () => {
+  writeFileSync(sortie('plaquette.pdf'), await pages(['Plaquette']))
+  for (const pour of ['Hugo', 'Inès']) {
+    await dehors('plaquette.pdf')
+    await donner(pour, `plaquette ${pour}.pdf`, { imprimee: false, cachee: false, filigrane: false })
+  }
+  assert.ok(readFileSync(sortie('plaquette Hugo.pdf')).equals(readFileSync(sortie('plaquette Inès.pdf'))))
+  const tel = /tel quel à plusieurs personnes : sans marque, rien ne les distingue[^]*Donné à (Hugo[^]*Donné à Inès|Inès[^]*Donné à Hugo)/
+  assert.match(await retrouver(sortie('plaquette Hugo.pdf')), tel)
+  writeFileSync(sortie('plaquette suite.pdf'), Buffer.concat([readFileSync(sortie('plaquette Inès.pdf')), Buffer.from('\n% et autre chose\n')]))
+  assert.match(await retrouver(sortie('plaquette suite.pdf')), tel)
+  // En refaire un, marqué cette fois : personne n'a encore sa marque dessus.
+  await dehors('plaquette Hugo.pdf')
+  await donner('Jeanne', 'plaquette Jeanne.pdf', { imprimee: true, cachee: true })
+  await c.dit('L’exemplaire pour Jeanne est enregistré')
 })
 
 test('une fuite rangée au coffre comme preuve se reconnaît encore ; elle n’est pas « l’original »', async () => {

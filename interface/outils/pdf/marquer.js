@@ -44,8 +44,9 @@ function ajouter(page, ...plus) {
     fermees.add(page.node)
     const { node, doc: { context } } = page, { q, trop, calques, texte, remarque } = reste(page), ordre = (nom, n) => Array.from({ length: n }, () => PDFOperator.of(nom)), flux = (o) => context.register(context.contentStream(o))
     // Deux pages peuvent partager la même liste de contenus : ce qu'on ajoute à l'une irait sur l'autre. Chacune a d'abord la sienne.
+    // Et rien que des flux : un lecteur qui y trouve autre chose abandonne toute la page.
     const la = node.lookup(N('Contents'))
-    if (la) node.set(N('Contents'), context.obj(la instanceof PDFArray ? la.asArray() : [node.get(N('Contents'))]))
+    if (la) node.set(N('Contents'), context.obj((la instanceof PDFArray ? la.asArray() : [node.get(N('Contents'))]).filter((x) => context.lookup(x) instanceof PDFStream)))
     if (remarque) node.lookup(N('Contents')).push(flux(ordre('', 1))) // une fin de ligne : sinon la suite en ferait partie
     if (trop) { node.normalize(); node.Contents().insert(0, flux(ordre('q', trop))) }
     plus.unshift(...ordre('ET', texte ? 1 : 0), ...ordre('EMC', calques), ...ordre('Q', q))
@@ -74,19 +75,25 @@ export function poserMarques(doc, ref, places) {
 const xml = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]).replace(/[\u0000-\u0008\u000b-\u001f]/g, '')
 const heure = (d) => `${d.toISOString().slice(0, 19)}Z`
 const MM = 'http://ns.adobe.com/xap/1.0/mm/'
+/** Chaque balise d'un texte XML, avec ses attributs ; les remarques et le reste se passent. */
+const BALISES = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<(\/?)([\w:.-]+)((?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g
 /** Les métadonnées que le fichier avait déjà, avec le numéro en plus ; null si elles ne se lisent pas. */
 function completer(doc, numero) {
   const flux = doc.catalog.lookup(N('Metadata'))
   let t
   try { t = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(flux instanceof PDFRawStream ? decodePDFRawStream(flux).decode() : flux.getContents()) } catch { return null }
   // Le champ y est peut-être déjà, sous un préfixe ou un autre, écrit de trois façons : le premier prend le numéro, les autres s'en vont.
-  let mis = false
-  const prendre = (quoi) => (mis ? '' : (mis = true, quoi))
-  for (const [, p] of t.matchAll(/\bxmlns:([\w-]+)\s*=\s*["']http:\/\/ns\.adobe\.com\/xap\/1\.0\/mm\/["']/g)) {
-    t = t.replace(new RegExp(`<${p}:InstanceID(?:\\s[^>]*?)?(?:/>|>[^<]*</${p}:InstanceID\\s*>)`, 'g'), () => prendre(`<${p}:InstanceID>uuid:${numero}</${p}:InstanceID>`))
-      .replace(new RegExp(`\\s${p}:InstanceID\\s*=\\s*("[^"]*"|'[^']*')`, 'g'), () => prendre(` ${p}:InstanceID="uuid:${numero}"`))
+  // Seulement celui du document, tout en haut : InDesign y range aussi ceux des images qu'on y a placées.
+  const champs = new Set([...t.matchAll(/\bxmlns:([\w-]+)\s*=\s*["']http:\/\/ns\.adobe\.com\/xap\/1\.0\/mm\/["']/g)].map(([, p]) => `${p}:InstanceID`)), pile = [], autres = []
+  const est = (i, nom) => pile.at(i)?.split(':').at(-1) === nom
+  for (const { index, 0: tout, 1: ferme, 2: nom, 3: attributs, 4: vide } of t.matchAll(BALISES)) {
+    if (!nom) continue
+    if (ferme) { pile.pop(); continue }
+    if (champs.has(nom) && est(-1, 'Description') && est(-2, 'RDF')) { const fin = vide ? index + tout.length : t.indexOf('>', t.indexOf(`</${nom}`, index)) + 1; if (fin > index) autres.push([index, fin, `<${nom}>uuid:${numero}</${nom}>`]) }
+    if (nom.split(':').at(-1) === 'Description' && est(-1, 'RDF')) for (const a of attributs.matchAll(/\s+([\w:.-]+)\s*=\s*(?:"[^"]*"|'[^']*')/g)) if (champs.has(a[1])) { const la = index + 1 + nom.length + a.index; autres.push([la, la + a[0].length, ` ${a[1]}="uuid:${numero}"`]) }
+    if (!vide) pile.push(nom)
   }
-  if (mis) return t
+  if (autres.length) return autres.reduceRight((x, [de, a, quoi], i) => x.slice(0, de) + (i ? '' : quoi) + x.slice(a), t)
   const fin = t.lastIndexOf('</rdf:RDF>'), pour = /\brdf:about\s*=\s*("[^"]*"|'[^']*')/.exec(t)?.[1] ?? '""'
   if (fin < 0) return null
   return `${t.slice(0, fin)}<rdf:Description rdf:about=${pour} xmlns:xmpMM="${MM}"><xmpMM:InstanceID>uuid:${numero}</xmpMM:InstanceID></rdf:Description>\n${t.slice(fin)}`
@@ -133,30 +140,69 @@ export function lireCaches(doc) {
   }
   return { numeros: [...numeros].slice(0, 200), refs: [...refs].slice(0, 200) }
 }
+/** Ce qui finit un tracé. */
+const PEINT = new Set(['f', 'F', 'f*', 'B', 'B*', 'b', 'b*', 'S', 's', 'n'])
+/** Quatre côtés droits, le long des axes : en refaisant une page, beaucoup de programmes écrivent ainsi un rectangle. null si ce n'en est pas un. */
+function enRectangle(p) {
+  if (p.length !== 4 && p.length !== 5) return null
+  const [x, y] = [0, 1].map((i) => p.map((q) => q[i])), [x0, x1, y0, y1] = [Math.min(...x), Math.max(...x), Math.min(...y), Math.max(...y)], [l, h] = [x1 - x0, y1 - y0], peu = Math.min(l, h) / 20
+  if (!(peu > 0)) return null
+  const coins = p.map(([a, b]) => { const [u, v] = [Math.round((a - x0) / l), Math.round((b - y0) / h)]; return Math.abs(a - x0 - u * l) < peu && Math.abs(b - y0 - v * h) < peu ? u + 2 * v : NaN })
+  return new Set(coins.slice(0, 4)).size === 4 && coins.every((c, i) => c >= 0 && c === (i === 4 ? coins[0] : c) && (i > 2 || [1, 2].includes(c ^ coins[i + 1]))) ? [x0, y0, l, h] : null
+}
+/** Assez de points d'image, en tout, pour qu'une marque photographiée ou numérisée s'y lise. */
+const ASSEZ = 20000
 /**
- * Ce que montrent les pages, sans les dessiner : les marques imprimées, telles qu'on les a tracées ; et les pages qui ont une image,
- * où une marque photographiée ou numérisée peut se trouver.
+ * Ce que montrent les pages, sans les dessiner : les marques imprimées, telles qu'on les a tracées ou qu'un autre programme les a
+ * réécrites ; et les pages faites d'images, d'un seul morceau ou de plusieurs, où une marque photographiée ou numérisée peut se trouver.
  * @returns {{ dessinees: string[], images: number[] }}
  */
 export function parcourirPages(doc) {
-  const dessinees = new Set(), images = new Set(), dit = (x, nom) => x.dict.lookup(N(nom)), nombre = (x) => (x instanceof PDFNumber ? x.asNumber() : 0)
-  for (const [n, page] of doc.getPages().entries()) {
-    const parcourir = (octets, ressources, profondeur) => {
-      let suite = []
-      const clore = () => { const ref = suite.length > 11 && suite.length < 73 ? lireDessin(suite) : null; if (ref) dessinees.add(ref); suite = [] }
-      for (const [ordre, donnes] of ordres(octets)) {
-        if (ordre === 're' && donnes.length > 3) { if (suite.length < 100) suite.push(donnes.slice(-4)); continue }
-        clore()
-        const x = ordre === 'Do' && ressources?.lookup(N('XObject'))?.lookup?.(N(String(donnes.at(-1))))
+  const dit = (x, nom) => x.dict.lookup(N(nom)), nombre = (x) => (x instanceof PDFNumber ? x.asNumber() : 0), dessinees = new Set(), images = [], connus = new Map()
+  const lire = (octets, ressources, profondeur) => {
+    const marques = new Set()
+    // Le tracé en cours : ses rectangles, et les points de son dernier morceau.
+    let combien = 0, rectangles = [], points = []
+    const morceau = () => { const r = enRectangle(points); if (r && rectangles.length < 100) rectangles.push(r); points = [] }
+    for (const [ordre, donnes] of ordres(octets)) {
+      if (ordre === 're') { morceau(); if (rectangles.length < 100) rectangles.push(donnes.slice(-4)) }
+      else if (ordre === 'm') { morceau(); points = [donnes.slice(-2)] }
+      else if (ordre === 'l' || ordre === 'c' || ordre === 'v' || ordre === 'y') { if (points.length < 6) points.push(ordre === 'l' ? donnes.slice(-2) : [NaN, NaN]) }
+      else if (ordre === 'h') morceau()
+      else if (PEINT.has(ordre)) {
+        morceau()
+        const ref = rectangles.length > 11 && rectangles.length < 73 ? lireDessin(rectangles) : null
+        if (ref) marques.add(ref)
+        rectangles = []
+      } else if (ordre === 'EI') combien += [['W', 'Width'], ['H', 'Height']].map((noms) => +donnes[donnes.findIndex((x) => noms.includes(x)) + 1] || 0).reduce((a, b) => a * b)
+      else if (ordre === 'Do') {
+        const x = ressources?.lookup(N('XObject'))?.lookup?.(N(String(donnes.at(-1))))
         if (!(x instanceof PDFStream)) continue
-        if (dit(x, 'Subtype') === N('Image')) { if (nombre(dit(x, 'Width')) * nombre(dit(x, 'Height')) > 20000) images.add(n) }
-        else if (profondeur < 10) { const r = dit(x, 'Resources'); parcourir(contenu(x), r instanceof PDFDict ? r : ressources, profondeur + 1) }
+        if (dit(x, 'Subtype') === N('Image')) { combien += nombre(dit(x, 'Width')) * nombre(dit(x, 'Height')); continue }
+        const y = lireForme(x, ressources, profondeur + 1)
+        combien += y.combien
+        for (const ref of y.marques) marques.add(ref)
       }
-      clore()
     }
-    try { parcourir(contenuPage(page), page.node.Resources(), 0) } catch { images.add(n) } // illisible ici, elle l'est peut-être à l'écran
+    return { marques, combien }
   }
-  return { dessinees: [...dessinees].slice(0, 200), images: [...images] }
+  /** Un même dessin sert souvent à toutes les pages, un papier à en-tête par exemple : il ne se lit qu'une fois. */
+  const lireForme = (x, ressources, profondeur) => {
+    const r = dit(x, 'Resources') instanceof PDFDict ? dit(x, 'Resources') : ressources, la = connus.get(x) ?? connus.set(x, new Map()).get(x)
+    if (!la.has(r)) {
+      la.set(r, { marques: [], combien: 0 }) // s'il se contient lui-même
+      la.set(r, profondeur > 20 ? ILLISIBLE : essayer(() => lire(contenu(x), r, profondeur)))
+    }
+    return la.get(r)
+  }
+  // Ce qui ne se lit pas ici se lit peut-être à l'écran.
+  const ILLISIBLE = { marques: [], combien: Infinity }, essayer = (faire) => { try { return faire() } catch { return ILLISIBLE } }
+  for (const [n, page] of doc.getPages().entries()) {
+    const { marques, combien } = essayer(() => lire(contenuPage(page), page.node.Resources(), 0))
+    for (const ref of marques) dessinees.add(ref)
+    if (combien > ASSEZ) images.push(n)
+  }
+  return { dessinees: [...dessinees].slice(0, 200), images }
 }
 const latinHexa = (o) => [...o].map((x) => x.toString(16).padStart(2, '0')).join('')
 

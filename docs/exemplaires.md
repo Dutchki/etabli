@@ -37,7 +37,7 @@ Mesuré sur des pages abîmées par le calcul : encre qui s'étale, photocopies 
 
 - **Réduite à l'impression** : à 84 % de sa taille, elle se reconnaît encore dans les treize cas essayés. À deux pages par feuille (71 %), elle se perd souvent sur un scan à 100 points par pouce ou une photo de messagerie.
 - **Se tromper de personne** : l'accord va de 0 à 1. À sa taille normale, la bonne référence n'est jamais descendue sous 0,83. Deux références différentes, sur cinq milliards de paires comparées, ne se ressemblent jamais à plus de 0,66. Établi affirme à partir de 0,68, et dit « peut-être » de 0,58 à 0,68.
-- **Un PDF qui n'a pas été imprimé** se lit d'un coup : la marque y est encore tracée comme Établi l'a fait, même après Ghostscript. Un scan ou une photo se lit page par page, une à six secondes chacune, jusqu'à ce qu'une marque dise sûrement à qui il est ; « Arrêter » donne ce qui est trouvé jusque-là. Sur une page très chargée, Établi regarde d'abord près des bords, et dit s'il n'a pas pu tout regarder.
+- **Un PDF qui n'a pas été imprimé** se lit d'un coup : la marque y est encore tracée, même si un autre programme a refait la page : Ghostscript, LibreOffice, Inkscape, MuPDF, Chromium, ou l'impression « en PDF » de GNOME. Un scan ou une photo se lit page par page, une seconde ou deux chacune, jusqu'à ce qu'une marque dise sûrement à qui il est ; « Arrêter » donne ce qui est trouvé jusque-là. Sur une page très chargée, Établi regarde d'abord près des bords, et dit s'il n'a pas pu tout regarder.
 - **Si l'œil lit encore les chiffres**, tapez-les : un « ? » remplace ceux qui manquent, et un ou deux chiffres mal lus donnent les plus proches.
 
 ## La référence cachée
@@ -48,7 +48,7 @@ Un numéro au hasard dans l'identité du fichier et dans ses métadonnées, que 
 | --- | --- |
 | Renommé, envoyé, protégé, réuni à d'autres (qpdf, pdftk, pdfunite, MuPDF) | Oui |
 | Allégé par Ghostscript, qu'emploient beaucoup d'outils qui allègent | Oui, sur les pages |
-| Réécrit par LibreOffice, ou « imprimé en PDF » depuis le lecteur de GNOME | Non |
+| Réécrit par LibreOffice, ou « imprimé en PDF » depuis le lecteur de GNOME | Non ; la petite marque, si |
 | Imprimé, photographié, capturé à l'écran | Non : c'est le rôle de la marque |
 
 Qui sait ce qu'il cherche peut l'effacer. Elle répond à une fuite ordinaire, pas à quelqu'un qui nettoie le fichier exprès.
@@ -58,7 +58,8 @@ Qui sait ce qu'il cherche peut l'effacer. Elle répond à une fuite ordinaire, p
 - **Quel exemplaire, pas qui.** Il a pu être transféré, volé, ou photographié chez celui à qui vous l'aviez donné. C'est un point de départ, pas une preuve contre quelqu'un.
 - **Un coin coupé n'a plus de marque.** Qui sait qu'elle est là peut l'enlever. Le filigrane résiste mieux, parce qu'il faut retoucher toute la page. Rien ne résiste à tout.
 - **Un fichier retrouvé n'est jamais dit « intact »** s'il a changé. Ce qu'un logiciel ajoute à la fin d'un PDF peut remplacer ce qui s'affiche : Établi dit combien il y en a, et garde l'original à comparer.
-- **D'après l'exemplaire d'un autre**, un exemplaire porte les deux marques. Établi regarde toutes ses pages, prévient avant, puis répond toujours le dernier fait. Si seule la première marque se lit encore, il nomme les deux ; et si le premier a été effacé du coffre, il dit qui a eu le suivant.
+- **D'après l'exemplaire d'un autre**, un exemplaire porte les deux marques. Établi regarde ce que le document porte pendant que vous remplissez la fenêtre, prévient avant de le faire, puis répond toujours le dernier fait. Si seule la première marque se lit encore, il nomme les deux ; et si le premier a été effacé du coffre, il dit qui a eu le suivant.
+- **Un très long scan demande du temps** : une centaine de pages, plus d'une minute. « Ne pas attendre » continue avec ce qui est déjà lu. S'il manquait une marque, le fichier retrouvé en montrerait deux : Établi nomme les deux personnes, la plus récente d'abord.
 - **Il faut le coffre.** Un exemplaire effacé de sa corbeille n'est plus qu'un numéro sans nom.
 
 ## Votre signature

@@ -25,8 +25,15 @@ const PATIENCE = { patience: 60000, attendu: true }
 const depart = (avant, prudent) => ({ imprimee: avant?.imprimee ?? true, cachee: avant?.cachee ?? true, filigrane: !!prudent })
 const choix = (liste, coche) => liste.map(([id, titre, dit]) => html`<label class="as-case co-choix"><input type="checkbox" name="${id}" ${coche[id] ? 'checked' : ''}><span><b>${titre}</b><small>${dit}</small></span></label>`)
 const sur = (x) => x.comment !== 'ressemble'
+/** Le fichier lui-même, tel qu'on l'avait donné, ou avec quelque chose à la suite. */
+const tel = (x) => x.comment === 'exact' || x.comment === 'suite'
 
 // ---------- à qui est ce fichier ? ----------
+/** Pour regarder une longue liste sans attendre la fin : son début, son milieu, ses quarts, de plus en plus serré. */
+function etaler(l) {
+  const bits = Math.ceil(Math.log2(l.length || 1)), envers = (i) => { let j = 0; for (let k = 0; k < bits; k++) j |= ((i >> k) & 1) << (bits - 1 - k); return j }
+  return Array.from({ length: 2 ** bits }, (_, i) => envers(i)).filter((i) => i < l.length).map((i) => l[i])
+}
 /**
  * Regarde un fichier : lui-même, ce qu'il cache, puis ses pages une à une. S'arrête dès qu'une marque dit sûrement à qui il est ;
  * avec `tout`, va au bout, et réunit ce que chaque page porte.
@@ -42,51 +49,54 @@ async function chercherDans({ octets, type, nom }, { avance = () => {}, arret = 
   if (r.siens.length && !tout) return r
   const v = visionneuse(document.body, { cache: true }), demande = (m, reponse) => Promise.race([v.demander(m, reponse, undefined, PATIENCE), arret])
   const vus = new Map(r.siens.map((x) => [x.id, x])), inconnues = new Map()
-  /** Garde la meilleure preuve de chacun. */
+  /** Garde la meilleure preuve de chacun ; rend ceux qui sont sûrs. */
   const noter = ({ siens, inconnues: autres }, page) => {
     for (const x of siens) { const la = vus.get(x.id); if (!la || (!sur(la) && (sur(x) || x.accord > la.accord))) vus.set(x.id, { ...x, page }) }
     for (const x of autres) inconnues.set(x.ref, x)
+    return siens.filter(sur)
   }
+  // Un exemplaire fait d'après un autre se départage à sa marque : tant qu'il peut être l'un ou l'autre (`aussi`), on lit la suite.
+  const assez = (certains) => !tout && certains.length > 0 && !certains.some((x) => x.aussi), rendre = (x, certains, page) => ({ ...r, siens: certains.map((y) => ({ ...y, page })), inconnues: x.inconnues })
   try {
     avance('ouverture')
     const { pages, images, ...porte } = await demande({ sorte: 'trouve', octets, type, nom }, 'trouve')
     r.pages = pages
-    // D'abord ce que le fichier dit sans qu'on le dessine ; puis avec chaque page. Un exemplaire fait d'après un autre se départage à
-    // sa marque : tant qu'il peut être l'un ou l'autre (`aussi`), on lit la suite. Pour en faire un exemplaire, seules comptent les
-    // pages qui ont une image : ailleurs, une marque est encore tracée comme nous l'avons fait, et on vient de la lire.
-    for (const n of [-1, ...(tout ? images : Array.from({ length: pages }, (_, i) => i))]) {
-      let lues = []
-      if (n >= 0) {
-        avance(pages > 1 ? `page ${n + 1} sur ${pages}` : 'lecture')
-        try {
-          const p = await demande({ sorte: 'page', n, vite: tout }, 'page')
-          lues = p.lues
-          if (p.partielle) r.partielles.push(n + 1)
-        } catch (e) { if (e.code) throw e; r.ratees.push(n + 1); continue }
-        r.lues++
-      }
-      const x = await gardien('identifier', { ...porte, lues }), certains = x.siens.filter(sur)
-      if (!tout && certains.length && !certains.some((y) => y.aussi)) return { ...r, siens: certains.map((y) => ({ ...y, page: n + 1 })), inconnues: x.inconnues }
-      noter(x, n + 1)
+    // D'abord ce que le fichier dit sans qu'on le dessine.
+    const dit = await gardien('identifier', porte), connus = noter(dit, 0)
+    if (assez(connus)) return rendre(dit, connus, 0)
+    // Puis ses pages. Quand ses marques tracées viennent de se lire, ou pour en faire un exemplaire, il ne reste à voir que celles qui
+    // ont une image ; et quelques autres, étalées, au cas où un programme aurait refait la marque d'une façon qu'on ne connaît pas.
+    const toutes = Array.from({ length: pages }, (_, i) => i), courte = tout || connus.length > 0
+    const liste = courte ? [...etaler(images), ...etaler(toutes.filter((n) => !images.includes(n))).slice(0, 6)] : toutes
+    for (const [i, n] of liste.entries()) {
+      avance(pages < 2 ? 'lecture' : courte ? `${pluriel(i, 'page vue', 'pages vues')} sur ${liste.length}` : `page ${n + 1} sur ${pages}`)
+      let p
+      try { p = await demande({ sorte: 'page', n, vite: tout && liste.length > 12 }, 'page') } catch (e) { if (e.code) throw e; r.ratees.push(n + 1); continue }
+      if (p.partielle) r.partielles.push(n + 1)
+      r.lues++
+      const x = await gardien('identifier', { ...porte, lues: p.lues }), certains = noter(x, n + 1)
+      if (assez(certains)) return rendre(x, certains, n + 1)
     }
   } catch (e) {
     // Ce qu'on savait déjà reste vrai ; mais on dit qu'on n'est pas allé au bout.
     if (e.code !== 'arret' && !vus.size && !r.original && !r.lues) throw e
     r.coupe = e.message
   } finally { v.retirer() }
-  const l = [...vus.values()], certains = l.filter(sur)
+  // D'une page à l'autre aussi, c'est le dernier fait qui parle : il porte la marque de celui dont il vient.
+  const tous = [...vus.values()], l = tous.filter((x) => !tous.some((y) => y !== x && sur(y) && y.deja.includes(x.ref))), certains = l.filter(sur)
   return { ...r, siens: !tout && certains.length ? certains : l, inconnues: [...inconnues.values()] }
 }
 
 const portes = new Map()
 /**
- * Ce que porte déjà un document dont on va faire un exemplaire : { siens, refs }. Toutes ses pages sont lues, pendant qu'on remplit
- * la fenêtre ; un document du coffre ne l'est qu'une fois, tant que le coffre reste ouvert.
+ * Ce que porte déjà un document dont on va faire un exemplaire : { siens, refs }. Ses pages sont lues pendant qu'on remplit la
+ * fenêtre ; un document du coffre ne l'est qu'une fois, tant que le coffre reste ouvert. Un exemplaire sans aucune marque n'y est
+ * pas : le document qu'on a donné tel quel est resté le même pour tout le monde.
  */
 async function porteDeja(d, options) {
   const la = d.source && portes.get(d.source)
   if (la) return la
-  const r = await chercherDans(d, { ...options, tout: true }), siens = r.siens.filter(sur), x = { siens, refs: [...new Set([...siens.flatMap((y) => [y.ref, ...y.deja]), ...r.inconnues.map((y) => y.ref)])] }
+  const r = await chercherDans(d, { ...options, tout: true }), siens = r.siens.filter((x) => sur(x) && (x.marques.imprimee || x.marques.cachee || x.marques.filigrane)), x = { siens, refs: [...new Set([...siens.flatMap((y) => [y.ref, ...y.deja]), ...r.inconnues.map((y) => y.ref)])] }
   if (d.source && !r.coupe) portes.set(d.source, x)
   return x
 }
@@ -116,10 +126,10 @@ export async function faireExemplaire(d, { rafraichir, fini = () => {} }) {
     vu = await v.demander({ sorte: 'examiner', octets: d.octets, type: d.type, nom: d.nom }, 'examine', undefined, PATIENCE)
   } catch (e) { enCreation = false; v.retirer(); fini(); throw e } finally { fait() }
   // D'après l'exemplaire de quelqu'un ? Celui-ci porterait les deux marques : mieux vaut le savoir avant.
-  let direVerif = () => {}, lacher
+  let avancee = 'un instant', direVerif = () => {}, lacher
   const arret = new Promise((_ok, ko) => { lacher = () => ko(Object.assign(new Error('Fermée.'), { code: 'arret' })) })
   arret.catch(() => {})
-  const porte = porteDeja(d, { arret, avance: (t) => direVerif(t) }).catch(() => ({ siens: [], refs: [] }))
+  const porte = porteDeja(d, { arret, avance: (t) => { avancee = t; direVerif() } }).catch(() => ({ siens: [], refs: [] }))
   const f = document.createElement('dialog'), coche = depart(p.marques, d.prudent)
   f.className = 'as-fenetre et-question co-exemplaire'
   f.setAttribute('aria-labelledby', 'co-exemplaire')
@@ -140,11 +150,12 @@ export async function faireExemplaire(d, { rafraichir, fini = () => {} }) {
   const suivre = () => { $('#co-apercu', f).hidden = !form.imprimee.checked; $('#co-pareils', f).hidden = form.imprimee.checked || form.cachee.checked; $('[name=filigrane] + span b', f).textContent = `Un filigrane « ${filigrane()} »` }
   suivre()
   form.addEventListener('input', suivre)
-  porte.then(({ siens }) => { if (siens.length) { const n = $('#co-deja', f); poser(n, html`<b>Ce fichier est déjà l’exemplaire de quelqu’un : ${noms(siens)}.</b> Celui-ci porterait les deux marques. Partez plutôt de l’original, si vous l’avez.`); n.hidden = false } })
+  let porteLu = false
+  porte.then(({ siens }) => { porteLu = true; if (siens.length) { const n = $('#co-deja', f); poser(n, html`<b>Ce fichier est déjà l’exemplaire de quelqu’un : ${noms(siens)}.</b> Celui-ci porterait les deux marques. Partez plutôt de l’original, si vous l’avez.`); n.hidden = false } })
   // Elle se ferme tant que rien n'est fait, même pendant la préparation ; pas au moment où l'exemplaire entre au coffre et en sort.
   let enCours = false, ecrit = false
   const fermer = () => { if (!ecrit) f.close() }
-  boutons(f, { fermer })
+  boutons(f, { fermer, passer: () => lacher() })
   f.addEventListener('cancel', (e) => { if (ecrit) e.preventDefault() })
   f.addEventListener('close', () => { enCreation = false; lacher(); v.retirer(); f.remove(); fini() })
   form.addEventListener('submit', async (e) => {
@@ -154,18 +165,29 @@ export async function faireExemplaire(d, { rafraichir, fini = () => {} }) {
     if (!pour) return
     enCours = true
     dit.className = 'co-etat'
-    direVerif = (t) => { dit.textContent = `Vérification de ce qu’il porte déjà : ${t}…` }
-    direVerif('un instant')
-    try {
+    dit.textContent = ''
+    /** Ce qu'il porte déjà, une fois qu'on sait et qu'on est d'accord ; null si on renonce. */
+    const continuer = async () => {
+      if (!porteLu) {
+        // Un long scan demande plus de temps qu'il n'en faut pour remplir la fenêtre : on peut ne pas l'attendre.
+        poser(dit, html`Vérification de ce qu’il porte déjà : <span id="co-verif">${avancee}</span>… <button class="et-lien" type="button" data-faire="passer">Ne pas attendre</button>`)
+        direVerif = () => { const ou = $('#co-verif', dit); if (ou) ou.textContent = avancee }
+      }
       const { siens, refs } = await porte
-      direVerif = () => {}
-      if (!f.open) return // fermée pendant ce temps
       dit.textContent = ''
-      if (siens.length && !await confirmer({ titre: 'Continuer avec un exemplaire', texte: [`Ce fichier porte déjà la marque de celui donné à ${noms(siens)}.`, 'Celui que vous allez faire portera les deux. S’il reparaît, le coffre saura les départager, mais pas un simple lecteur de codes.'], oui: 'Continuer quand même' })) return
+      if (!f.open) return null // fermée pendant ce temps
+      return !siens.length || await confirmer({ titre: 'Continuer avec un exemplaire', texte: [`Ce fichier porte déjà la marque de celui donné à ${noms(siens)}.`, 'Celui que vous allez faire portera les deux. S’il reparaît, le coffre saura les départager, mais pas un simple lecteur de codes.'], oui: 'Continuer quand même' }) ? refs : null
+    }
+    try {
+      // Ce qui est déjà su se demande d'abord ; sinon, la place se choisit pendant que la vérification avance.
+      let refs = porteLu ? await continuer() : null
+      if (porteLu && !refs) return
       if (c.signature && !p.signature) { p.signature = await creerSignature(); if (!p.signature) return }
       const propose = nomPour(d.nom, pour), ou = await demander('ou', propose.nom, { sauf: d.chemin ?? null })
       if (!ou) return
       for (const x of form.elements) x.disabled = true
+      refs ??= await continuer()
+      if (!refs) return
       dit.textContent = 'Préparation…'
       // Le titre du PDF est le nom choisi pour lui, pas celui du document dans le coffre ; et il ne dit pas à qui il est.
       const { chemin } = ou, nom = chemin.split('/').at(-1), titre = nom.replace(/\.pdf$/i, '').replace(propose.plus || '\0', ''), marques = { imprimee: c.imprimee, cachee: c.cachee, filigrane: c.filigrane }
@@ -240,7 +262,7 @@ const COMMENT = {
 const trouve = (x, pages = 1) => html`<li class="et-ligne" data-id="${x.id}"><button class="et-ligne__texte" type="button" data-faire="ouvrir-exemplaire"><b>${x.comment === 'ressemble' ? 'Peut-être donné à' : 'Donné à'} ${x.pour}</b><span class="co-entier"><span class="co-reference">${enClair(x.ref)}</span> · ${x.de}, ${le(x.le)}${x.supprime && ' · dans la corbeille'}</span>${x.comment && html`<span class="co-entier">${COMMENT[x.comment](x, pages)}${x.aussi && ` Ou l’un de ceux faits d’après lui : ${x.aussi.join(', ')}.`}</span>`}</button></li>`
 /** Ce qu'on peut dire d'un fichier regardé. */
 function bilan({ siens, inconnues, original, pages, lues, ratees, partielles, coupe }) {
-  const surs = siens.length > 0 && siens.every((x) => sur(x) && !x.aussi), liste = (l) => (l.length > 1 ? `Les pages ${l.slice(0, 12).join(', ')}${l.length > 12 ? '…' : ''}` : `La page ${l[0]}`)
+  const surs = siens.length > 0 && siens.every((x) => sur(x) && !x.aussi), plusieurs = siens.length > 1 && siens.every(sur), liste = (l) => (l.length > 1 ? `Les pages ${l.slice(0, 12).join(', ')}${l.length > 12 ? '…' : ''}` : `La page ${l[0]}`)
   const effacees = inconnues.filter((x) => x.venus.length), autres = inconnues.filter((x) => !x.venus.length), rien = !siens.length && !inconnues.length
   // Ce qui n'a pas été lu ne compte que si la réponse n'est pas déjà sûre.
   const reste = !surs && [
@@ -248,8 +270,8 @@ function bilan({ siens, inconnues, original, pages, lues, ratees, partielles, co
     ratees.length > 0 && `${liste(ratees)} ne se ${ratees.length > 1 ? 'lisent' : 'lit'} pas.`, partielles.length > 0 && `${liste(partielles)} ${partielles.length > 1 ? 'sont trop chargées pour être lues' : 'est trop chargée pour être lue'} en entier : prenez de plus près le coin où serait la marque.`,
   ].filter(Boolean).join(' ')
   return html`${original && (rien && !reste ? html`<p>C’est « ${original} », tel que le coffre le garde. Il ne porte aucune marque : c’est l’original, et non un exemplaire donné à quelqu’un.</p>` : html`<p>Ce fichier est aussi dans le coffre, sous le nom « ${original} ».</p>`)}
-    ${siens.length > 1 && siens.every(sur) && html`<p>${siens.every((x) => x.comment === 'exact') ? 'Vous l’avez donné tel quel à plusieurs personnes : sans marque, rien ne les distingue.' : 'Il porte plusieurs marques : ses pages viennent de plusieurs exemplaires.'}</p>`}
-    ${siens.length > 0 && html`<ul class="et-liste">${siens.map((x) => trouve(x, pages))}</ul>`}
+    ${plusieurs && html`<p>${siens.every(tel) ? 'Vous l’avez donné tel quel à plusieurs personnes : sans marque, rien ne les distingue.' : 'Il porte plusieurs marques. Ou bien ses pages viennent de plusieurs exemplaires ; ou bien l’un a été fait d’après l’autre, et c’est le plus récent qui a reparu.'}</p>`}
+    ${siens.length > 0 && html`<ul class="et-liste">${(plusieurs ? [...siens].sort((a, b) => (a.le < b.le ? 1 : -1)) : siens).map((x) => trouve(x, pages))}</ul>`}
     ${effacees.map((x) => html`<p>Il porte la référence d’un exemplaire effacé de ce coffre, <span class="co-reference">${enClair(x.ref)}</span>. Celui de ${x.venus.join(', ')} a été fait d’après lui : c’est peut-être ${x.venus.length > 1 ? 'l’un d’eux' : 'le sien'}.</p>`)}
     ${autres.length > 0 && html`<p>${autres.length > 1 ? 'Il porte des références qui ne sont pas' : 'Il porte une référence qui n’est pas'} de ce coffre : <span class="co-reference">${autres.map((x) => enClair(x.ref)).join(', ')}</span>.</p>`}
     ${reste && html`<p>${reste}${rien && ' Rien ne lui correspond jusque-là.'}</p>`}
@@ -321,6 +343,7 @@ export const ouvrirExemplaire = uneSeule(async (id, { rafraichir }) => {
     enregistrer: async (quoi) => {
       if (quoi.has('pour') && !f.pour.value.trim()) { f.pour.value = x.pour; message('Il faut un nom : celui d’avant reste.') }
       Object.assign(x, await gardien('corrigerExemplaire', id, Object.fromEntries([...quoi].map((k) => [k, f[k].value]))))
+      portes.clear() // des noms y sont gardés
       await rafraichir()
     },
   })
