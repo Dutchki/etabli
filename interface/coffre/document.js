@@ -56,6 +56,7 @@ export const ouvrirDocument = uneSeule(async (id, { docs, rafraichir }) => {
   let v = null, rendre = null
   const { change, bientot, garder, fermer } = tenir(d, {
     dit,
+    partie: () => v?.retirer(),
     enregistrer: async (quoi) => {
       const c = Object.fromEntries(new FormData(f))
       if (!c.nom.trim()) c.nom = doc.nom
@@ -109,11 +110,11 @@ export const ouvrirDocument = uneSeule(async (id, { docs, rafraichir }) => {
     prouver: tenter(async () => { await garder(); d.close(); await prouver(id, rafraichir) }),
     preuve: tenter(() => sortirPreuve(id, doc.nom, doc.preuve)),
     sortir: tenter(async () => {
-      const chemin = await demander('ou', doc.nom)
-      if (!chemin) return
       await garder()
-      const r = await gardien('exporter', id, chemin)
-      sorti(chemin, r.nom)
+      const ou = await demander('ou', doc.nom)
+      if (!ou) return
+      const r = await gardien('exporter', id, ou)
+      sorti(ou.chemin, r.nom)
     }),
     ailleurs: tenter(async () => { await gardien('montrerAilleurs', id); message('Une copie en lecture seule s’ouvre. Elle disparaîtra quand le coffre se verrouillera.') }),
     jeter: tenter(async () => {
@@ -125,6 +126,5 @@ export const ouvrirDocument = uneSeule(async (id, { docs, rafraichir }) => {
     }),
   })
   donnes().catch(() => {})
-  d.addEventListener('close', () => v?.retirer())
   d.showModal()
 })

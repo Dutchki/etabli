@@ -40,6 +40,8 @@ async function suivre() {
 let dehors = null // la ligne de la fenêtre
 /** Ce que la fenêtre ne peut pas dire d'un document : qu'il est l'exemplaire de quelqu'un, qu'il a sa preuve, ni depuis quand il est là. */
 const ORDINAIRE = { exemplaire: null, preuve: null, ajoute: undefined }
+/** Où enregistrer, tel que la fenêtre l'a demandé (« ou », dans fenetre.js) : { chemin, remplacer }. */
+const place = (p) => [String(p.chemin), { remplacer: p.remplacer === true }]
 
 const actions = {
   existe: () => Coffre.existe(racine),
@@ -57,7 +59,7 @@ const actions = {
   ajouter: (chemin, champs) => coffre.ajouter({ ...champs, ...ORDINAIRE, chemin: String(chemin) }),
   ecrire: (nom, octets, champs) => coffre.ajouter({ ...champs, ...ORDINAIRE, nom: String(nom), octets: Buffer.from(octets) }),
   lire: (id) => coffre.lire(id),
-  exporter: (id, chemin) => coffre.exporter(id, String(chemin)),
+  exporter: (id, p) => coffre.exporter(id, ...place(p)),
   modifier: (id, champs) => coffre.modifier(id, champs),
   classer: (liste) => coffre.classer(liste),
   remplacer: (id, octets, champs) => coffre.remplacer(id, Buffer.from(octets), champs),
@@ -72,10 +74,10 @@ const actions = {
     const c = String(chemin), s = await stat(c).catch((e) => { throw new Error(e.code === 'ENOENT' ? 'Ce fichier n’est plus là : il a été déplacé, renommé ou supprimé.' : 'Établi n’a pas le droit de lire ce fichier.') })
     if (!s.isFile()) throw new Error('Un dossier ne se regarde pas d’un coup : choisissez un fichier.')
     if (s.size > MONTRABLE) throw new Error('Ce fichier est trop gros : 200 Mo au plus.')
-    return { nom: basename(c), type: typeDe(c), octets: await readFile(c) }
+    return { nom: basename(c), type: typeDe(c), octets: await readFile(c).catch(() => { throw new Error('Établi n’a pas le droit de lire ce fichier.') }) }
   },
   preparerExemplaire: () => exemplaires.preparer(),
-  sortirExemplaire: (x) => exemplaires.sortir({ ...x, chemin: String(x.chemin) }),
+  sortirExemplaire: (p, x) => exemplaires.sortir({ ...x, chemin: String(p.chemin), remplacer: p.remplacer === true }),
   exemplaires: (options) => exemplaires.lister(options),
   exemplaire: (id) => exemplaires.un(id),
   corrigerExemplaire: (id, champs) => exemplaires.corriger(id, champs),
@@ -83,10 +85,10 @@ const actions = {
   chercherReference: (tape) => exemplaires.chercher(tape),
   signature: () => exemplaires.signature,
   creerSignature: (champs) => exemplaires.creerSignature(champs),
-  certificat: (chemin) => exemplaires.certificat(String(chemin)),
+  certificat: (p) => exemplaires.certificat(...place(p)),
   prouver: async (id) => { const r = await exemplaires.prouver(id); clearTimeout(suite); suite = setTimeout(suivre, 20 * 60 * 1000); return r },
   suivre: () => exemplaires.suivre(),
-  preuveDans: (id, chemin) => exemplaires.preuveDans(id, String(chemin)),
+  preuveDans: (id, p) => exemplaires.preuveDans(id, ...place(p)),
   admettre: () => coffre.admettre(),
 
   manquants: (racine, phrase) => (phrase ? avecPhrase(() => coffre.manquants(String(racine), phrase)) : coffre.manquants(String(racine))),

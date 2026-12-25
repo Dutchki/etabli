@@ -7,7 +7,7 @@ import { ouvrirDocument } from './document.js'
 import { arreterRecherche, chercherChiffres, faireExemplaire, ouvrirExemplaire, registre, retrouver } from './exemplaires.js'
 import { enregistrerTout } from './fiche.js'
 import { GENRES, titreDuGenre } from './genres.js'
-import { demander, gardien, le, poids, visionneuse } from './liens.js'
+import { actif, demander, gardien, le, poids, visionneuse } from './liens.js'
 import { MONTRER, QUATRE, champ, retapee, tirage } from './phrase.js'
 import { securite } from './securite.js'
 import { feuilleDeSecours, mots24 } from './secours.js'
@@ -133,7 +133,7 @@ async function bureau() {
 const proposition = tenter(async () => {
   if (!etat || $('dialog[open]')) return
   const p = await demander('proposition')
-  if (p) await faireExemplaire({ ...p, type: 'application/pdf' }, { rafraichir, fini: () => demander('propositionVue', p.id).catch(() => {}) })
+  if (p) await faireExemplaire({ ...p, type: 'application/pdf' }, { rafraichir, fini: () => demander('propositionVue', p.id).then(proposition).catch(() => {}) })
 })
 export async function rafraichir() {
   if (!$('#liste')) return
@@ -255,7 +255,7 @@ boutons(document.body, {
   montrer: (b) => { choix = b.dataset.id; tenter(rafraichir)() },
   'ouvrir-exemplaire': tenter((b) => ouvrirExemplaire(idDe(b), { rafraichir })),
   'exemplaire-dehors': tenter(async () => { const c = await demander('choisirUn', 'Le document dont faire un exemplaire'); if (c) await faireExemplaire({ ...await gardien('lireDehors', c), chemin: c }, { rafraichir }) }),
-  retrouver: tenter(async () => { const c = await demander('choisirUn', 'Le document retrouvé'); if (c) await retrouver($('#liste'), [c]) }),
+  retrouver: tenter(async () => { const c = await demander('choisirUn', 'Le document retrouvé'); if (c) await retrouver([c]) }),
   'arreter-recherche': arreterRecherche,
   'ajouter-ici': tenter(async (b) => { const ici = b.closest('.et-dossier').dataset.dossier; await ajouter(await demander('choisir'), ici) }),
   renommer: tenter(async (b) => {
@@ -271,11 +271,11 @@ boutons(document.body, {
   vider: tenter(async () => { if (await confirmer({ titre: 'Vider la corbeille du coffre', texte: 'Ces documents quittent le coffre pour de bon. Vos sauvegardes d’avant les gardent encore.', oui: 'Vider', danger: true })) { await gardien('effacer', null); choix = 'dossiers'; await rafraichir() } }),
 })
 
-const bientotChiffres = attendre(() => { if ($('#co-tape')) chercherChiffres($('#liste')) }, 150)
+const bientotChiffres = attendre(() => { if ($('#co-tape')) chercherChiffres() }, 150)
 
 // ---------- le reste ----------
 let vu = 0
-for (const quoi of ['pointermove', 'pointerdown', 'keydown', 'wheel']) addEventListener(quoi, () => { if (Date.now() - vu > 5000) { vu = Date.now(); demander('activite').catch(() => {}) } }, { passive: true })
+for (const quoi of ['pointermove', 'pointerdown', 'keydown', 'wheel']) addEventListener(quoi, () => { if (Date.now() - vu > 5000) { vu = Date.now(); actif() } }, { passive: true })
 // Des fichiers du bureau : sur un dossier, ils y vont ; ailleurs, chacun garde celui dont il vient.
 const vise = (e) => (etat && !$('dialog[open]') && e.dataTransfer.types.includes('Files') ? e.target.closest?.('.et-dossier') : null)
 const survol = (oui, sur = null) => { document.body.classList.toggle('co-survol', oui && !sur); for (const x of $$('.et-dossier--ici')) if (x !== sur) x.classList.remove('et-dossier--ici'); sur?.classList.add('et-dossier--ici') }
@@ -287,7 +287,7 @@ addEventListener('drop', tenter(async (e) => {
   survol(false)
   if (!etat || !$('#liste') || $('dialog[open]') || !chemins.length) return
   // Dans le registre, un fichier déposé est un exemplaire retrouvé : il n'entre pas au coffre.
-  if (choix === 'exemplaires') await retrouver($('#liste'), chemins)
+  if (choix === 'exemplaires') await retrouver(chemins)
   else await ajouter(await demander('deposes', chemins), sur ? sur.dataset.dossier : null)
 }))
 window.coffre.surMessage((t) => message(t))

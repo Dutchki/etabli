@@ -322,6 +322,44 @@ test('liste perdue ou abîmée : l’avant-dernière, puis les documents eux-mê
   assert.equal(r.alertes.doute, undefined, 'tout est là')
 })
 
+test('une note datée, et une panne juste avant la liste : la version prouvée reste, et pas à la corbeille', async () => {
+  const { c, d, racine } = await neuf(), { id } = await mettre(c, 'testament.txt', 'daté'), coupe = join(d, 'coupé')
+  await c.changer((index) => { index.documents[0].preuve = { ots: 'AAAA', demandee: '2026-12-25T10:00:00.000Z' } })
+  cpSync(racine, coupe, { recursive: true })
+  await c.remplacer(id, Buffer.from('modifié'))
+  cpSync(join(racine, 'documents'), join(coupe, 'documents'), { recursive: true }) // la liste d'avant, les fichiers d'après
+  const r = new Coffre(coupe, VITE)
+  await r.ouvrir(PHRASE)
+  assert.deepEqual(r.lister().map((x) => [x.nom, !!x.preuve]).sort(), [['testament (version du 25 décembre 2026).txt', true], ['testament.txt', false]])
+  assert.equal(r.etat().corbeille, 0)
+})
+
+test('une preuve de date perdue ici se reprend d’un coffre d’avant qui l’a', async () => {
+  const { c, d, racine } = await neuf(), vieux = join(d, 'avant', 'Coffre'), { id } = await mettre(c, 'testament.txt', 'daté'), preuve = (bloc) => c.changer((index) => { const x = index.documents.find((y) => y.id === id); if (bloc === null) delete x.preuve; else x.preuve = { ots: 'AAAA', demandee: '2026-12-25T10:00:00.000Z', ...(bloc ? { bloc } : {}) } })
+  await preuve({ hauteur: 981549, date: '2026-12-25T11:52:22.000Z', temoins: 2 })
+  mkdirSync(join(d, 'avant'))
+  cpSync(racine, vieux, { recursive: true })
+  assert.deepEqual(await c.manquants(vieux), [], 'la même preuve est ici')
+  for (const etat of [null, undefined]) { // perdue, ou redemandée depuis et encore en attente
+    await preuve(etat)
+    const l = await c.manquants(vieux)
+    assert.deepEqual(l.map((x) => [x.nom, x.preuve]), [['testament.txt', true]])
+    assert.equal(await c.reprendreDe(vieux, [l[0].id]), 1)
+    assert.deepEqual([c.lister().length, c.lister()[0].preuve.etat, c.lister()[0].preuve.hauteur], [1, 'faite', 981549])
+  }
+})
+
+test('un dossier disparu, un nom pris : une phrase, et rien d’écrasé', async () => {
+  const { c, d } = await neuf(), { id } = await mettre(c, 'a.txt', 'a'), la = join(d, 'pris.txt')
+  writeFileSync(la, 'déjà là')
+  await assert.rejects(c.exporter(id, join(d, 'clé USB', 'a.txt')), /Ce dossier n’est plus là/)
+  await assert.rejects(c.exporter(id, join(la, 'a.txt')), /Ce dossier n’est plus là/)
+  await assert.rejects(c.exporter(id, la), /vient de prendre ce nom/)
+  assert.equal(readFileSync(la, 'utf8'), 'déjà là')
+  await c.exporter(id, la, { remplacer: true })
+  assert.equal(readFileSync(la, 'utf8'), 'a')
+})
+
 test('la liste perdue, une note garde sa dernière version, et toutes les autres vont à la corbeille', async () => {
   for (let essai = 0; essai < 6; essai++) { // les noms de fichiers sont au hasard, l'ordre où on les retrouve aussi
     const { c, racine, rouvrir } = await neuf(), { id } = await mettre(c, 'codes.txt', 'version 0')

@@ -37,12 +37,12 @@ Mesuré sur des pages abîmées par le calcul : encre qui s'étale, photocopies 
 
 - **Réduite à l'impression** : à 84 % de sa taille, elle se reconnaît encore dans les treize cas essayés. À deux pages par feuille (71 %), elle se perd souvent sur un scan à 100 points par pouce ou une photo de messagerie.
 - **Se tromper de personne** : l'accord va de 0 à 1. À sa taille normale, la bonne référence n'est jamais descendue sous 0,83. Deux références différentes, sur cinq milliards de paires comparées, ne se ressemblent jamais à plus de 0,66. Établi affirme à partir de 0,68, et dit « peut-être » de 0,58 à 0,68.
-- **Toutes les pages sont lues**, une à une, jusqu'à ce qu'une marque dise sûrement à qui il est. Compter une à quatre secondes par page ; « Arrêter » donne ce qui est trouvé jusque-là.
+- **Un PDF qui n'a pas été imprimé** se lit d'un coup : la marque y est encore tracée comme Établi l'a fait, même après Ghostscript. Un scan ou une photo se lit page par page, une à six secondes chacune, jusqu'à ce qu'une marque dise sûrement à qui il est ; « Arrêter » donne ce qui est trouvé jusque-là. Sur une page très chargée, Établi regarde d'abord près des bords, et dit s'il n'a pas pu tout regarder.
 - **Si l'œil lit encore les chiffres**, tapez-les : un « ? » remplace ceux qui manquent, et un ou deux chiffres mal lus donnent les plus proches.
 
 ## La référence cachée
 
-Un numéro au hasard dans l'identité du fichier et dans ses métadonnées, que le coffre garde avec la référence. Et, sur chaque page, cinq points sans longueur, blancs sur blanc : leur place dit les dix chiffres et deux de contrôle, même si la page a été tournée ou agrandie.
+Un numéro au hasard dans l'identité du fichier et dans ses métadonnées, que le coffre garde avec la référence. Et, sur chaque page, cinq points sans longueur, blancs sur blanc : leur place dit les dix chiffres et deux de contrôle, même si la page a été tournée ou agrandie. Sur une page sans aucun blanc, rien n'est tracé : la référence y reste, mais pas après Ghostscript.
 
 | Ce qui arrive au fichier | Elle reste |
 | --- | --- |
@@ -58,7 +58,7 @@ Qui sait ce qu'il cherche peut l'effacer. Elle répond à une fuite ordinaire, p
 - **Quel exemplaire, pas qui.** Il a pu être transféré, volé, ou photographié chez celui à qui vous l'aviez donné. C'est un point de départ, pas une preuve contre quelqu'un.
 - **Un coin coupé n'a plus de marque.** Qui sait qu'elle est là peut l'enlever. Le filigrane résiste mieux, parce qu'il faut retoucher toute la page. Rien ne résiste à tout.
 - **Un fichier retrouvé n'est jamais dit « intact »** s'il a changé. Ce qu'un logiciel ajoute à la fin d'un PDF peut remplacer ce qui s'affiche : Établi dit combien il y en a, et garde l'original à comparer.
-- **D'après l'exemplaire d'un autre**, un exemplaire porte les deux marques. Établi prévient avant, puis répond toujours le dernier fait. Si seule la première marque se lit encore, il nomme les deux.
+- **D'après l'exemplaire d'un autre**, un exemplaire porte les deux marques. Établi regarde toutes ses pages, prévient avant, puis répond toujours le dernier fait. Si seule la première marque se lit encore, il nomme les deux ; et si le premier a été effacé du coffre, il dit qui a eu le suivant.
 - **Il faut le coffre.** Un exemplaire effacé de sa corbeille n'est plus qu'un numéro sans nom.
 
 ## Votre signature
@@ -76,7 +76,7 @@ Une preuve au format [OpenTimestamps](https://opentimestamps.org) : elle montre 
 
 1. **Ce qui part** : 32 octets, l'empreinte du document mêlée à un nombre au hasard, puis hachée de nouveau. Ils ne disent rien de lui, même à quelqu'un qui l'aurait. Quatre serveurs publics les reçoivent, sans compte ; comme tout site, ils voient l'adresse de votre connexion.
 2. **Ce qui revient** : ces serveurs réunissent les empreintes du monde entier, et inscrivent leur somme dans un bloc de Bitcoin, en quelques heures le plus souvent. Établi va chercher la suite quand le coffre est ouvert ; tant qu'une preuve attend, il leur redemande donc à chaque ouverture.
-3. **Ce qu'il vérifie** : le calcul qui mène du document au bloc, le travail que ce bloc a coûté, et qu'il est venu après la demande. Il interroge deux explorateurs publics : s'ils se contredisent, rien n'est dit prouvé ; si un seul répond, sa réponse suffit, et la fiche dit combien ont répondu.
+3. **Ce qu'il vérifie** : le calcul qui mène du document au bloc, le travail que ce bloc a coûté, et que ce n'est pas un bloc des débuts, facile à refaire. L'horloge de l'ordinateur ne compte pas. Il interroge deux explorateurs publics : s'ils se contredisent, rien n'est dit prouvé ; si un seul répond, sa réponse suffit, et la fiche dit combien ont répondu.
 
 - **Elle prouve** que ce fichier existait au plus tard à ce moment. Ni qui l'a fait, ni qu'il dit vrai.
 - **Elle se garde** par « Enregistrer la preuve de date » : un fichier `.ots`, qui ne vaut qu'avec le document, à l'octet près. Dans le coffre, elle est dans la liste chiffrée et ses vingt copies, pas dans le fichier du document : sortez celles qui comptent.

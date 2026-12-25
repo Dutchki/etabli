@@ -158,6 +158,29 @@ export function dessin(ref) {
   const traits = [...ref].flatMap((n, i) => { const x0 = CARRE + ECART + (i % 5) * PAS + TRAIT / 2, bas = (i < 5 ? HAUT : HAUTEUR) - TRAIT / 2; return CHIFFRES[n].map(([o, v]) => [o, v.map((a, j) => (j % 2 ? bas - a * k : x0 + a * k))]) })
   return { carres, traits, trait: TRAIT }
 }
+/**
+ * Les dix chiffres d'un carré dessiné, tel que ses rectangles [x, y, largeur, hauteur] sont dans un fichier, même agrandi, tourné
+ * ou retourné ; null si ce n'est pas le nôtre. Là où rien ne l'a encore changé en image, il se lit sans rien dessiner.
+ */
+export function lireDessin(rectangles) {
+  const r = rectangles.map(([x, y, l, h]) => [Math.min(x, x + l), Math.min(y, y + h), Math.abs(l), Math.abs(h)])
+  const x0 = Math.min(...r.map(([x]) => x)), y0 = Math.min(...r.map(([, y]) => y)), c = (Math.max(...r.map(([x, , l]) => x + l)) - x0) / COTE, d = (Math.max(...r.map(([, y, , h]) => y + h)) - y0) / COTE
+  if (!(c > 0) || !(Math.abs(c / d - 1) < 0.02)) return null
+  const m = Array.from({ length: COTE }, () => new Array(COTE).fill(false)), entier = (v) => (Math.abs(v - Math.round(v)) < 0.15 ? Math.round(v) : NaN)
+  for (const [x, y, l, h] of r) {
+    const [a, b, n, k] = [entier((x - x0) / c), entier((y - y0) / d), entier(l / c), entier(h / d)]
+    if (!(n > 0 && k > 0 && a + n <= COTE && b + k <= COTE)) return null
+    for (let j = b; j < b + k; j++) m[j].fill(true, a, a + n)
+  }
+  const F = COTE - 1
+  for (const la of [(y, x) => m[y][x], (y, x) => m[F - y][x], (y, x) => m[y][F - x], (y, x) => m[F - y][F - x], (y, x) => m[x][y], (y, x) => m[F - x][y], (y, x) => m[x][F - y], (y, x) => m[F - x][F - y]]) {
+    // Ses quatre bords sont connus d'avance (matrice).
+    if (!m.every((_, i) => la(i, 0) && la(F, i) && la(0, i) === (i % 2 === 0) && la(i, F) === (i % 2 === 1 || i === F))) continue
+    const ref = dechiffrer(Float32Array.from({ length: D * D }, (_, i) => (la(Math.floor(i / D) + 1, (i % D) + 1) ? 1 : -1)))
+    if (ref) return ref
+  }
+  return null
+}
 /** Sur une toile, à l'échelle `k` ; `fond` : un rectangle blanc dessous, où la page n'est pas vide. */
 export function peindre(d, ref, x, y, k = 1, fond = false) {
   const { carres, traits, trait } = dessin(ref)
@@ -176,6 +199,26 @@ export function peindre(d, ref, x, y, k = 1, fond = false) {
 }
 /** Ce qu'elle veut de blanc autour d'elle, en points. */
 export const BLANC = 0.9 * MM
+
+// ---------- la référence cachée : cinq points ----------
+/**
+ * Les dix chiffres et deux de contrôle, quatre fois trois, en cinq points : l'origine d'un repère, le bout de ses deux axes, puis
+ * deux points dont la place entre eux dit les chiffres. Une page déplacée, tournée, retournée ou agrandie ne les change pas.
+ * @returns {number[][]}  dans un carré de côté 1
+ */
+export function points(ref) {
+  const [a, b, c, d] = `${ref}${controle(ref)}`.match(/\d{3}/g).map((n) => (100 + +n) / 1200)
+  return [[0, 0], [1, 0], [0, 1], [a, b], [c, d]]
+}
+const controle = (ref) => String(+ref % 97).padStart(2, '0')
+/** Les dix chiffres que disent cinq points, dix nombres de suite ; null si ce n'est pas nous qui les avons mis. */
+export function lirePoints(v) {
+  const [x0, y0, x1, y1, x2, y2] = v, [a, b, c, d] = [x1 - x0, y1 - y0, x2 - x0, y2 - y0], aire = a * d - b * c
+  const n = [6, 8].flatMap((i) => { const x = v[i] - x0, y = v[i + 1] - y0; return [(x * d - y * c) / aire, (a * y - b * x) / aire] }).map((u) => u * 1200 - 100)
+  if (!n.every((u) => Math.abs(u - Math.round(u)) < 0.35 && u > -0.5 && u < 999.5)) return null
+  const t = n.map((u) => String(Math.round(u)).padStart(3, '0')).join(''), ref = t.slice(0, 10)
+  return t.slice(10) === controle(ref) ? ref : null
+}
 
 // ---------- où la mettre ----------
 /**
@@ -201,14 +244,20 @@ function compteur({ g, l, h }, k, clair) {
     return s[d * (l + 1) + c] - s[b * (l + 1) + c] - s[d * (l + 1) + a] + s[b * (l + 1) + a]
   }
 }
-/** Le côté du repère où s'écrit la référence cachée (marquer.js), en points. */
-export const REPERE = 8
-/** Où l'écrire : un carré tout blanc, plus près du bord que la marque. Ce qu'on y dessine en blanc ne se voit pas. @returns {{ x: number, y: number } | null} */
-export function placeBlanche(image, k) {
-  const compter = compteur(image, k, 252), cote = REPERE + 2, m = 1.5 * MM, droite = image.l / k - cote, bas = image.h / k - cote, libre = ([x, y]) => !compter(x, y, x + cote, y + cote)
-  let la = [[m, bas - m], [droite - m, bas - m], [droite - m, m], [m, m]].find(libre)
-  for (let y = bas; y >= 0 && !la; y -= cote / 2) for (let x = 0; x <= droite && !la; x += cote / 2) if (libre([x, y])) la = [x, y]
-  return la ? { x: la[0] + 1, y: la[1] + 1 } : null
+/**
+ * Où écrire la référence cachée, blanc sur blanc : là où ses cinq points tombent chacun sur du blanc, au bord de préférence, et
+ * pas où la marque imprimée peut être. `cote` : le côté de son repère. Ghostscript n'écrit que six chiffres : au-delà de mille
+ * points, il arrondit au centième, puis au dixième, et le repère s'agrandit d'autant.
+ * @returns {{ x: number, y: number, cote: number } | null}
+ */
+export function placeBlanche(image, k, ref) {
+  const compter = compteur(image, k, 252), L = image.l / k, H = image.h / k, cote = 8 * 10 ** Math.max(0, Math.ceil(Math.log10(Math.max(L, H) / 1000))), m = 1.5 * MM, droite = L - cote - m, bas = H - cote - m, cinq = points(ref)
+  const marque = (x, y) => { const u = Math.min(x, L - x), v = Math.min(y, H - y); return u > 5.5 * MM && u < 24 * MM && v > 5.5 * MM && v < 15 * MM }
+  const libre = (x, y) => cinq.every(([u, v]) => { const [a, b] = [x + u * cote, y + v * cote]; return !marque(a, b) && !compter(a - 1.4, b - 1.4, a + 1.4, b + 1.4) })
+  for (const [x, y] of [[m, bas], [droite, bas], [droite, m], [m, m]]) if (libre(x, y)) return { x, y, cote }
+  const pas = Math.max(4, cote / 6)
+  for (let y = bas; y >= m; y -= pas) for (let x = m; x <= droite; x += pas) if (libre(x, y)) return { x, y, cote }
+  return null
 }
 /**
  * Les endroits d'une page où elle peut aller, les meilleurs d'abord : un coin du bas, un coin du haut, puis le long des bords. S'il

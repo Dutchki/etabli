@@ -264,8 +264,9 @@ export class FenetreCoffre {
       return l
     },
     /**
-     * Où enregistrer une copie en clair. Le nom proposé est toujours libre. Remplacer un fichier se demande ici : toutes les
-     * fenêtres d'enregistrement ne le font pas. `sauf` : le fichier dont vient la copie, qui ne se remplace pas.
+     * Où enregistrer une copie en clair : { chemin, remplacer }, ou null. Le nom proposé est toujours libre. Remplacer un fichier
+     * se demande ici : toutes les fenêtres d'enregistrement ne le font pas, et seul un oui permet de l'écraser. `sauf` : le
+     * fichier dont vient la copie, qui ne se remplace pas.
      */
     ou: async (nom, { sauf = null } = {}) => {
       const n = basename(String(nom)), x = extname(n), autre = (message, detail, ...plus) => dialog.showMessageBox(this.fenetre, { type: 'warning', title: 'Coffre', message, detail, buttons: ['Choisir un autre nom', ...plus], defaultId: 0, cancelId: 0 })
@@ -278,7 +279,7 @@ export class FenetreCoffre {
         if (la && (await autre(`« ${basename(c)} » existe déjà.`, 'Le remplacer efface ce qu’il contient.', 'Le remplacer')).response !== 1) continue
         this.permis.add(c)
         this.sorties.add(c)
-        return c
+        return { chemin: c, remplacer: !!la }
       }
     },
     montrer: (chemin) => { if (this.permis.has(chemin)) shell.showItemInFolder(chemin) },

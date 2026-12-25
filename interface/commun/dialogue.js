@@ -49,6 +49,16 @@ export async function saisir({ titre, libelle, valeur = '', aide = '', secret = 
 
 export const prevenir = ({ titre, texte }) => fenetre({ titre, corps: html`<p>${texte}</p>`, oui: 'Fermer', non: null })
 
+/** Devant une fenêtre ouverte, le message est dedans : derrière, il ne se verrait pas, et ses boutons ne marcheraient pas. */
+function loger(m) {
+  const hote = [...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body
+  if (m.parentNode === hote) return
+  hote.append(m)
+  if (hote !== document.body) hote.addEventListener('close', () => { if (hote.contains(m)) document.body.append(m) }, { once: true })
+}
+/** Une fenêtre vient de s'ouvrir toute seule : le message qui se lit encore passe devant elle. */
+export const passerDevant = () => { const m = $('.et-message--ouvert'); if (m) loger(m) }
+
 let minuteur
 /** Un message, avec au plus deux actions : message('Enregistré', ['Annuler', () => …]) */
 export function message(texte, ...actions) {
@@ -58,12 +68,7 @@ export function message(texte, ...actions) {
     m.className = 'et-message'
     m.setAttribute('role', 'status')
   }
-  // Devant une fenêtre ouverte, le message est dedans : derrière, il ne se verrait pas, et ses boutons ne marcheraient pas.
-  const hote = [...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body
-  if (m.parentNode !== hote) {
-    hote.append(m)
-    if (hote !== document.body) hote.addEventListener('close', () => { if (hote.contains(m)) document.body.append(m) }, { once: true })
-  }
+  loger(m)
   poser(m, html`<span>${texte}</span>${actions.map(([nom], i) => html`<button type="button" data-i="${i}">${nom}</button>`)}`)
   m.onclick = (e) => { const b = e.target.closest('[data-i]'); if (b) { cacher(); actions[b.dataset.i][1]() } }
   requestAnimationFrame(() => m.classList.add('et-message--ouvert'))
@@ -71,6 +76,11 @@ export function message(texte, ...actions) {
   minuteur = setTimeout(cacher, actions.length ? 9000 : 4500)
 }
 function cacher() { clearTimeout(minuteur); $('.et-message')?.classList.remove('et-message--ouvert') }
+/** Dit qu'on travaille, si cela dure ; mais pas à la place d'un message qui se lit encore. Rend de quoi l'effacer. */
+export function patienter(texte = 'Un instant…') {
+  const bientot = setTimeout(() => { if (!$('.et-message--ouvert')) message(texte) }, 500)
+  return () => { clearTimeout(bientot); if ($('.et-message--ouvert')?.textContent === texte) cacher() }
+}
 
 /** Dire ce qui n'a pas marché, sans jargon. */
 export const erreur = (e) => { console.error(e); message(e?.message || 'Une erreur est survenue.') }

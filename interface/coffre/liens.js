@@ -20,6 +20,14 @@ export function le(date, { heure = false } = {}) {
   return `le ${d.getDate() === 1 ? '1er' : d.getDate()} ${MOIS[d.getMonth()]}${d.getFullYear() === auj.getFullYear() ? '' : ` ${d.getFullYear()}`}${h}`
 }
 
+/**
+ * La personne est là : le coffre ne se verrouille pas. Un travail qu'elle attend (un long scan à regarder) compte aussi, mais un
+ * quart d'heure au plus après son dernier geste : partie, elle ne laisserait pas le coffre ouvert.
+ */
+let geste = Date.now()
+export const actif = () => { geste = Date.now(); demander('activite').catch(() => {}) }
+const travaille = () => { if (Date.now() - geste < 15 * 60 * 1000) demander('activite').catch(() => {}) }
+
 // ---------- la visionneuse ----------
 /**
  * Un cadre isolé où s'ouvre un document, un seul : son adresse, tirée au hasard, en fait un autre site aux yeux de Chromium,
@@ -35,7 +43,7 @@ export function visionneuse(ou, { cache = false } = {}) {
   const recevoir = ({ origin, source, data }) => {
     if (origin !== adresse || source !== c.contentWindow) return
     if (data.sorte === 'pret') pret()
-    if (data.sorte === 'activite') demander('activite').catch(() => {})
+    if (data.sorte === 'activite') actif()
     if (data.sorte === 'echap') $('[data-faire=fermer]', c.closest('dialog') ?? document.createElement('i'))?.click()
     ecoutes.get(data.sorte)?.(data)
   }
@@ -45,14 +53,13 @@ export function visionneuse(ou, { cache = false } = {}) {
   return {
     /**
      * Envoie une demande, et attend la réponse nommée. `patience` : ce qu'on laisse passer sans aucune nouvelle, un document
-     * piégé ou démesuré n'en donnant plus jamais. `actif` : la personne attend ce travail ; le coffre ne se verrouille pas
-     * au milieu d'un long scan.
+     * piégé ou démesuré n'en donnant plus jamais : l'erreur a alors le code « muet ». `attendu` : la personne attend ce travail.
      */
-    demander: async (message, reponse, avance = () => {}, { patience = 0, actif = false } = {}) => {
+    demander: async (message, reponse, avance = () => {}, { patience = 0, attendu = false } = {}) => {
       await prete
       return new Promise((ok, ko) => {
         let minuteur
-        const veiller = () => { if (actif) demander('activite').catch(() => {}); clearTimeout(minuteur); if (patience) minuteur = setTimeout(() => ko(new Error('Ce document ne répond plus : il est peut-être abîmé, ou trop lourd pour être lu ici.')), patience) }
+        const veiller = () => { if (attendu) travaille(); clearTimeout(minuteur); if (patience) minuteur = setTimeout(() => ko(Object.assign(new Error('Ce document ne répond plus : il est peut-être abîmé, ou trop lourd pour être lu ici.'), { code: 'muet' })), patience) }
         ecoutes.set(reponse, (d) => { clearTimeout(minuteur); ok(d) })
         ecoutes.set('erreur', (d) => { clearTimeout(minuteur); ko(new Error(d.texte)) })
         ecoutes.set('avance', (d) => { veiller(); avance(d.texte) })

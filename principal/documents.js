@@ -249,10 +249,10 @@ export class Bibliotheque {
     throw new Error('Ce PDF n’est plus dans le dossier.')
   }
 
-  /** Le dernier PDF dit-il encore ce que dit le document ? Son contenu est gardé avec lui : on compare. */
+  /** Le dernier PDF dit-il encore ce que dit le document ? Rien n'a changé depuis ; ou ce qui a changé est revenu, et le contenu gardé avec lui est le même. */
   async pdfAJour(id) {
-    const doc = await this.lire(id), e = doc.exports?.at(-1), fait = e && await lireJSON(this.dossier.chemin(`${e.copie}.json`)).catch(() => null)
-    return fait ? isDeepStrictEqual(fait, doc.donnees) : !!e && doc.modifie <= e.date
+    const doc = await this.lire(id), e = doc.exports?.at(-1)
+    return !!e && (doc.modifie <= e.date || isDeepStrictEqual(await lireJSON(this.dossier.chemin(`${e.copie}.json`)).catch(() => null), doc.donnees))
   }
 
   /** Ce qu'on peut reprendre, du plus récent au plus ancien : chaque PDF fait (`rang`), et autour de Claude (`copie`). */

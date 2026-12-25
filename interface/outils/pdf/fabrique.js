@@ -41,12 +41,11 @@ export async function fabriquer(S, fichiers, { dire = () => {}, limite = S.limit
 async function fondre(S, octets, dire) {
   const visees = S.pages.map((p, i) => i).filter((i) => !S.filigrane.pages || S.filigrane.pages.includes(S.pages[i].id))
   if (!visees.length) return octets
-  const seules = await travailler('sansLaDerniere', { octets: await assembler([{ document: octets.slice(), includePages: visees }]) })
-  const doc = await ouvrir(seules)
-  let images
-  try { images = await enImages(doc, { ppp: 180, dire: (e) => dire(`Filigrane. ${e}`) }) } finally { fermer(doc) }
+  const doc = await ouvrir(octets)
+  let images, vus
+  try { vus = await calques(doc); images = await enImages(doc, { ppp: 180, pages: visees, dire: (e) => dire(`Filigrane. ${e}`) }) } finally { fermer(doc) }
   if (visees.length === S.pages.length) return travailler('titrer', { octets: images, titre: resume(S).titre })
   const autres = S.pages.map((p, i) => i).filter((i) => !visees.includes(i))
   const tout = await assembler([{ document: images, includePages: visees.map((_, k) => k), pageIndices: visees }, { document: octets, includePages: autres, pageIndices: autres }], S.pages.length)
-  return travailler('titrer', { octets: await travailler('sansLaDerniere', { octets: tout }), titre: resume(S).titre })
+  return travailler('titrer', { octets: await travailler('sansLaDerniere', { octets: tout, calques: vus }), titre: resume(S).titre })
 }

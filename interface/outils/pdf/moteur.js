@@ -74,7 +74,7 @@ export async function preparer({ nom, octets, type = '', de }, { motDePasse = as
     fermer(doc)
     doc = await ouvrir(octets)
   } else if (infos.protege) {
-    octets = await travailler('sansLaDerniere', { octets: seul })
+    octets = await travailler('sansLaDerniere', { octets: seul, calques: await calques(doc) })
     fermer(doc)
     doc = await ouvrir(octets)
   }
@@ -188,12 +188,12 @@ export async function calques(doc) {
   return c ? [...c].map(([, g]) => ({ nom: g.name ?? '', visible: g.visible })) : []
 }
 
-/** Toutes les pages d'un document, en images. */
-export async function enImages(doc, { ppp = 170, q = 0.85, dire = () => {} } = {}) {
+/** Les pages d'un document, ou seulement `pages`, en images. */
+export async function enImages(doc, { ppp = 170, q = 0.85, pages = Array.from({ length: doc.numPages }, (_, i) => i), dire = () => {} } = {}) {
   const images = []
-  for (let i = 1; i <= doc.numPages; i++) {
-    dire(`Page ${i} sur ${doc.numPages}`)
-    const page = await doc.getPage(i), v = page.getViewport({ scale: 1 }), toile = new OffscreenCanvas(1, 1)
+  for (const [i, n] of pages.entries()) {
+    dire(`Page ${i + 1} sur ${pages.length}`)
+    const page = await doc.getPage(n + 1), v = page.getViewport({ scale: 1 }), toile = new OffscreenCanvas(1, 1)
     await dessiner(page, toile, (v.width * ppp) / 72, { reponses: true, intent: 'print' }).promise
     images.push({ octets: new Uint8Array(await (await toile.convertToBlob({ type: 'image/jpeg', quality: q })).arrayBuffer()), l: v.width, h: v.height })
   }

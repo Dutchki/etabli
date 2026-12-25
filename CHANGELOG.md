@@ -13,6 +13,8 @@ La version d'un paquet est la date de son dernier commit (UTC), par exemple `202
 - **Votre signature** : elle montre que le fichier n'a pas changé. Elle ne vaut pas une signature qualifiée, et Acrobat prévient qu'il ne connaît pas le signataire.
 - **Une date prouvée**, par OpenTimestamps : une empreinte part, jamais le document. Elle se demande pour n'importe quel document du coffre. Si un texte daté change, sa version datée reste à côté.
 - **La fiche d'un document** du coffre dit à qui il a déjà été donné.
+- **PDF** : un calque masqué reste masqué quand le fichier sort de son mot de passe, ou que son filigrane est fondu. Avant, il se voyait.
+- **PDF** : un fichier un peu de travers (un objet et son ancien état, un flux qui finit par un retour chariot) ressort sans défaut de l'atelier, comme du coffre.
 
 ## 25 décembre 2026, par dossier
 

@@ -84,7 +84,7 @@ export async function securite({ infos, etat, rafraichir }) {
       message('La clé est changée. Faites une nouvelle feuille de secours, et détruisez l’ancienne.')
     }),
     signature: tenter(async () => { if (await creerSignature(signature?.nom)) { d.close(); message('Votre signature est créée. Elle s’ajoute à un exemplaire quand vous le cochez.') } }),
-    certificat: tenter(async () => { const c = await demander('ou', `${signature.nom}.cer`); if (c) { await gardien('certificat', c); message('Le certificat est enregistré. Il ne contient pas votre clé.', ['Montrer', () => demander('montrer', c)]) } }),
+    certificat: tenter(async () => { const ou = await demander('ou', `${signature.nom}.cer`); if (ou) { await gardien('certificat', ou); message('Le certificat est enregistré. Il ne contient pas votre clé.', ['Montrer', () => demander('montrer', ou.chemin)]) } }),
     ancien: tenter(async () => {
       const racine = await demander('choisirCoffre')
       if (!racine) return
@@ -101,8 +101,8 @@ export async function securite({ infos, etat, rafraichir }) {
       f.className = 'as-fenetre et-fenetre-large'
       f.setAttribute('aria-labelledby', 'co-ancien')
       poser(f, html`<div class="as-fenetre__barre"><p class="as-fenetre__chemin">coffre d’avant</p><button class="as-fenetre__fermer" type="button" data-faire="fermer">Fermer (Échap)</button></div>
-        <form class="as-fenetre__corps"><h2 id="co-ancien" class="as-titre as-titre--section-ecran">${pluriel(l.length, 'document qui n’est plus ici', 'documents qui ne sont plus ici')}</h2>
-          <ul class="et-liste co-journal">${l.map((d) => html`<li class="et-ligne"><label class="as-case"><input type="checkbox" name="id" value="${d.id}" ${d.corbeille ? '' : 'checked'}><span><b>${d.nom}</b><br><small>${[d.pour && `exemplaire pour ${d.pour}`, d.dossier, poids(d.taille), `ajouté ${le(d.ajoute)}`, d.corbeille && 'était dans la corbeille'].filter(Boolean).join(' · ')}</small></span></label></li>`)}</ul>
+        <form class="as-fenetre__corps"><h2 id="co-ancien" class="as-titre as-titre--section-ecran">${l.every((d) => !d.preuve) ? pluriel(l.length, 'document qui n’est plus ici', 'documents qui ne sont plus ici') : pluriel(l.length, 'document à reprendre', 'documents à reprendre')}</h2>
+          <ul class="et-liste co-journal">${l.map((d) => html`<li class="et-ligne"><label class="as-case"><input type="checkbox" name="id" value="${d.id}" ${d.corbeille ? '' : 'checked'}><span><b>${d.nom}</b><br><small>${[d.preuve && 'il est ici, mais sans sa preuve de date', d.pour && `exemplaire pour ${d.pour}`, d.dossier, poids(d.taille), `ajouté ${le(d.ajoute)}`, d.corbeille && 'était dans la corbeille'].filter(Boolean).join(' · ')}</small></span></label></li>`)}</ul>
           <div class="et-actions"><button class="as-bouton" type="submit">Remettre ceux qui sont cochés</button></div></form>`)
       document.body.append(f)
       boutons(f, { fermer: () => f.close() })

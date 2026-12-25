@@ -91,7 +91,8 @@ export const dire = (message, code) => Object.assign(new Error(message), { code 
 const INTERROMPU = () => dire('Interrompu.', 'arret')
 /** Ce que le disque refuse, dit simplement. */
 const PANNES = { ENOSPC: 'Le disque est plein : rien n’a été enregistré.', EDQUOT: 'Il n’y a plus de place pour votre compte : rien n’a été enregistré.', EROFS: 'Ce disque est en lecture seule : rien n’a été enregistré.', EACCES: 'Établi n’a pas le droit d’écrire ici : rien n’a été enregistré.', EPERM: 'Établi n’a pas le droit d’écrire ici : rien n’a été enregistré.', EIO: 'Le disque a une erreur : rien n’a été enregistré.', EFBIG: 'Ce disque refuse un fichier aussi gros : rien n’a été enregistré.' }
-const enClair = (e) => { throw PANNES[e.code] ? dire(PANNES[e.code], e.code) : e }
+const AUTRES = { ENOENT: 'Ce dossier n’est plus là : rien n’a été enregistré.', ENOTDIR: 'Ce dossier n’est plus là : rien n’a été enregistré.', EEXIST: 'Un autre fichier vient de prendre ce nom : rien n’a été enregistré. Recommencez.' }
+const enClair = (e) => { const t = PANNES[e.code] ?? AUTRES[e.code] ?? (e.syscall && `Le disque a refusé (${e.code}) : rien n’a été enregistré.`); throw t ? dire(t, e.code) : e }
 
 async function chiffrer(contenu, secret, travail) {
   const e = new Encrypter()
@@ -159,9 +160,10 @@ const suivre = (de, vers) => link(de, vers).catch(() => copyFile(de, vers, const
 export const provisoireDe = (chemin) => join(dirname(chemin), `.${basename(chemin).slice(0, 60)}.etabli-coffre`)
 /**
  * Écrit des morceaux juste à côté de leur place, en entier. `poser` les y met d'un coup ; `oublier` les efface. Ce qui peut
- * rater (un disque plein, un dossier interdit) rate donc avant que rien ne soit changé.
+ * rater (un disque plein, un dossier interdit) rate donc avant que rien ne soit changé. Un fichier qui aurait pris la place
+ * entre-temps n'est pas écrasé, sauf avec `remplacer`.
  */
-export async function ecrireACote(chemin, morceaux) {
+export async function ecrireACote(chemin, morceaux, { remplacer = false } = {}) {
   const provisoire = provisoireDe(chemin), oublier = () => rm(provisoire, { force: true }).catch(() => {})
   await oublier()
   const f = await open(provisoire, 'wx', 0o600).catch(enClair)
@@ -170,10 +172,15 @@ export async function ecrireACote(chemin, morceaux) {
     await f.sync()
     await f.close()
   } catch (e) { await f.close().catch(() => {}); await oublier(); return enClair(e) }
-  return { oublier, poser: () => rename(provisoire, chemin).catch(async (e) => { await oublier(); return enClair(e) }) }
+  /** Un lien échoue si le nom est pris. Un disque qui n'a pas de liens (une clé USB) n'a qu'une question, posée juste avant. */
+  const poserNeuf = () => link(provisoire, chemin).then(oublier, async (e) => {
+    if (e.code === 'EEXIST' || await lstat(chemin).catch(() => null)) throw Object.assign(e, { code: 'EEXIST' })
+    await rename(provisoire, chemin)
+  })
+  return { oublier, poser: () => (remplacer ? rename(provisoire, chemin) : poserNeuf()).catch(async (e) => { await oublier(); return enClair(e) }) }
 }
 /** De même, d'un trait : rien n'est à moitié dans le fichier, et rien ne reste d'un échec. */
-export const sortir = async (chemin, morceaux) => (await ecrireACote(chemin, morceaux)).poser()
+export const sortir = async (chemin, morceaux, options) => (await ecrireACote(chemin, morceaux, options)).poser()
 
 export class Coffre {
   /**
@@ -362,9 +369,9 @@ export class Coffre {
       const recent = neuf.modifie > actuel.modifie
       // Une description réécrite, coupée juste avant la liste : c'est le même contenu, qui vient d'être relu. Il remplace l'autre.
       if (recent && neuf.sha256 === actuel.sha256) { this.index.effaces.push(actuel.fichier); Object.assign(actuel, neuf); continue }
-      // Deux versions du même document : la plus récente reste, l'autre va dans la corbeille du coffre.
+      // Deux versions du même document : la plus récente reste.
       const [garde, part] = recent ? [neuf, actuel] : [actuel, neuf]
-      this.index.documents = [...this.index.documents.filter((d) => d !== actuel), garde, { ...part, id: idNeuf(), nom: avant(part.nom), supprime: maintenant() }]
+      this.index.documents = [...this.index.documents.filter((d) => d !== actuel), garde, remplacee(part)]
     }
     const manquent = this.index.documents.filter((d) => !la.has(d.fichier)).map((d) => d.id)
     // Posés là à la main : ils ne sont pas chiffrés, et on le dit. Les noms qui commencent par un point sont ceux des bureaux et des synchronisations.
@@ -510,7 +517,9 @@ export class Coffre {
           // Déjà là ? Encore faut-il qu'il se relise : sinon, celui-ci prend sa place.
           const souci = await this.souci(pareil)
           index.effaces.push(souci ? pareil.fichier : depose.fichier)
-          if (!souci) return { id: pareil.id, nom: pareil.nom, deja: true }
+          const prouve = prouveMieux(f, pareil)
+          if (prouve) { pareil.preuve = f.preuve; this.noter('Preuve de date reprise', pareil.nom) }
+          if (!souci) return { id: pareil.id, nom: pareil.nom, deja: !prouve }
           pareil.fichier = depose.fichier
           this.abimes.delete(pareil.id)
           this.neManquePlus([pareil])
@@ -537,23 +546,23 @@ export class Coffre {
     try { return await relire() } catch (e) { if (e.code !== 'manque') throw e; await this.tour.catch(() => {}); this.exiger(); return relire() }
   }
 
-  /** Sort une copie en clair, par morceaux. `chemin` n'existe pas encore, sauf si la personne a choisi de l'écraser. */
-  exporter(id, chemin) {
+  /** Sort une copie en clair, par morceaux. `options` : { remplacer }, si la personne a choisi d'écraser ce qui était là. */
+  exporter(id, chemin, options) {
     return this.chacun(async () => {
       this.exiger()
       const d = this.trouver(id), coffre = this
-      await sortir(chemin, (async function* () { for await (const m of coffre.morceaux(d)) { coffre.poursuivre(); yield m } }()))
+      await sortir(chemin, (async function* () { for await (const m of coffre.morceaux(d)) { coffre.poursuivre(); yield m } }()), options)
       await this.appliquer(() => this.noter('Copie sortie', d.nom)).catch(sansPlace)
       return { nom: basename(chemin) }
     })
   }
-  modifier(id, champs) {
-    return this.changer(() => {
-      if (Object.keys(champs).some((x) => x !== 'texte')) this.exigerReconnu()
-      const d = this.trouver(id), neuf = fiche({ ...d, ...champs, id, exemplaire: d.exemplaire, preuve: d.preuve })
-      Object.assign(d, neuf, champs.texte === undefined ? {} : { texte: motsDistincts(champs.texte) }, 'texte' in champs && Object.keys(champs).length === 1 ? { modifie: d.modifie } : { modifie: maintenant() })
-      return { id }
-    })
+  modifier(id, champs) { return this.changer(() => this.ficher(id, champs)) }
+  /** Sa fiche seule, quand on a déjà son tour. */
+  ficher(id, champs) {
+    if (Object.keys(champs).some((x) => x !== 'texte')) this.exigerReconnu()
+    const d = this.trouver(id), neuf = fiche({ ...d, ...champs, id, exemplaire: d.exemplaire, preuve: d.preuve })
+    Object.assign(d, neuf, champs.texte === undefined ? {} : { texte: motsDistincts(champs.texte) }, 'texte' in champs && Object.keys(champs).length === 1 ? { modifie: d.modifie } : { modifie: maintenant() })
+    return { id }
   }
 
   /**
@@ -595,19 +604,21 @@ export class Coffre {
     })
   }
 
-  /** Un nouveau contenu pour une note. Celui d'avant va dans la corbeille du coffre ; mais s'il a sa preuve de date, il reste, à côté : elle ne vaut que pour lui. */
+  /** Un nouveau contenu pour une note. Celui d'avant va à la corbeille du coffre, ou reste à côté s'il a sa preuve de date : elle ne vaut que pour lui. */
   remplacer(id, octets, champs = {}) {
     return this.chacun(async () => {
       this.exiger()
       this.exigerReconnu()
+      // Une lettre tapée puis effacée ne fait pas une version de plus.
+      if (empreinte(octets) === this.trouver(id).sha256) return this.appliquer(() => this.ficher(id, champs))
       const f = fiche({ ...this.trouver(id), ...champs, id, modifie: maintenant(), exemplaire: null, preuve: null }), depose = await this.deposer(f, octets.length, [octets], false)
       return this.appliquer((index) => {
-        const la = this.trouver(id), datee = !!la.preuve, vieux = { ...la, id: idNeuf(), ...(datee ? { nom: versionDu(la.nom, la.preuve) } : { nom: avant(la.nom), supprime: maintenant() }) }
+        const la = this.trouver(id), vieux = remplacee(la)
         Object.assign(la, f, depose, { taille: octets.length, texte: undefined })
         delete la.preuve
         index.documents.push(vieux)
         this.noter('Modifié', f.nom)
-        return { id, ...(datee ? { gardee: vieux.nom } : {}) }
+        return { id, ...(vieux.supprime ? {} : { gardee: vieux.nom }) }
       })
     })
   }
@@ -738,11 +749,13 @@ export class Coffre {
     const { index } = await autre.lireIndex(mots, phrase !== null).catch((e) => { throw e.code === 'mots' && phrase === null ? dire('Ce coffre a une autre clé.', 'phrase') : e })
     return Object.assign(autre, { mots, index })
   }
-  /** Ce qu'il contient et qui n'est plus ici : [{ id, nom, dossier, taille, ajoute, pour }]. */
+  /** Ce qu'il contient et qui n'est plus ici : [{ id, nom, dossier, taille, ajoute, pour, preuve }]. `preuve` : il n'y manque que sa preuve de date. */
   async manquants(racine, phrase) {
     // Ce qui est dans la liste, mais dont le fichier manque ou s'est abîmé, est à reprendre aussi.
-    const autre = await this.ancien(racine, phrase), perdus = new Set([...(this.alertes.manquent ?? []), ...this.abimes]), la = new Set(this.index.documents.filter((d) => !d.supprime && !perdus.has(d.id)).map((d) => d.sha256 + referenceDe(d)))
-    return autre.index.documents.filter((d) => !la.has(d.sha256 + referenceDe(d))).map(({ id, nom, dossier, taille, ajoute, supprime, exemplaire }) => ({ id, nom, dossier, taille, ajoute, corbeille: !!supprime, ...(exemplaire ? { pour: exemplaire.pour } : {}) })).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
+    const autre = await this.ancien(racine, phrase), perdus = new Set([...(this.alertes.manquent ?? []), ...this.abimes]), cle = (d) => d.sha256 + referenceDe(d), ici = new Map(this.index.documents.filter((d) => !d.supprime && !perdus.has(d.id)).map((d) => [cle(d), d]))
+    // De même un document qui est bien ici, mais dont la preuve de date n'est plus que là-bas.
+    return autre.index.documents.filter((d) => !ici.has(cle(d)) || prouveMieux(d, ici.get(cle(d))))
+      .map((d) => ({ id: d.id, nom: d.nom, dossier: d.dossier, taille: d.taille, ajoute: d.ajoute, corbeille: !!d.supprime, ...(d.exemplaire ? { pour: d.exemplaire.pour } : {}), ...(ici.has(cle(d)) ? { preuve: true } : {}) })).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
   }
   /** Les remet ici, avec leur fiche. L'autre coffre ne change pas. */
   async reprendreDe(racine, ids, phrase) {
@@ -779,6 +792,10 @@ const sansPlace = (e) => { if (!PANNES[e.code]) throw e }
 const avant = (nom) => { const x = extname(nom); return `${nom.slice(0, nom.length - x.length)} (avant)${x}` }
 /** Celui d'une version qui a sa preuve de date : « Codes (version du 25 décembre 2026).txt ». */
 const versionDu = (nom, { demandee }) => { const x = extname(nom); return `${nom.slice(0, nom.length - x.length)} (version du ${new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(demandee))})${x}` }
+/** La version qu'une autre remplace : à la corbeille, sauf si une preuve de date ne vaut que pour elle. */
+const remplacee = (d) => ({ ...d, id: idNeuf(), ...(d.preuve ? { nom: versionDu(d.nom, d.preuve) } : { nom: avant(d.nom), supprime: maintenant() }) })
+/** Le même document, avec une preuve de date que l'autre n'a pas, ou qui attend encore son bloc. */
+const prouveMieux = (d, la) => !!d.preuve && !la.preuve?.bloc && (!!d.preuve.bloc || !la.preuve)
 /** Deux exemplaires du même document peuvent être le même fichier, à deux personnes : la référence les distingue. */
 const referenceDe = (d) => d.exemplaire?.ref ?? ''
 export const simple = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()

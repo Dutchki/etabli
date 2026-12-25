@@ -7,29 +7,31 @@
 //   - chaque page : cinq points sans longueur, blancs sur blanc. Ils suivent la page si on la réunit à d'autres, et ce qui
 //     refait son dessin (Ghostscript, pour alléger) les garde avec le reste.
 
-import { BLANC, HAUTEUR, LARGEUR, REPERE, dessin } from '../../coffre/marque.js'
+import { BLANC, HAUTEUR, LARGEUR, dessin, lireDessin, lirePoints, points } from '../../coffre/marque.js'
 import {
   PDFArray, PDFDict, PDFHexString, PDFName, PDFNumber, PDFOperator, PDFRawStream, PDFRef, PDFStream, PDFString,
   appendBezierCurve, concatTransformationMatrix, decodePDFRawStream, endPath, fill, lineTo, moveTo, popGraphicsState, pushGraphicsState,
   rectangle, setFillingGrayscaleColor, setLineCap, setLineJoin, setLineWidth, setStrokingGrayscaleColor, stroke,
 } from '../../moteur-pdf/pdf-lib.min.mjs'
-import { contenuPage, inverser, ordres } from './objets.js'
+import { contenu, contenuPage, inverser, ordres } from './objets.js'
 
 const N = (nom) => PDFName.of(nom)
 
-/** Ce qu'une page laisse ouvert derrière elle, et ce qu'elle ferme de trop : un état (q, Q), un calque (BDC, EMC), un texte (BT, ET). */
+/** Ce qu'une page laisse ouvert derrière elle, et ce qu'elle ferme de trop : un état (q, Q), un calque (BDC, EMC), un texte (BT, ET), une remarque (%). */
 function reste(page) {
-  const r = { q: 0, trop: 0, calques: 0, texte: false }
+  const r = { q: 0, trop: 0, calques: 0, texte: false, remarque: false }
   // Un contenu illisible ne dessine rien non plus.
   try {
-    for (const [o] of ordres(contenuPage(page))) {
+    const contenu = contenuPage(page), sien = contenu.subarray(0, -1) // sans la fin de ligne que contenuPage y met
+    r.remarque = sien.subarray(Math.max(sien.lastIndexOf(10), sien.lastIndexOf(13)) + 1).includes(37)
+    for (const [o] of ordres(contenu)) {
       if (o === 'q') r.q++
       else if (o === 'Q') r.q ? r.q-- : r.trop++
       else if (o === 'BMC' || o === 'BDC') r.calques++
       else if (o === 'EMC' && r.calques) r.calques--
       else if (o === 'BT' || o === 'ET') r.texte = o === 'BT'
     }
-  } catch { return { q: 0, trop: 0, calques: 0, texte: false } }
+  } catch { return { q: 0, trop: 0, calques: 0, texte: false, remarque: false } }
   return r
 }
 const fermees = new WeakSet()
@@ -40,8 +42,12 @@ const fermees = new WeakSet()
 function ajouter(page, ...plus) {
   if (!fermees.has(page.node)) {
     fermees.add(page.node)
-    const { q, trop, calques, texte } = reste(page), ordre = (nom, n) => Array.from({ length: n }, () => PDFOperator.of(nom))
-    if (trop) { page.node.normalize(); page.node.Contents().insert(0, page.doc.context.register(page.doc.context.contentStream(ordre('q', trop)))) }
+    const { node, doc: { context } } = page, { q, trop, calques, texte, remarque } = reste(page), ordre = (nom, n) => Array.from({ length: n }, () => PDFOperator.of(nom)), flux = (o) => context.register(context.contentStream(o))
+    // Deux pages peuvent partager la même liste de contenus : ce qu'on ajoute à l'une irait sur l'autre. Chacune a d'abord la sienne.
+    const la = node.lookup(N('Contents'))
+    if (la) node.set(N('Contents'), context.obj(la instanceof PDFArray ? la.asArray() : [node.get(N('Contents'))]))
+    if (remarque) node.lookup(N('Contents')).push(flux(ordre('', 1))) // une fin de ligne : sinon la suite en ferait partie
+    if (trop) { node.normalize(); node.Contents().insert(0, flux(ordre('q', trop))) }
     plus.unshift(...ordre('ET', texte ? 1 : 0), ...ordre('EMC', calques), ...ordre('Q', q))
   }
   page.pushOperators(...plus)
@@ -73,21 +79,22 @@ function completer(doc, numero) {
   const flux = doc.catalog.lookup(N('Metadata'))
   let t
   try { t = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(flux instanceof PDFRawStream ? decodePDFRawStream(flux).decode() : flux.getContents()) } catch { return null }
+  // Le champ y est peut-être déjà, sous un préfixe ou un autre, écrit de trois façons : le premier prend le numéro, les autres s'en vont.
+  let mis = false
+  const prendre = (quoi) => (mis ? '' : (mis = true, quoi))
+  for (const [, p] of t.matchAll(/\bxmlns:([\w-]+)\s*=\s*["']http:\/\/ns\.adobe\.com\/xap\/1\.0\/mm\/["']/g)) {
+    t = t.replace(new RegExp(`<${p}:InstanceID(?:\\s[^>]*?)?(?:/>|>[^<]*</${p}:InstanceID\\s*>)`, 'g'), () => prendre(`<${p}:InstanceID>uuid:${numero}</${p}:InstanceID>`))
+      .replace(new RegExp(`\\s${p}:InstanceID\\s*=\\s*("[^"]*"|'[^']*')`, 'g'), () => prendre(` ${p}:InstanceID="uuid:${numero}"`))
+  }
+  if (mis) return t
   const fin = t.lastIndexOf('</rdf:RDF>'), pour = /\brdf:about\s*=\s*("[^"]*"|'[^']*')/.exec(t)?.[1] ?? '""'
   if (fin < 0) return null
-  for (const [motif, neuf] of [[/<xmpMM:InstanceID>[^<]*<\/xmpMM:InstanceID>/, `<xmpMM:InstanceID>uuid:${numero}</xmpMM:InstanceID>`], [/\bxmpMM:InstanceID\s*=\s*("[^"]*"|'[^']*')/, `xmpMM:InstanceID="uuid:${numero}"`]]) if (motif.test(t)) return t.replace(motif, neuf)
   return `${t.slice(0, fin)}<rdf:Description rdf:about=${pour} xmlns:xmpMM="${MM}"><xmpMM:InstanceID>uuid:${numero}</xmpMM:InstanceID></rdf:Description>\n${t.slice(fin)}`
 }
 /**
- * Les dix chiffres et deux de contrôle, quatre fois trois, en cinq points : l'origine d'un repère, le bout de ses deux axes, puis
- * deux points dont la place entre eux dit les chiffres. Une page déplacée, tournée, retournée ou agrandie ne les change pas.
- */
-const controle = (ref) => String(+ref % 97).padStart(2, '0'), PAS = REPERE / 1200
-const points = (ref) => { const [a, b, c, d] = `${ref}${controle(ref)}`.match(/\d{3}/g).map((n) => +((100 + +n) * PAS).toFixed(5)); return [[0, 0], [REPERE, 0], [0, REPERE], [a, b], [c, d]] }
-/**
  * `numero` : un UUID au hasard, gardé dans le coffre avec la référence.
- * `places` : pour chaque page, { vue, x, y }, un endroit tout blanc de la page telle qu'on la voit. Un lecteur dessine parfois un
- * point même sans longueur : sans `x`, il n'y en a pas, et rien n'est tracé.
+ * `places` : pour chaque page, { vue, x, y, cote }, où ses cinq points tombent sur du blanc, sur la page telle qu'on la voit
+ * (placeBlanche, dans marque.js). Un lecteur dessine parfois un point même sans longueur : sans `x`, rien n'est tracé.
  */
 export function cacher(doc, { ref, numero, places = [], quand = new Date() }) {
   const id = PDFHexString.of(numero.replaceAll('-', '').toUpperCase()), titre = doc.getTitle() ?? ''
@@ -102,9 +109,8 @@ export function cacher(doc, { ref, numero, places = [], quand = new Date() }) {
   const octets = new TextEncoder().encode(texte), avant = doc.catalog.get(N('Metadata'))
   if (avant instanceof PDFRef) doc.context.delete(avant) // sinon elles resteraient dans le fichier, sans que rien n'y mène
   doc.catalog.set(N('Metadata'), doc.context.register(PDFRawStream.of(doc.context.obj({ Type: 'Metadata', Subtype: 'XML', Length: octets.length }), octets)))
-  const traits = points(ref).flatMap(([x, y]) => [moveTo(x, y), lineTo(x, y)])
   for (const [n, page] of doc.getPages().entries()) {
-    const { vue, x, y } = places[n] ?? {}
+    const { vue, x, y, cote = 8 } = places[n] ?? {}, traits = points(ref).flatMap((p) => { const [a, b] = p.map((v) => +(v * cote).toFixed(5)); return [moveTo(a, b), lineTo(a, b)] })
     ajouter(page, pushGraphicsState(), ...(x === undefined ? [...traits, endPath()] : [concatTransformationMatrix(...inverser(vue)), concatTransformationMatrix(1, 0, 0, 1, x, y), setStrokingGrayscaleColor(1), setLineWidth(0.01), setLineCap(0), ...traits, stroke()]), popGraphicsState())
   }
 }
@@ -112,14 +118,6 @@ export function cacher(doc, { ref, numero, places = [], quand = new Date() }) {
 const latin = (o) => { let t = ''; for (let i = 0; i < o.length; i += 32768) t += String.fromCharCode(...o.subarray(i, i + 32768)); return t }
 /** Cinq points sans longueur de suite : « x y m x y l ». Bornés de partout : un contenu de plusieurs mégaoctets se lit d'un trait. */
 const POINTS = (() => { const n = String.raw`(-?(?:\d{1,6}(?:\.\d{0,8})?|\.\d{1,8}))`, b = String.raw`\s{1,4}`; return new RegExp(String.raw`(?<![\d.\-])${[1, 3, 5, 7, 9].map((i) => `${n}${b}${n}${b}m${b}\\${i}${b}\\${i + 1}${b}l${b}(?:S${b})?`).join('')}`, 'g') })()
-/** Les dix chiffres que disent ces cinq points, lus dans leur propre repère ; null si ce n'est pas nous qui les avons mis. */
-function lirePoints(v) {
-  const [x0, y0, x1, y1, x2, y2] = v, [a, b, c, d] = [x1 - x0, y1 - y0, x2 - x0, y2 - y0], aire = a * d - b * c
-  const n = [6, 8].flatMap((i) => { const x = v[i] - x0, y = v[i + 1] - y0; return [(x * d - y * c) / aire, (a * y - b * x) / aire] }).map((u) => u * 1200 - 100)
-  if (!n.every((u) => Math.abs(u - Math.round(u)) < 0.35 && u > -0.5 && u < 999.5)) return null
-  const t = n.map((u) => String(Math.round(u)).padStart(3, '0')).join(''), ref = t.slice(0, 10)
-  return t.slice(10) === controle(ref) ? ref : null
-}
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi
 const enUuid = (h) => h.toLowerCase().replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5')
 /** Ce qu'un fichier porte de caché : { numeros, refs }. Rien n'est vérifié ici : c'est le coffre qui sait lesquels sont à lui. */
@@ -134,6 +132,31 @@ export function lireCaches(doc) {
     else for (const [, ...v] of t.matchAll(POINTS)) { const ref = lirePoints(v.map(Number)); if (ref) refs.add(ref) }
   }
   return { numeros: [...numeros].slice(0, 200), refs: [...refs].slice(0, 200) }
+}
+/**
+ * Ce que montrent les pages, sans les dessiner : les marques imprimées, telles qu'on les a tracées ; et les pages qui ont une image,
+ * où une marque photographiée ou numérisée peut se trouver.
+ * @returns {{ dessinees: string[], images: number[] }}
+ */
+export function parcourirPages(doc) {
+  const dessinees = new Set(), images = new Set(), dit = (x, nom) => x.dict.lookup(N(nom)), nombre = (x) => (x instanceof PDFNumber ? x.asNumber() : 0)
+  for (const [n, page] of doc.getPages().entries()) {
+    const parcourir = (octets, ressources, profondeur) => {
+      let suite = []
+      const clore = () => { const ref = suite.length > 11 && suite.length < 73 ? lireDessin(suite) : null; if (ref) dessinees.add(ref); suite = [] }
+      for (const [ordre, donnes] of ordres(octets)) {
+        if (ordre === 're' && donnes.length > 3) { if (suite.length < 100) suite.push(donnes.slice(-4)); continue }
+        clore()
+        const x = ordre === 'Do' && ressources?.lookup(N('XObject'))?.lookup?.(N(String(donnes.at(-1))))
+        if (!(x instanceof PDFStream)) continue
+        if (dit(x, 'Subtype') === N('Image')) { if (nombre(dit(x, 'Width')) * nombre(dit(x, 'Height')) > 20000) images.add(n) }
+        else if (profondeur < 10) { const r = dit(x, 'Resources'); parcourir(contenu(x), r instanceof PDFDict ? r : ressources, profondeur + 1) }
+      }
+      clore()
+    }
+    try { parcourir(contenuPage(page), page.node.Resources(), 0) } catch { images.add(n) } // illisible ici, elle l'est peut-être à l'écran
+  }
+  return { dessinees: [...dessinees].slice(0, 200), images: [...images] }
 }
 const latinHexa = (o) => [...o].map((x) => x.toString(16).padStart(2, '0')).join('')
 

@@ -11,6 +11,7 @@
 import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { rm } from 'node:fs/promises'
 import { REFERENCE, enClair, lire as lireMarques, motif, ressembler } from '../../interface/coffre/marque.js'
+import { renommer } from '../../interface/coffre/noms.js'
 import { dire, ecrireACote, fiche, idNeuf, maintenant, simple, sortir } from './coffre.js'
 import { attentes, blocs, completer, ecrire, lire, nouvelle } from './ots.js'
 import { PLACE, empreinteCertificat, nouvelleSignature, signerPdf } from './signature.js'
@@ -23,8 +24,11 @@ import { PLACE, empreinteCertificat, nouvelleSignature, signerPdf } from './sign
 export const SUR = 0.68, PEUT_ETRE = 0.58
 /** Du plus sûr au moins sûr : ce qui dit à qui est un fichier. */
 const PREUVES = ['exact', 'suite', 'cachee', 'imprimee', 'ressemble']
-/** Une preuve de date demandée aujourd'hui ne peut mener qu'à un bloc de maintenant : ni un bloc des débuts, facile à refaire, ni un bloc d'avant la demande (leurs horloges se trompent parfois d'une heure ou deux). */
-const PREMIER_BLOC = 900000, HORLOGES = 3 * 3600 * 1000
+/**
+ * Une preuve demandée aujourd'hui ne peut mener qu'à un bloc récent, qui a coûté un travail énorme (horodatage.js). Un bloc des
+ * débuts, lui, se refait en une minute, avec la date qu'on veut. L'horloge d'ici ne compte pas : elle est peut-être fausse.
+ */
+const PREMIER_BLOC = 900000
 
 const garder = (l, bon) => (Array.isArray(l) ? l.filter(bon).slice(0, 400) : [])
 const enOctets = (x) => Buffer.from(x.buffer ?? x, x.byteOffset ?? 0, x.byteLength)
@@ -34,6 +38,8 @@ export class Exemplaires {
   constructor(coffre, demander = async () => { throw new Error('Pas de réseau ici.') }) { Object.assign(this, { coffre, demander, motifs: new Map() }) }
   get tous() { this.coffre.exiger(); return this.coffre.index.documents.filter((d) => d.exemplaire) }
   trouver(id) { const d = this.coffre.trouver(id); if (!d.exemplaire) throw dire('Ce n’est pas un exemplaire.'); return d }
+  /** Un seul par référence : le même peut être au registre et, depuis un coffre d'avant, à la corbeille. */
+  get distincts() { const par = new Map(); for (const d of this.tous) { const { ref } = d.exemplaire; if (!par.has(ref) || (par.get(ref).supprime && !d.supprime)) par.set(ref, d) } return [...par.values()] }
 
   // ---------- en faire un ----------
   /** Une référence que personne n'a, et ce qu'on avait choisi la dernière fois. */
@@ -45,9 +51,10 @@ export class Exemplaires {
   }
   /**
    * Le range, puis le sort. D'abord dans le coffre : un exemplaire parti sans y être ne dirait rien à personne.
-   * `octets` : le PDF marqué par la visionneuse, avec la place d'une signature s'il faut `signer`.
+   * `octets` : le PDF marqué par la visionneuse, avec la place d'une signature s'il faut `signer`. `remplacer` : la personne a
+   * choisi d'écraser ce qui était à cette place.
    */
-  sortir({ octets, nom, chemin, exemplaire, signer = false, date = false }) {
+  sortir({ octets, nom, chemin, remplacer = false, exemplaire, signer = false, date = false }) {
     const c = this.coffre
     return c.chacun(async () => {
       c.exiger()
@@ -59,7 +66,7 @@ export class Exemplaires {
       if (!f.exemplaire) throw dire('Il manque quelque chose à cet exemplaire : recommencez.')
       const depose = await c.deposer(f, o.length, [o], false), oublier = () => rm(c.chemin('documents', depose.fichier), { force: true }).catch(() => {})
       // Il est écrit en entier à côté de sa place avant d'être dit donné : ce qui peut rater rate maintenant.
-      const dehors = await ecrireACote(chemin, [o]).catch(async (e) => { await oublier(); throw e })
+      const dehors = await ecrireACote(chemin, [o], { remplacer }).catch(async (e) => { await oublier(); throw e })
       await c.appliquer((index) => {
         index.documents.push({ ...f, ...depose, taille: o.length })
         index.marques = { ...f.exemplaire.marques, date: !!date }
@@ -86,27 +93,28 @@ export class Exemplaires {
     const mots = simple(demande).split(/\s+/).filter(Boolean)
     return this.tous.filter((d) => !d.supprime && (source === null || d.exemplaire.source === source)).filter((d) => { const x = d.exemplaire, t = simple(`${x.pour} ${x.de} ${d.nom} ${d.note} ${x.ref} ${enClair(x.ref)}`); return mots.every((m) => t.includes(m)) }).map((d) => this.resume(d)).sort((a, b) => (a.le < b.le ? 1 : -1))
   }
-  /** On s'est trompé de nom, ou on veut noter quelque chose. Le nom va aussi dans le fichier : le registre se refait de lui si la liste se perd. */
+  /** On s'est trompé de nom, ou on veut noter quelque chose. Le nom va aussi dans le fichier : le registre se refait de lui si la liste se perd. Et le nom du fichier suit. */
   async corriger(id, { pour, note }) {
     const c = this.coffre, d = this.trouver(id), neuf = pour?.trim()
-    if (neuf && neuf !== d.exemplaire.pour) await c.reecrire(id, { note: note ?? d.note, exemplaire: { ...d.exemplaire, pour: neuf } }, 'Nom corrigé sur un exemplaire')
+    if (neuf && neuf !== d.exemplaire.pour) await c.reecrire(id, { nom: renommer(d.nom, d.exemplaire.pour, neuf), note: note ?? d.note, exemplaire: { ...d.exemplaire, pour: neuf } }, 'Nom corrigé sur un exemplaire')
     else if (note !== undefined && note !== d.note) await c.changer(() => { c.exigerReconnu(); const la = this.trouver(id); la.note = fiche({ ...la, note }).note })
     return this.un(id)
   }
 
   // ---------- à qui est-il ? ----------
   /**
-   * @param {{ octets?: Uint8Array, numeros?: string[], refs?: string[], lues?: Float32Array[] }} trouve
-   *   le fichier lui-même, et ce que la visionneuse y a lu
-   * @returns {{ siens: object[], inconnues: string[], original: string | null }}
+   * @param {{ octets?: Uint8Array, numeros?: string[], refs?: string[], dessinees?: string[], lues?: Float32Array[] }} trouve
+   *   le fichier lui-même, et ce que la visionneuse y a lu : ce qui y est caché, les marques qui y sont tracées, celles d'une image
+   * @returns {{ siens: object[], inconnues: { ref: string, venus: string[] }[], original: string | null }}
    *   Chacun a `comment`, la meilleure des PREUVES ; `aussi`, ceux qu'on a faits d'après lui, qui portent aussi ses marques.
-   *   `inconnues` : des références qui ne sont pas d'ici ; `original` : c'est un document du coffre, donné à personne.
+   *   `inconnues` : des références qui ne sont pas au registre, et à qui sont les exemplaires faits d'après, s'il y en a : elle en a
+   *   été effacée. `original` : un document du coffre est ce fichier-là, à l'octet près.
    */
   identifier({ octets = null, ...lu }) {
     // Ce qui a été lu vient d'un fichier trouvé quelque part, par la visionneuse : seul passe ce qui a la bonne forme.
-    const { numeros, refs, lues } = { numeros: garder(lu.numeros, (x) => typeof x === 'string' && /^[0-9a-f-]{36}$/.test(x)), refs: garder(lu.refs, (x) => typeof x === 'string' && REFERENCE.test(x)), lues: garder(lu.lues, (x) => x instanceof Float32Array && x.length === 100 && x.every(Number.isFinite)) }
+    const reference = (x) => typeof x === 'string' && REFERENCE.test(x), { numeros, refs, dessinees, lues } = { numeros: garder(lu.numeros, (x) => typeof x === 'string' && /^[0-9a-f-]{36}$/.test(x)), refs: garder(lu.refs, reference), dessinees: garder(lu.dessinees, reference), lues: garder(lu.lues, (x) => x instanceof Float32Array && x.length === 100 && x.every(Number.isFinite)) }
     let original = null
-    const l = this.tous, par = new Map(), noter = (d, comment, plus = {}) => { const x = par.get(d.id); if (!x || PREUVES.indexOf(comment) < PREUVES.indexOf(x.comment)) par.set(d.id, { ...this.resume(d), ...plus, comment }) }
+    const l = this.distincts, par = new Map(), noter = (d, comment, plus = {}) => { const x = par.get(d.id); if (!x || PREUVES.indexOf(comment) < PREUVES.indexOf(x.comment)) par.set(d.id, { ...this.resume(d), ...plus, comment }) }
     if (octets) {
       // Son empreinte, et celle de chaque début qui aurait la taille d'un des nôtres : en une seule lecture.
       const o = enOctets(octets), suite = createHash('sha256'), debuts = new Map()
@@ -120,7 +128,7 @@ export class Exemplaires {
       }
       original = this.coffre.index.documents.find((d) => !d.exemplaire && d.sha256 === h)?.nom ?? null
     }
-    const n = new Set(numeros), r = new Set(refs), vues = new Set(lireMarques(lues))
+    const n = new Set(numeros), r = new Set(refs), vues = new Set([...dessinees, ...lireMarques(lues)])
     for (const d of l) {
       if (n.has(d.exemplaire.numero) || r.has(d.exemplaire.ref)) noter(d, 'cachee')
       if (vues.has(d.exemplaire.ref)) noter(d, 'imprimee')
@@ -137,15 +145,16 @@ export class Exemplaires {
     // Fait d'après un autre, un exemplaire porte aussi la marque de celui-là : c'est le dernier fait qui parle.
     const vus = [...par.values()], derniers = vus.filter((x) => !vus.some((y) => y !== x && y.comment !== 'ressemble' && this.trouver(y.id).exemplaire.deja?.includes(x.ref)))
     for (const x of derniers) { const aussi = ['exact', 'suite'].includes(x.comment) ? [] : l.filter((d) => d.exemplaire.deja?.includes(x.ref)).map((d) => d.exemplaire.pour); if (aussi.length) x.aussi = [...new Set(aussi)].slice(0, 6) }
-    const connues = new Set(l.map((d) => d.exemplaire.ref))
-    return { siens: derniers.sort((a, b) => PREUVES.indexOf(a.comment) - PREUVES.indexOf(b.comment)), inconnues: [...new Set([...refs, ...vues])].filter((x) => !connues.has(x)), original }
+    // Celles qu'on ne connaît pas ; mais pas celle d'un exemplaire effacé, quand celui qui en vient est là.
+    const connues = new Set([...l.map((d) => d.exemplaire.ref), ...derniers.flatMap((x) => x.deja)]), inconnues = [...new Set([...refs, ...vues])].filter((x) => !connues.has(x))
+    return { siens: derniers.sort((a, b) => PREUVES.indexOf(a.comment) - PREUVES.indexOf(b.comment)), inconnues: inconnues.map((ref) => ({ ref, venus: [...new Set(l.filter((d) => d.exemplaire.deja?.includes(ref)).map((d) => d.exemplaire.pour))].slice(0, 6) })), original }
   }
   /**
    * Les chiffres qu'on arrive à lire : « 48217 73509 », « 482?7 ??509 », ou un bout. Un ou deux mal lus : on propose les plus proches.
    * @returns {{ siens: object[], pres: boolean }}
    */
   chercher(tape) {
-    const t = String(tape).replace(/[\s.\-–]/g, '').replace(/[^\d]/g, '?'), l = this.tous, rendre = (x, pres = false) => ({ siens: x.map((d) => this.resume(d)), pres })
+    const t = String(tape).replace(/[\s.\-–]/g, '').replace(/[^\d]/g, '?'), l = this.distincts, rendre = (x, pres = false) => ({ siens: x.map((d) => this.resume(d)), pres })
     if ((t.match(/\d/g)?.length ?? 0) < 3 || t.length > 10) return rendre([])
     const colle = (ref, ici) => [...t].every((c, i) => c === '?' || c === ref[ici + i]), justes = l.filter(({ exemplaire: { ref } }) => Array.from({ length: 11 - t.length }, (_, i) => i).some((i) => colle(ref, i)))
     if (justes.length || t.length < 10) return rendre(justes)
@@ -164,7 +173,7 @@ export class Exemplaires {
     return this.signature
   }
   /** Le certificat, à donner à qui veut vérifier : il ne contient que la clé publique. */
-  async certificat(chemin) { this.coffre.exiger(); await sortir(chemin, [Buffer.from(this.coffre.index.signature.certificat, 'base64')]) }
+  async certificat(chemin, options) { this.coffre.exiger(); await sortir(chemin, [Buffer.from(this.coffre.index.signature.certificat, 'base64')], options) }
 
   // ---------- la date ----------
   /** Demande la preuve qu'un document existe aujourd'hui. Seule part une empreinte mêlée de hasard : elle ne dit rien de lui, même à qui l'aurait. */
@@ -201,7 +210,7 @@ export class Exemplaires {
       let p, change = false
       try { p = lire(Buffer.from(preuve.ots, 'base64'), empreinte) } catch { await changer(null); continue }
       for (const a of attentes(p)) try { const s = await this.demander('suite', a.adresse, a.engagement); if (s) change = completer(p, a.engagement, Buffer.from(s, 'base64')) || change } catch { /* plus tard */ }
-      const bloc = await this.trouverBloc(p, preuve.demandee)
+      const bloc = await this.trouverBloc(p)
       if (!this.coffre.ouvert) return arrivees
       if (!change && !bloc) continue
       await changer({ ...preuve, ots: ecrire(p).toString('base64'), ...(bloc ? { bloc } : {}) })
@@ -209,15 +218,15 @@ export class Exemplaires {
     }
     return arrivees
   }
-  /** Le premier bloc où mène la preuve, s'il est vraiment ce qu'elle annonce, et s'il est venu après la demande. */
-  async trouverBloc(p, demandee) {
+  /** Le premier bloc où mène la preuve, s'il est vraiment ce qu'elle annonce. */
+  async trouverBloc(p) {
     for (const b of blocs(p)) try {
       if (b.hauteur < PREMIER_BLOC) continue
       const r = await this.demander('bloc', b.hauteur)
-      if (r?.racine === b.racine && Date.parse(r.date) > Date.parse(demandee) - HORLOGES) return { hauteur: b.hauteur, date: r.date, temoins: r.temoins }
+      if (r?.racine === b.racine) return { hauteur: b.hauteur, date: r.date, temoins: r.temoins }
     } catch { /* un explorateur muet : au prochain passage */ }
     return null
   }
   /** Le fichier .ots, à garder avec le document : l'outil officiel et le site d'OpenTimestamps le lisent. */
-  async preuveDans(id, chemin) { const d = this.coffre.trouver(id); if (!d.preuve) throw dire('Ce document n’a pas de preuve de date.'); await sortir(chemin, [Buffer.from(d.preuve.ots, 'base64')]) }
+  async preuveDans(id, chemin, options) { const d = this.coffre.trouver(id); if (!d.preuve) throw dire('Ce document n’a pas de preuve de date.'); await sortir(chemin, [Buffer.from(d.preuve.ots, 'base64')], options) }
 }

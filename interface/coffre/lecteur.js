@@ -128,28 +128,42 @@ function lireCases(image, coins) {
 }
 
 const PISTES = 16, CALAGES = 4
-/** Une image faite pour cela a des milliers de carrés, et n'en finirait pas : passé ce temps, en millisecondes, on s'en tient à ce qu'on a vu. Une vraie page demande une à quatre secondes. */
-const ASSEZ = 20000
+/**
+ * Une page chargée a des milliers de lettres à peu près carrées : les regarder toutes demanderait vingt secondes, et une image faite
+ * pour cela n'en finirait pas. Sur une page entière, la marque est près d'un bord, et de sa taille : ces taches-là passent d'abord,
+ * et toutes. Les autres (un gros plan, une marque posée ailleurs) ont ce temps-ci, en millisecondes, les plus plausibles d'abord.
+ */
+const ASSEZ = 3000, TROP = 20000
 /**
  * @param {{ g: Uint8Array | Uint8ClampedArray, l: number, h: number }} image  un octet par point, 0 noir, 255 blanc
+ * @param {{ assez?: number, incomplet?: () => void }} options  `incomplet` : appelé si le temps a manqué pour tout regarder
  * @returns {{ note: number, coins: number[][], cases: Float32Array }[]}  les plus vraisemblables d'abord ; plusieurs calages d'un même endroit
  */
-export function trouver(image) {
-  const debut = performance.now(), { g, l, h } = image, vues = [], pistes = [], petit = Math.min(l, h), une = (Math.max(l, h) * 5) / 297 / N // une case, si l'image est une page entière
+export function trouver(image, { assez = ASSEZ, incomplet = () => {} } = {}) {
+  const { g, l, h } = image, vues = new Map(), pistes = [], petit = Math.min(l, h), une = (Math.max(l, h) * 5) / 297 / N // une case, si l'image est une page entière
   for (const [rayon, plus] of [[petit / 60, 0], [petit / 25, 0], [petit / 25, une * 0.6], [petit / 25, une * 1.6]]) {
     const r = Math.round(plus), encre = separer(g, l, h, Math.max(rayon < petit / 40 ? 6 : 12, Math.round(rayon)))
     for (const b of taches(r ? epaissir(encre, l, h, r) : encre, l, h)) {
-      if (performance.now() - debut > ASSEZ) break
       const t = { x0: b.x0 + r, x1: b.x1 - r, y0: b.y0 + r, y1: b.y1 - r }, L = t.x1 - t.x0 + 1, H = t.y1 - t.y0 + 1, cote = Math.max(L, H), plein = b.n / ((L + 2 * r) * (H + 2 * r))
       if (Math.min(L, H) < 12 || cote > 600 || Math.min(L, H) < cote * 0.7 || plein < 0.2 || (plein > 0.95 && !r)) continue
-      if (vues.some((v) => Math.abs(v.x0 - t.x0) + Math.abs(v.x1 - t.x1) + Math.abs(v.y0 - t.y0) + Math.abs(v.y1 - t.y1) < Math.max(2, cote * 0.06))) continue
-      vues.push(t)
-      const { note } = departs(image, t)[0]
-      if (note > 0.3) pistes.push({ t, cote, note })
+      // La même tache, vue d'un passage à l'autre, ne compte qu'une fois : ses voisines sont dans la même case d'une grille, ou à côté.
+      const u = Math.round(t.x0 / 16), v = Math.round(t.y0 / 16)
+      if ([-1, 0, 1].some((a) => [-1, 0, 1].some((c) => vues.get((v + a) * 65536 + u + c)?.some((w) => Math.abs(w.x0 - t.x0) + Math.abs(w.x1 - t.x1) + Math.abs(w.y0 - t.y0) + Math.abs(w.y1 - t.y1) < Math.max(2, cote * 0.06))))) continue
+      const cle = v * 65536 + u
+      if (!vues.has(cle)) vues.set(cle, [])
+      vues.get(cle).push(t)
+      const bord = Math.min(t.x0, l - 1 - t.x1, t.y0, h - 1 - t.y1) / petit, taille = Math.abs(Math.log2(cote / (une * N)))
+      pistes.push({ t, cote, note: 0, sure: bord < 0.16 && taille < 0.85, rang: bord + 0.15 * taille })
     }
   }
+  pistes.sort((a, b) => a.rang - b.rang)
+  for (const [l, temps] of [[pistes.filter((p) => p.sure), TROP], [pistes.filter((p) => !p.sure), assez]]) {
+    const debut = performance.now()
+    for (const p of l) { if (performance.now() - debut > temps) { incomplet(); break } p.note = departs(image, p.t)[0].note }
+  }
+  const bonnes = pistes.filter((p) => p.note > 0.3)
   const r = []
-  for (const { t, cote } of pistes.sort((a, b) => b.note - a.note).slice(0, PISTES)) {
+  for (const { t, cote } of bonnes.sort((a, b) => b.note - a.note).slice(0, PISTES)) {
     const marge = Math.ceil(cote * 0.3), x0 = t.x0 - marge, y0 = t.y0 - marge, k = cote < 40 ? 4 : cote < 90 ? 2 : 1, vus = []
     const pres = agrandir(g, l, h, x0, y0, t.x1 - t.x0 + 1 + 2 * marge, t.y1 - t.y0 + 1 + 2 * marge, k), la = { x0: (t.x0 - x0) * k, x1: (t.x1 + 1 - x0) * k - 1, y0: (t.y0 - y0) * k, y1: (t.y1 + 1 - y0) * k - 1 }
     for (const { coins } of departs(pres, la).slice(0, 6)) {

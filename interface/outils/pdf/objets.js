@@ -13,7 +13,21 @@ const textePdf = (o) => (o instanceof PDFString || o instanceof PDFHexString ? o
 const est = (o, nom) => o instanceof PDFName && o === N(nom)
 export const A4 = [595.28, 841.89]
 
-export const ouvrirPdf = (octets) => PDFDocument.load(octets, { updateMetadata: false, throwOnInvalidObject: false })
+/**
+ * Un PDF, prêt à changer. Deux choses que pdf-lib laisse de travers se redressent ici :
+ *   - un objet remplacé depuis garde parfois son ancien état, sous le même numéro : les deux ensemble fausseraient l'index ;
+ *   - un flux qui finit par un retour chariot le perd, pris pour une fin de ligne. Sa longueur annoncée le dit : on le lui rend.
+ */
+export async function ouvrirPdf(octets) {
+  const doc = await PDFDocument.load(octets, { updateMetadata: false, throwOnInvalidObject: false }), { context } = doc, connus = new Map()
+  for (const [ref, o] of context.enumerateIndirectObjects()) {
+    const autre = connus.get(ref.objectNumber), [garde, part] = autre?.generationNumber > ref.generationNumber ? [autre, ref] : [ref, autre]
+    if (part && part !== context.trailerInfo.Root) context.delete(part)
+    connus.set(ref.objectNumber, garde)
+    if (o instanceof PDFRawStream && n(o.dict.lookup(N('Length'))) === o.contents.length + 1) { const entier = new Uint8Array(o.contents.length + 1).fill(13); entier.set(o.contents); o.contents = entier }
+  }
+  return doc
+}
 export const enregistrerPdf = (doc) => doc.save({ useObjectStreams: true, addDefaultPage: false, updateFieldAppearances: false, objectsPerTick: 500 })
 
 /** Une page blanche minuscule : réunie avec les autres, elle oblige PDF.js à rendre un fichier neuf, sans mot de passe. */
@@ -240,7 +254,7 @@ export function* ordres(o) {
   }
 }
 
-const contenu = (flux) => (flux instanceof PDFRawStream ? decodePDFRawStream(flux).decode() : flux.getUnencodedContents?.() ?? flux.getContents())
+export const contenu = (flux) => (flux instanceof PDFRawStream ? decodePDFRawStream(flux).decode() : flux.getUnencodedContents?.() ?? flux.getContents())
 export function contenuPage(page) {
   const c = page.node.Contents()
   if (!c) return new Uint8Array()

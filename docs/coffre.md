@@ -36,7 +36,7 @@ Coffre/
 - **Chaque document s'ouvre dans un cadre à lui**, à une adresse tirée au hasard, dans un autre programme. Il n'a aucun lien avec la clé, la liste, ni les autres documents : un PDF piégé n'y trouverait que lui-même.
 - **La fenêtre et ces cadres n'ont pas de réseau** : ni demande, ni liaison directe (WebRTC), ni recherche de nom. Vérifié avec un faux serveur de noms et un faux correspondant : rien ne leur est parvenu.
 - **Une seule chose en sort, si vous demandez à prouver une date** : 32 octets, une empreinte mêlée de hasard. Le gardien les calcule, et le programme principal les porte à une liste fixe de serveurs. La fenêtre ne choisit ni ce qui part, ni vers où.
-- **Il se verrouille** après cinq minutes sans activité (réglable), quand l'écran se verrouille, quand l'ordinateur se met en veille, et quand la fenêtre se ferme ; même pendant une ouverture. La veille attend que ce soit fait (cinq secondes au plus). Ce qui vient d'être tapé est enregistré d'abord ; si le disque le refuse, la fenêtre le dit.
+- **Il se verrouille** après cinq minutes sans activité (réglable), quand l'écran se verrouille, quand l'ordinateur se met en veille, et quand la fenêtre se ferme ; même pendant une ouverture. La veille attend que ce soit fait (cinq secondes au plus). Un travail que vous attendez, comme chercher à qui est un long scan, compte comme une activité, mais un quart d'heure au plus après votre dernier geste. Ce qui vient d'être tapé est enregistré d'abord ; si le disque le refuse, la fenêtre le dit.
 - **Le connecteur de Claude ne connaît pas le coffre**, et les pages ajoutées ne peuvent pas lui parler.
 
 ## Changer la phrase, ou la clé

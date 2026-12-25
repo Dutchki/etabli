@@ -17,6 +17,20 @@ const assemblage = () => { const S = normaliser(); ajouterSource(S, source('a', 
 const ordre = (S) => S.pages.map((p) => `${p.s}${p.n}`).join(' ')
 const ids = (S, ...rangs) => rangs.map((r) => S.pages[r].id)
 
+// ---------- lire, et rendre ----------
+test('un fichier un peu de travers en ressort droit : un flux qui finit par un retour chariot, un objet et son ancien état', async () => {
+  const flux = Buffer.from('0 0 10 10 re f\n% fin\r', 'latin1'), objets = [
+    '1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n', '2 0 obj\n<</Type/Pages/Kids[3 0 R]/Count 1>>\nendobj\n', '3 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 4 0 R/Annots 6 1 R>>\nendobj\n',
+    `4 0 obj\n<</Length 5 0 R>>\nstream\n${flux.toString('latin1')}\nendstream\nendobj\n`, `5 0 obj\n${flux.length}\nendobj\n`, '6 0 obj\n(avant)\nendobj\n', '6 1 obj\n[]\nendobj\n', '7 0 obj\n(la suite)\nendobj\n',
+  ]
+  const doc = await ouvrirPdf(Buffer.from(`%PDF-1.4\n${objets.join('')}trailer\n<</Root 1 0 R/Size 8>>\n%%EOF`, 'latin1')), refs = doc.context.enumerateIndirectObjects().map(([r]) => r.toString())
+  assert.deepEqual(refs.filter((r) => r.startsWith('6 ')), ['6 1 R'], 'de deux états, le dernier')
+  assert.ok(Buffer.from(doc.context.lookup(doc.getPage(0).node.get(N('Contents'))).contents).equals(flux), 'jusqu’au dernier octet')
+  // L'index mène à chaque objet, à son vrai numéro.
+  const o = Buffer.from(await doc.save({ useObjectStreams: false })).toString('latin1'), table = o.slice(+/startxref\n(\d+)/.exec(o)[1]).split('\n').slice(1)
+  for (let i = 0; /^\d+ \d+$/.test(table[i]);) { const [debut, combien] = table[i].split(' ').map(Number); for (let k = 0; k < combien; k++) { const [, la, etat] = /^(\d{10}) \d{5} (.)/.exec(table[i + 1 + k]); if (etat === 'n') assert.ok(o.startsWith(`${debut + k} `, +la), `l’objet ${debut + k}`) } i += combien + 1 }
+})
+
 // ---------- l'ordre des pages ----------
 test('les pages se déplacent ensemble, dans leur ordre, où qu’on les lâche', () => {
   const S = assemblage()

@@ -3,7 +3,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { PDFDocument, PDFName } from '../../interface/moteur-pdf/pdf-lib.min.mjs'
-import { FICHE, FICHES, PDF_PROTEGE, courrier, cv, dossierJetable, formulaire, pages } from '../exemples.mjs'
+import { CALQUE_MASQUE, CALQUE_PROTEGE, FICHE, FICHES, PDF_PROTEGE, courrier, cv, dossierJetable, formulaire, pages } from '../exemples.mjs'
 import { resume as resumeCourrier } from '../../interface/outils/courriers/resume.js'
 import { lancer } from './lancer.mjs'
 
@@ -15,6 +15,8 @@ before(async () => {
   writeFileSync(f('lettre.pdf'), await pages(['Une lettre inventée']))
   writeFileSync(f('paysage.pdf'), await pages(['Un diplôme'], [841.89, 595.28]))
   writeFileSync(f('protege.pdf'), PDF_PROTEGE)
+  writeFileSync(f('calque.pdf'), CALQUE_MASQUE)
+  writeFileSync(f('calque protege.pdf'), CALQUE_PROTEGE)
   writeFileSync(f('faux.pdf'), 'pas un PDF')
   e = await lancer()
   await e.appeler('fiche.ecrire', FICHE)
@@ -219,4 +221,36 @@ test('un PDF donné à Établi s’ouvre ici ; regardé seulement, il ne laisse 
   await w.close()
   assert.equal(readdirSync(e.chemin('PDF', '.sources')).length, avant)
   assert.equal((await e.appeler('documents.lister')).filter((d) => d.titre === 'lettre').length, 0)
+})
+
+test('un calque masqué le reste : réuni à d’autres, sorti de son mot de passe, ou son filigrane fondu', async () => {
+  /** Combien de points rouges montre chaque page : le calque masqué est un grand carré rouge. */
+  const rouges = async (nom) => {
+    const { octets } = await sortir(nom)
+    return w.evaluate(async (o) => {
+      const { dessiner, mesure, ouvrir } = await import('./moteur.js'), d = await ouvrir(Uint8Array.fromBase64(o)), r = []
+      for (let n = 0; n < d.numPages; n++) {
+        const t = new OffscreenCanvas(1, 1)
+        await dessiner((await mesure(d, n)).page, t, 300).promise
+        const p = t.getContext('2d').getImageData(0, 0, t.width, t.height).data
+        let rouge = 0, bleu = 0
+        for (let i = 0; i < p.length; i += 4) { if (p[i] > 200 && p[i + 1] < 70 && p[i + 2] < 70) rouge++; if (p[i] < 70 && p[i + 1] < 70 && p[i + 2] > 200) bleu++ }
+        r.push([rouge, bleu > 500])
+      }
+      return r
+    }, octets.toString('base64'))
+  }
+  await nouveau()
+  await ajouter(['calque.pdf'], 1)
+  await ajouter(['calque protege.pdf'])
+  await w.fill('.et-question [name=valeur]', 'secret')
+  await w.keyboard.press('Enter')
+  await combien(2)
+  assert.deepEqual(await rouges('Calques'), [[0, true], [0, true]])
+  await w.locator('.pd-vignette').nth(0).click()
+  await w.click('summary:has-text("Filigrane")')
+  await w.click('[data-faire=filigrane-choisies]')
+  await w.fill('#f-texte', 'Copie')
+  assert.deepEqual(await rouges('Calques fondus'), [[0, true], [0, true]], 'une page en image, l’autre telle quelle')
+  await w.close()
 })

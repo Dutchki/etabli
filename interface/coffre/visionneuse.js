@@ -2,7 +2,7 @@
 // les autres documents, dans un autre programme, sans pont ni réseau : un PDF piégé n'y trouverait que lui-même.
 // Elle ne parle qu'à la fenêtre du coffre, par messages.
 
-import { assembler, dessiner, dessinerZone, estPdf, fermer, mesure, ouvrir, preparer, travailler } from '../outils/pdf/moteur.js'
+import { assembler, calques, dessiner, dessinerZone, estPdf, fermer, mesure, ouvrir, preparer, travailler } from '../outils/pdf/moteur.js'
 import { trouver } from './lecteur.js'
 import { BLANC, HAUTEUR, LARGEUR, enClair, motif, peindre as peindreMarque, placeBlanche, placer, placesLibres, ressembler } from './marque.js'
 
@@ -81,15 +81,14 @@ async function exemplaire({ octets, type, nom, titre, ref, numero, marques, text
   try {
     for (let n = 0; n < doc.numPages; n++) {
       dire('avance', { texte: `Page ${n + 1} sur ${doc.numPages}` })
-      const { page, l, h, vue } = await mesure(doc, n), image = marques.imprimee || marques.cachee ? await enGris(page, l, 1.5) : null
-      pages.push({ page, l, h, vue, libres: marques.imprimee ? placesLibres(image, 1.5) : [], blanche: marques.cachee ? placeBlanche(image, 1.5) : null })
+      const { page, l, h, vue } = await mesure(doc, n), k = echelle(1.5, l, h), image = marques.imprimee || marques.cachee ? await enGris(page, l, k) : null
+      pages.push({ page, l, h, vue, libres: marques.imprimee ? placesLibres(image, k) : [], blanche: marques.cachee ? placeBlanche(image, k, ref) : null })
     }
     const places = marques.imprimee ? placer(pages) : [], petite = places.findIndex(({ x, y }, n) => x + LARGEUR > pages[n].l || y + HAUTEUR > pages[n].h)
     if (petite >= 0) throw new Error(`La page ${petite + 1} est trop petite pour porter la marque : décochez-la.`)
     /** Fait l'exemplaire, puis le relit : ses pages, la marque sur chacune, la référence cachée. Il n'est dit fait qu'après. */
     const faire = async (de, vues, leTitre, fond = false) => {
-      const o = await travailler('exemplaire', { octets: de, pages: pages.length, ref, numero, places: places.map((p, page) => ({ page, ...p, fond: fond || p.fond, vue: vues[page] })), cachees: marques.cachee ? pages.map(({ blanche }, n) => ({ ...blanche, vue: vues[n] })) : null, signature, titre: leTitre })
-      dire('avance', { texte: 'Relecture…' })
+      const o = await travailler('exemplaire', { octets: de, pages: pages.length, ref, numero, places: places.map((p, page) => ({ page, ...p, fond: fond || p.fond, vue: vues[page] })), cachees: marques.cachee ? pages.map(({ blanche }, n) => ({ ...blanche, vue: vues[n] })) : null, signature, titre: leTitre }, (texte) => dire('avance', { texte }))
       await relire(o, { pages: pages.length, ref, numero, places, cachee: marques.cachee })
       return { octets: o, couvertes: places.flatMap((p, n) => (p.couvre ? [n + 1] : [])) }
     }
@@ -101,7 +100,7 @@ async function exemplaire({ octets, type, nom, titre, ref, numero, marques, text
         // Tel que l'atelier le prépare : une photo mise en page, un fichier abîmé repris en images.
         ...(r.octets === octets ? [] : [async () => [r.octets, titre]]),
         // Protégé contre les changements, ou écrit d'une façon rare : ses pages, une à une, dans un fichier propre.
-        async () => [await travailler('sansLaDerniere', { octets: await assembler([{ document: r.octets.slice() }]) }), titre],
+        async () => [await travailler('sansLaDerniere', { octets: await assembler([{ document: r.octets.slice() }]), calques: await calques(doc) }), titre],
       ]
       let faute = null
       for (const essai of essais) try { const [de, leTitre] = await essai(); return await faire(de, await vuesDe(de), leTitre) } catch (e) { if (!faute?.dite) faute = e }
@@ -109,7 +108,7 @@ async function exemplaire({ octets, type, nom, titre, ref, numero, marques, text
     }
     for (const [n, { page, l, h }] of pages.entries()) {
       dire('avance', { texte: `Filigrane, page ${n + 1} sur ${pages.length}` })
-      const toile = new OffscreenCanvas(1, 1), k = 180 / 72
+      const toile = new OffscreenCanvas(1, 1), k = echelle(180 / 72, l, h, 9000)
       await dessiner(page, toile, l * k, { reponses: true, intent: 'print' }).promise
       const d = toile.getContext('2d')
       filigrane(d, toile.width, toile.height, `${texte}   ·   ${enClair(ref)}`, k)
@@ -127,15 +126,19 @@ async function relire(octets, { pages, ref, numero, places, cachee }) {
   try {
     if (doc.numPages !== pages) throw dite('Une page n’a pas pu être reprise : rien n’a été enregistré.')
     for (const [n, { x, y }] of places.entries()) {
+      dire('avance', { texte: `Relecture, page ${n + 1} sur ${pages}` })
       const toile = new OffscreenCanvas(1, 1)
       await dessinerZone((await mesure(doc, n)).page, toile, k, { x: x - autour, y: y - autour, l: LARGEUR + 2 * autour, h: HAUTEUR + 2 * autour }).promise
       if (!(ressembler(trouver(gris(toile)).map((z) => z.cases), connue)?.accord > 0.85)) throw dite(`La marque ne se relit pas sur la page ${n + 1} : quelque chose la recouvre. Cochez le filigrane, qui refait chaque page en image, ou décochez la marque.`)
     }
   } finally { fermer(doc) }
   if (!cachee) return
+  dire('avance', { texte: 'Relecture de la référence cachée…' })
   const c = await travailler('caches', { octets: octets.slice() })
   if (!c.numeros.includes(numero) || !c.refs.includes(ref)) throw dite('La référence cachée ne se relit pas dans ce fichier : décochez-la.')
 }
+/** À quelle échelle dessiner une page : `k`, ou moins si elle est immense, un plan ou une affiche. Son image ne tiendrait pas en mémoire. */
+const echelle = (k, l, h, max = 5600) => Math.min(k, max / Math.max(l, h))
 /** Une page en gris, à `k` points d'image par point de page. */
 async function enGris(page, l, k) {
   const toile = new OffscreenCanvas(1, 1)
@@ -150,27 +153,30 @@ function gris(toile) {
 
 // ---------- à qui est cet exemplaire ? ----------
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi
-/** Deux cents points par pouce : ce qu'un scan garde de la marque, et ce qu'elle demande. Une très grande page (un plan) est réduite : elle ne tiendrait pas en mémoire. */
-const FINESSE = 200 / 72, GRANDE = 5600
+/** Deux cents points par pouce : ce qu'un scan garde de la marque, et ce qu'elle demande. Cent cinquante, pour aller vite. */
+const FINESSE = 200 / 72, VITE = 150 / 72
 let trouvee = null
 /** Ouvre un document trouvé, et dit ce qu'il porte de caché. Ses pages se lisent ensuite une à une ; le coffre dira si c'est l'un des siens. */
 async function ouvrirTrouve({ octets, type, nom }) {
-  if (!estPdf(octets)) { trouvee = { image: await image(octets, type, nom) }; return { pages: 1, numeros: [], refs: [] } }
+  if (!estPdf(octets)) { trouvee = { image: await image(octets, type, nom) }; return { pages: 1, numeros: [], refs: [], dessinees: [], images: [0] } }
   const doc = await ouvrir(octets).catch((e) => { throw new Error(e.name === 'PasswordException' ? MOT_DE_PASSE : 'Ce PDF ne s’ouvre pas : le fichier est abîmé.') })
   trouvee = { doc }
   // Son identité et ses métadonnées, par le moteur, qui sait ouvrir ce qui est protégé ; ses pages, par l'ouvrier, quitte à les remettre au propre d'abord.
-  const { metadata } = await doc.getMetadata().catch(() => ({})) ?? {}, lire = (o) => travailler('caches', { octets: o })
-  const c = await lire(octets.slice()).catch(async () => lire(await assembler([{ document: octets.slice() }]))).catch(() => ({ numeros: [], refs: [] }))
+  const { metadata } = await doc.getMetadata().catch(() => ({})) ?? {}, lire = (o) => travailler('caches', { octets: o, pages: true })
+  const c = await lire(octets.slice()).catch(async () => lire(await assembler([{ document: octets.slice() }]))).catch(() => ({ numeros: [], refs: [], dessinees: [], images: Array.from({ length: doc.numPages }, (_, n) => n) }))
   const identite = (doc.fingerprints ?? []).filter((h) => /^[0-9a-f]{32}$/i.test(h ?? '')).map((h) => h.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5'))
-  return { pages: doc.numPages, refs: c.refs, numeros: [...new Set([...c.numeros, ...identite, ...(metadata?.getRaw?.() ?? '').match(UUID) ?? []].map((x) => x.toLowerCase()))] }
+  return { pages: doc.numPages, refs: c.refs, dessinees: c.dessinees, images: c.images.filter((n) => n < doc.numPages), numeros: [...new Set([...c.numeros, ...identite, ...(metadata?.getRaw?.() ?? '').match(UUID) ?? []].map((x) => x.toLowerCase()))] }
 }
-/** Ce qui ressemble à la marque sur une page, les plus vraisemblables d'abord. */
-async function lirePage(n) {
-  if (trouvee.image) return regarder(trouvee.image)
+/**
+ * Ce qui ressemble à la marque sur une page, les plus vraisemblables d'abord : { lues, partielle }. `vite` : on cherche surtout près
+ * des bords, là où elle est sur une page entière. `partielle` : la page était trop chargée pour être regardée partout.
+ */
+async function lirePage(n, vite) {
+  if (trouvee.image) return regarder(trouvee.image, vite)
   const { page, l, h } = await mesure(trouvee.doc, n)
-  return regarder(await enGris(page, l, Math.min(FINESSE, GRANDE / Math.max(l, h))))
+  return regarder(await enGris(page, l, echelle(vite ? VITE : FINESSE, l, h)), vite)
 }
-const regarder = (i) => trouver(i).slice(0, 24).map((y) => y.cases)
+function regarder(i, vite) { let partielle = false; return { lues: trouver(i, { ...(vite ? { assez: 600 } : {}), incomplet: () => { partielle = true } }).slice(0, 24).map((y) => y.cases), partielle } }
 /** Une photo, redressée comme elle a été prise. Très grande, elle est réduite : la marque y tient encore cinquante points. */
 async function image(octets, type, nom) {
   let i
@@ -200,7 +206,7 @@ addEventListener('message', async ({ origin, source, data }) => {
     if (data.sorte === 'examiner') dire('examine', await examiner(data))
     if (data.sorte === 'exemplaire') { const r = await exemplaire(data); dire('fait', r, [r.octets.buffer]) }
     if (data.sorte === 'trouve') dire('trouve', await ouvrirTrouve(data))
-    if (data.sorte === 'page') dire('page', { lues: await lirePage(data.n) })
+    if (data.sorte === 'page') dire('page', await lirePage(data.n, data.vite))
     if (data.sorte === 'theme') document.documentElement.style.colorScheme = data.nuit ? 'dark' : 'light'
   } catch (e) {
     if (data.sorte === 'lire') dire('lu', { id: data.id, texte: '' })

@@ -1,7 +1,7 @@
 // L'ouvrier : il assemble et allège les PDF à côté de l'écran, qui reste vif pendant ce temps.
 // Il reçoit { id, action, donnees } et répond { id, valeur } ou { id, erreur } ; entre les deux, { id, etape }.
 
-import { cacher, enregistrerPourSigner, lireCaches, placerSignature, poserMarques } from './marquer.js'
+import { cacher, enregistrerPourSigner, lireCaches, parcourirPages, placerSignature, poserMarques } from './marquer.js'
 import { ajouterImage, aplatir, decrireImage, demanderDessins, enregistrerPdf, lireJpeg, mesurerImages, octetsJpeg, ouvrirPdf, pageVide, pagesImages, planche, points, poserCalques, poserCouches, remplacerParJpeg, reponsesADessiner, retirerDernierePage, tournerPage, PDFDocument, PDFName } from './objets.js'
 
 const actions = {
@@ -9,9 +9,11 @@ const actions = {
   pagesImages: ({ images }) => pagesImages(images),
   planche: ({ octets }) => planche(octets),
 
-  async sansLaDerniere({ octets }) {
+  /** Des pages réunies, sans la page blanche de la fin. `calques` : ceux du fichier d'origine, que réunir fait oublier : un calque masqué se verrait. */
+  async sansLaDerniere({ octets, calques }) {
     const doc = await ouvrirPdf(octets)
     retirerDernierePage(doc)
+    poserCalques(doc, doc.getPages().map(() => calques))
     return enregistrerPdf(doc)
   },
 
@@ -41,18 +43,20 @@ const actions = {
   alleger: ({ octets, limite }, dire) => alleger(octets, limite, dire),
 
   /** Un exemplaire : la marque sur chaque page (`places`), la référence cachée (`cachees`, où, sur chaque page ; ou null), la place d'une signature. `titre` : seulement s'il en faut un autre. */
-  async exemplaire({ octets, pages, ref, numero, places, cachees, signature, titre }) {
+  async exemplaire({ octets, pages, ref, numero, places, cachees, signature, titre }, dire) {
     const doc = await ouvrirPdf(octets)
     if (doc.getPageCount() !== pages) throw new Error('Une page n’a pas pu être reprise : rien n’a été enregistré.')
     if (titre) poserTitre(doc, titre)
+    dire('Pose des marques…')
     if (places.length) poserMarques(doc, ref, places)
     if (cachees) cacher(doc, { ref, numero, places: cachees })
+    dire('Écriture du fichier…')
     if (!signature) return enregistrerPdf(doc)
     placerSignature(doc, signature)
     return enregistrerPourSigner(doc)
   },
-  /** Ce qu'un fichier trouvé porte de caché. */
-  caches: async ({ octets }) => lireCaches(await ouvrirPdf(octets)),
+  /** Ce qu'un fichier trouvé porte de caché ; avec `pages`, ce que ses pages montrent aussi. */
+  caches: async ({ octets, pages = false }) => { const doc = await ouvrirPdf(octets); return { ...lireCaches(doc), ...(pages ? parcourirPages(doc) : {}) } },
 }
 
 function poserTitre(doc, titre) {
