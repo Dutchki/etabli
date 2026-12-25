@@ -199,6 +199,7 @@ async function lireLesTextes() {
       try { r = await Promise.race([v.demander({ sorte: 'lire', id: d.id, ...lu }, 'lu'), new Promise((ok) => { setTimeout(ok, 60000, rien) })]) } finally { v.retirer() }
       await gardien('modifier', d.id, { texte: r.texte })
       d.lu = true
+      if (filtre.demande) await rafraichir() // une recherche déjà tapée trouve ce qui vient d'être lu
     }
   } catch { /* verrouillé entre-temps : la prochaine ouverture reprendra */ } finally { lecture = false }
 }

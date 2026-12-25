@@ -38,8 +38,7 @@ test('créer un coffre au vrai coût, vérifier la feuille, y mettre ses papiers
   await c.choisir(readdirSync(d).map((n) => join(d, n)))
   await c.cliquer('[data-faire=ajouter]')
   await c.dit('3 documents ajoutés')
-  // Le texte des PDF se lit en arrière-plan, puis se cherche.
-  await c.quand('!document.querySelector("body > iframe")')
+  // Le texte des PDF se lit en arrière-plan ; une recherche tapée avant la fin se complète.
   await c.ecrire('#cq', 'meublee exempleville')
   await c.quand('document.querySelectorAll("#liste .et-ligne").length === 1')
   assert.match(await c.dans('document.querySelector("#liste").innerText'), /bail\.pdf/)
