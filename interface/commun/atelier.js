@@ -3,7 +3,7 @@
 import { appeler, sur, taille } from './api.js'
 import { message } from './dialogue.js'
 import { fusionner } from './fusion.js'
-import { $$, attendre } from './html.js'
+import { $, $$, attendre, html, poser } from './html.js'
 
 /**
  * @param {string} outil  « courriers », « cv » ou « pdf »
@@ -22,6 +22,20 @@ export class Atelier {
     sur('avant-fermeture', async () => { try { document.activeElement?.blur?.(); await this.enregistrer() } finally { appeler('fenetre.prete') } })
     document.addEventListener('click', (e) => { for (const m of $$('details.et-menu[open]')) if (!m.contains(e.target) || e.target.closest('.et-menu__volet button')) m.open = false })
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') for (const m of $$('details.et-menu[open]')) m.open = false })
+    this.suivre()
+  }
+
+  /** « Exemplaire suivi », à côté du bouton : après le PDF, le coffre en fait un avec sa propre référence. Le choix reste d'une fois à l'autre. */
+  suivre() {
+    const bouton = $('.at-barre [data-faire=pdf]')
+    if (!bouton) return
+    const l = document.createElement('label'), garde = (v) => { try { if (v === undefined) return localStorage.getItem('exemplaire.suivi') === 'oui'; localStorage.setItem('exemplaire.suivi', v ? 'oui' : 'non') } catch { /* le navigateur n'en garde rien */ } return v }
+    l.className = 'as-case at-suivi'
+    l.title = 'Le PDF aura sa propre référence. Le coffre retient à qui il est.'
+    poser(l, html`<input type="checkbox" id="suivi" ${garde() ? 'checked' : ''}>Exemplaire suivi`)
+    bouton.before(l)
+    this.suivi = $('input', l)
+    this.suivi.addEventListener('change', () => garde(this.suivi.checked))
   }
 
   /** Quelque chose a changé : on enregistre dans un instant. */
@@ -100,7 +114,7 @@ export class Atelier {
     const avant = document.title
     document.title = nom
     try {
-      const r = await appeler('documents.pdf', this.id, nom, this.contenu().donnees, ...(faits ? [faits] : []))
+      const r = await appeler('documents.pdf', this.id, nom, this.contenu().donnees, { faits, suivi: !!this.suivi?.checked })
       message(`${r.nom} est rangé${faits ? ` (${taille(r.taille)})` : ''}`, ['Ouvrir', () => appeler('documents.ouvrirPdf', this.id)], ['Montrer', () => appeler('documents.montrer', this.id)], ...actions)
       return r
     } finally { document.title = avant }

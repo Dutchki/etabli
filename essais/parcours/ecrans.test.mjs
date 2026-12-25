@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { FICHE, FICHES, courrier, cv, formulaire } from '../exemples.mjs'
+import { FICHE, FICHES, courrier, cv, dossierJetable, formulaire } from '../exemples.mjs'
 import { lancer } from './lancer.mjs'
 
 // De jour comme de nuit : tout texte se lit (4,5:1), rien ne dépasse, tout bouton a un nom.
@@ -154,6 +154,39 @@ for (const nuit of [false, true]) {
       await k.click('#choix [data-id=corbeille]')
       await k.waitForSelector('[data-faire=vider]')
       await juger(k, 'coffre, sa corbeille')
+      // Les exemplaires : en faire un, le retrouver, revoir sa fiche ; et dans la plus petite fenêtre.
+      await k.click('#choix [data-id=exemplaires]')
+      await k.waitForSelector('#co-tape')
+      await juger(k, 'coffre, aucun exemplaire')
+      const petite = (oui) => e.app.evaluate(({ BrowserWindow }, t) => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('etabli://coffre')).setContentSize(...t), oui ? [760, 560] : [1180, 820])
+      await k.evaluate(async (o) => { await window.coffre.gardien('ecrire', ['bail.pdf', new Uint8Array(o), { genre: 'logement' }]); await window.coffre.gardien('creerSignature', [{ nom: 'Camille MARTIN' }]) }, [...await formulaire()])
+      const sorti = join(dossierJetable('sortie'), 'bail.pdf')
+      await e.app.evaluate(({ dialog }, x) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: x }); dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [x] }) }, sorti)
+      await k.click('#choix [data-id=tout]')
+      await k.click('.et-ligne__texte >> text=bail')
+      await k.click('.co-document [data-faire=exemplaire]')
+      await k.waitForSelector('.co-exemplaire[open]')
+      for (const x of ['filigrane', 'signature']) await k.check(`.co-exemplaire [name=${x}]`)
+      await k.fill('.co-exemplaire [name=pour]', 'Agence immobilière d’Exempleville, au nom beaucoup trop long pour tenir sur une ligne')
+      await juger(k, 'coffre, un exemplaire à faire')
+      await petite(true)
+      await juger(k, 'coffre, un exemplaire à faire, petite fenêtre')
+      await petite(false)
+      for (const x of ['imprimee', 'cachee', 'filigrane']) await k.uncheck(`.co-exemplaire [name=${x}]`)
+      await juger(k, 'coffre, un exemplaire sans marque')
+      for (const x of ['imprimee', 'cachee']) await k.check(`.co-exemplaire [name=${x}]`)
+      await k.click('.co-exemplaire [type=submit]')
+      await k.waitForSelector('#co-donnes:has-text("Agence")', { timeout: 30000 })
+      await juger(k, 'coffre, un document déjà donné')
+      await k.keyboard.press('Escape')
+      await k.click('#choix [data-id=exemplaires]')
+      await k.click('[data-faire=retrouver]')
+      await k.waitForSelector('#co-trouves .et-ligne')
+      await juger(k, 'coffre, un exemplaire retrouvé')
+      await k.click('#liste > .et-liste [data-faire=ouvrir-exemplaire]')
+      await k.waitForSelector('.co-document[open] .co-details')
+      await juger(k, 'coffre, la fiche d’un exemplaire')
+      await k.keyboard.press('Escape')
       await k.click('[data-faire=securite]')
       await k.waitForSelector('.co-securite[open]')
       await juger(k, 'coffre, la sécurité')

@@ -117,7 +117,7 @@ async function demarrer() {
     surFermeture: (outil) => { if (outil === 'pdf') rangement = bibliotheque.rangerSources({ age: 2 * 60 * 1000 }).catch(() => {}) },
   })
 
-  const coffre = new FenetreCoffre({ dossier, fenetres, reglages, prevenir: (quoi) => fenetres.diffuser(quoi) })
+  const coffre = new FenetreCoffre({ dossier, fenetres, reglages, prevenir: (quoi) => fenetres.diffuser(quoi), chercher: (...x) => net.fetch(...x) })
   const sauvegardes = new AtelierSauvegardes({ dossier, config: app.getPath('userData'), prevenir: () => fenetres.diffuser('sauvegardes'), ouvrirAdresse: ouvrirDehors, chercher: (...x) => net.fetch(...x) })
   protocol.handle('etabli', servirInterface)
   corriger(session.defaultSession)

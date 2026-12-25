@@ -1,8 +1,9 @@
 // Un document ouvert : à gauche la visionneuse (ou le texte d'une note), à droite sa fiche et ce qu'on peut en faire.
 
-import { confirmer, message, saisir, tenter } from '../commun/dialogue.js'
+import { confirmer, message, tenter } from '../commun/dialogue.js'
 import { $, attendre, boutons, html, poser } from '../commun/html.js'
 import { nomsDe } from '../commun/dossiers.js'
+import { direPreuve, faireExemplaire, prouver, sortirPreuve } from './exemplaires.js'
 import { GENRES, deviner, genreDuDossier, titreDuGenre } from './genres.js'
 import { demander, gardien, le, poids, visionneuse } from './liens.js'
 
@@ -51,11 +52,13 @@ async function montrer(id, { docs, rafraichir }) {
         <label class="as-champ"><span class="as-champ__libelle">Type</span><select class="as-champ__saisie" name="genre"><option value="">${seul ? `${titreDuGenre(seul)} (deviné)` : 'Non classé'}</option>${GENRES.map((g) => html`<option value="${g.id}" ${g.id === doc.choisi ? 'selected' : ''}>${g.titre}</option>`)}</select></label>
         <label class="as-champ"><span class="as-champ__libelle">Expire le <small>Pour une pièce d’identité, une assurance</small></span><input class="as-champ__saisie" type="date" name="expire" value="${doc.expire}"></label>
         <label class="as-champ"><span class="as-champ__libelle">Note</span><textarea class="as-champ__saisie" name="note">${doc.note}</textarea></label>
-        <p class="co-etat" role="status">${poids(doc.taille)}, ajouté ${le(doc.ajoute)}</p>
+        <p class="co-etat" role="status">${poids(doc.taille)}, ajouté ${le(doc.ajoute)}${doc.preuve && ` · ${direPreuve(doc.preuve)}`}</p>
+        <p class="co-donnes" id="co-donnes"></p>
         <div class="co-fiche__actions">
-          ${octets && VISIBLES.test(doc.type) && html`<button class="et-lien" type="button" data-faire="marquer">Sortir une copie marquée</button>`}
+          ${octets && VISIBLES.test(doc.type) && html`<button class="et-lien" type="button" data-faire="exemplaire">En faire un exemplaire pour quelqu’un</button>`}
           <button class="et-lien" type="button" data-faire="sortir">Sortir l’original</button>
           ${!note && html`<button class="et-lien" type="button" data-faire="ailleurs">Ouvrir dans une autre application</button>`}
+          ${doc.preuve ? html`<button class="et-lien" type="button" data-faire="preuve">Enregistrer la preuve de date</button>` : html`<button class="et-lien" type="button" data-faire="prouver">Prouver sa date</button>`}
           <button class="et-lien et-lien--doux" type="button" data-faire="jeter">Mettre à la corbeille du coffre</button></div></form></div>`)
   document.body.append(d)
   const f = $('form', d), zone = $('#co-vue', d), dit = $('.co-etat', d)
@@ -120,26 +123,19 @@ async function montrer(id, { docs, rafraichir }) {
     d.close()
   }
 
-  const nomSortie = (plus = '') => { const p = doc.nom.lastIndexOf('.'), [b, x] = p > 0 ? [doc.nom.slice(0, p), doc.nom.slice(p)] : [doc.nom, '']; return `${b}${plus}${plus ? '.pdf' : x}` }
+  /** À qui on en a donné un exemplaire, sous le document lui-même. */
+  const donnes = async () => {
+    const l = await gardien('exemplaires', { source: id })
+    poser($('#co-donnes', d), l.length ? html`Donné à ${l.slice(0, 6).map((x, i) => html`${i > 0 && ', '}${x.pour} (${le(x.le)})`)}${l.length > 6 && ` et ${l.length - 6} de plus`}` : '')
+  }
   const sorti = (chemin, nom) => message(`« ${nom} » est sorti du coffre, en clair`, ['Montrer', () => demander('montrer', chemin)])
   boutons(d, {
     fermer,
-    marquer: tenter(async () => {
-      const mois = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' }).format(new Date())
-      const qui = await saisir({ titre: 'Une copie marquée', libelle: 'Pour qui', aide: `« Copie réservée à …, ${mois} » sera répété en biais sur chaque page, et fondu dedans : la copie ne sert à personne d’autre.`, oui: 'Préparer' })
-      if (!qui) return
-      const texte = `Copie réservée à ${qui}, ${mois}`
-      const chemin = await demander('ou', nomSortie(' (copie)'))
-      if (!chemin) return
-      dit.textContent = 'Préparation…'
-      // Le titre du PDF est le nom choisi pour la copie, pas celui du document dans le coffre.
-      const nom = chemin.split('/').at(-1), c = await v.demander({ sorte: 'marquer', octets, type: doc.type, nom: doc.nom, texte, titre: nom.replace(/\.pdf$/i, '') }, 'copie', (t) => { dit.textContent = t })
-      await gardien('exporterCopie', id, chemin, c.octets, texte)
-      dit.textContent = ''
-      sorti(chemin, nom)
-    }),
+    exemplaire: tenter(async () => { await garder(); await faireExemplaire({ nom: doc.nom, type: doc.type, octets, source: id, prudent: (f.genre.value || seul) === 'identite' }, { rafraichir: async () => { await Promise.all([donnes(), rafraichir()]) } }) }),
+    prouver: tenter(async () => { await garder(); d.close(); await prouver(id, rafraichir) }),
+    preuve: tenter(() => sortirPreuve(id, doc.nom, doc.preuve)),
     sortir: tenter(async () => {
-      const chemin = await demander('ou', nomSortie())
+      const chemin = await demander('ou', doc.nom)
       if (!chemin) return
       await garder()
       const r = await gardien('exporter', id, chemin)
@@ -157,6 +153,7 @@ async function montrer(id, { docs, rafraichir }) {
   d.addEventListener('click', (e) => { if (e.target === d) fermer() })
   d.addEventListener('cancel', (e) => { e.preventDefault(); fermer() })
   // Fermée autrement (deux fois Échap d'affilée) : ce qui restait à ranger l'est quand même.
+  donnes().catch(() => {})
   d.addEventListener('close', () => { enSuspens = null; bientot.annuler(); garder().catch((e) => message(e.message)); v?.retirer(); d.remove() })
   d.showModal()
 }

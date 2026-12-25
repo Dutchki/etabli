@@ -2,6 +2,20 @@
 
 Ce qui a été choisi, et pourquoi. Une décision qui change se corrige ici.
 
+## 25 décembre 2026, les exemplaires
+
+- **La marque ne dit pas à qui elle est.** Dix chiffres au hasard : le nom reste dans le coffre. Un code qui le porterait le dirait à tout le monde, et serait plus gros.
+- **On reconnaît, on ne lit pas.** Le coffre connaît les références qu'il a données, et cherche à laquelle une marque abîmée ressemble. À la même taille, un lecteur de codes ordinaire abandonne bien avant.
+- **Un code de la norme quand même**, et ses chiffres à côté : n'importe quel lecteur le lit quand il est net, et l'œil quand plus rien d'autre ne le peut.
+- **Un Data Matrix, pas un QR.** À cinq millimètres, ses cases ont trois fois la surface de celles du plus petit QR ordinaire (12 de côté contre 21).
+- **Rien de caché dans l'espacement des mots.** Cela change la mise en page, ne se vérifie pas à l'œil, et tient mal à une photocopie.
+- **Un exemplaire est un document du coffre**, pas une ligne dans un registre à part. Il a donc déjà tout : la relecture, la corbeille, le changement de clé, les sauvegardes. Et sa copie exacte est la meilleure des preuves.
+- **Il est au coffre avant d'être dehors.** Un exemplaire parti sans y être ne dirait rien à personne.
+- **La signature et la date sont éteintes au départ.** Un avertissement d'Acrobat sur un CV ferait plus de mal que de bien : elles servent là où on veut une preuve.
+- **OpenTimestamps, plutôt qu'un service d'horodatage** : pas de compte, personne à croire, et une preuve qui tient si le service ferme. Le format est lu et écrit ici, en une centaine de lignes, et comparé à l'outil officiel.
+- **Un bloc doit avoir coûté ce que coûte un bloc.** Un explorateur qui mentirait devrait refaire ce travail : la preuve ne repose donc pas sur lui.
+- **Un exemplaire se propose, il ne se fait pas tout seul.** D'un courrier, la case ouvre le coffre et remplit le nom ; la personne enregistre. Le reste d'Établi n'apprend rien du coffre.
+
 ## 25 décembre 2026, les dossiers
 
 - **Un dossier est un nom porté par ses documents**, pas un dossier du disque : les fichiers ne bougent pas, et un document ouvert ne change pas sous les yeux de qui l'écrit. Il apparaît avec son premier document, et part avec le dernier.

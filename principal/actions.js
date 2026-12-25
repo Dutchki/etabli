@@ -56,6 +56,13 @@ export function brancherActions({ dossier, bibliotheque, candidatures, rangement
     }))
   }
 
+  /** Le PDF d'un document, à donner avec sa propre référence : le coffre s'ouvre, et le propose. Rien de ce qu'il contient ne revient ici. */
+  const proposerExemplaire = async (id) => {
+    const doc = await bibliotheque.lire(id), chemin = await bibliotheque.pdf(id)
+    const org = doc.candidature ? (await candidatures.lire()).candidatures.find((c) => c.id === doc.candidature)?.org : ''
+    coffre.proposer({ chemin, pour: (doc.outil === 'courriers' && (doc.donnees?.dst_org || doc.donnees?.dst_attn)) || org || '' })
+  }
+
   const actions = {
     // ---------- les documents ----------
     'documents.lister': () => bibliotheque.lister(),
@@ -75,11 +82,12 @@ export function brancherActions({ dossier, bibliotheque, candidatures, rangement
       await bibliotheque.supprimer(id)
       change('documents')
     },
-    // La fenêtre telle qu'elle s'imprime ; ou `faits`, le PDF que l'outil a assemblé lui-même.
-    'documents.pdf': async (e, id, nom, donnees, faits) => {
+    // La fenêtre telle qu'elle s'imprime ; ou `faits`, le PDF que l'outil a assemblé lui-même. `suivi` : en faire aussi un exemplaire.
+    'documents.pdf': async (e, id, nom, donnees, { faits = null, suivi = false } = {}) => {
       const octets = faits ? enOctets(faits) : await e.sender.printToPDF({ preferCSSPageSize: true, printBackground: true })
       const r = await bibliotheque.ajouterPdf(id, octets, nom, donnees)
       change('documents')
+      if (suivi) await proposerExemplaire(id)
       return { nom: r.nom, taille: r.taille }
     },
     'documents.ouvrirPdf': async (e, id, rang) => lancer(await bibliotheque.pdf(id, rang)),
@@ -170,6 +178,7 @@ export function brancherActions({ dossier, bibliotheque, candidatures, rangement
     'coffre.etat': () => coffre.etat(),
     'coffre.ouvrir': () => { coffre.ouvrir() },
     'coffre.verrouiller': () => coffre.verrouiller(),
+    'coffre.exemplaire': (e, id) => proposerExemplaire(id),
 
     // ---------- les sauvegardes ----------
     'sauvegardes.etat': () => sauvegardes.etat(),

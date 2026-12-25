@@ -3,10 +3,12 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron')
 
 const depart = ipcRenderer.sendSync('coffre:depart')
 let ligne = null, numero = 0, relie
+const evenements = []
 const pret = new Promise((ok) => { relie = ok }), attente = new Map()
 ipcRenderer.once('coffre:port', (e, infos) => {
   ligne = e.ports[0]
   ligne.onmessage = ({ data }) => {
+    if ('evenement' in data) { for (const a of evenements) a(data.evenement); return }
     const a = attente.get(data.id)
     if (!a) return
     if ('etape' in data) return a.dire?.(data.etape)
@@ -31,4 +33,8 @@ contextBridge.exposeInMainWorld('coffre', {
   /** Le coffre va se verrouiller : `action` enregistre ce qui reste, puis il se verrouille. */
   avant: (action) => { ipcRenderer.on('coffre:avant', async () => { try { await action() } finally { ipcRenderer.invoke('coffre', 'sauve') } }) },
   surMessage: (action) => { ipcRenderer.on('coffre:dire', (_e, texte) => action(texte)) },
+  /** Le gardien annonce quelque chose : une preuve de date arrivée. */
+  surEvenement: (action) => { evenements.push(action) },
+  /** Le reste d'Établi propose un document, dont faire un exemplaire. */
+  surProposition: (action) => { ipcRenderer.on('coffre:proposition', () => action()) },
 })

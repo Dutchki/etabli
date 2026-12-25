@@ -2,6 +2,7 @@
 
 import { confirmer, message, saisir, tenter } from '../commun/dialogue.js'
 import { $, boutons, fin, html, pluriel, poser } from '../commun/html.js'
+import { creerSignature } from './exemplaires.js'
 import { demander, gardien, le, longuement, poids } from './liens.js'
 import { GARDER, nouvellePhrase } from './phrase.js'
 import { feuilleDeSecours, marquerFaite } from './secours.js'
@@ -25,7 +26,7 @@ async function avancement(titre, dit, action) {
 }
 
 export async function securite({ infos, etat, rafraichir }) {
-  const [journal, ordi] = await Promise.all([gardien('journal'), demander('ordinateur')])
+  const [journal, ordi, signature] = await Promise.all([gardien('journal'), demander('ordinateur'), gardien('signature')])
   const d = document.createElement('dialog')
   d.className = 'as-fenetre et-fenetre-large co-securite'
   d.setAttribute('aria-labelledby', 'co-securite')
@@ -38,6 +39,9 @@ export async function securite({ infos, etat, rafraichir }) {
         <p class="co-etat">Et tout de suite quand l’écran se verrouille, quand l’ordinateur se met en veille, ou quand cette fenêtre se ferme.</p></section>
       <section><h3>Phrase et clé</h3><div class="et-actions"><button class="et-lien" type="button" data-faire="phrase">Changer la phrase</button><button class="et-lien" type="button" data-faire="cle">Changer la clé</button></div>
         <p class="co-etat">Changer la clé rechiffre tout : l’ancienne feuille de secours n’ouvre plus rien, ni un vieux fichier de clé copié ailleurs. À faire si la feuille est perdue, ou si quelqu’un a pu voir votre phrase.</p></section>
+      <section><h3>Votre signature</h3><p>${signature ? html`<b>${signature.nom}</b>, créée ${fin(le(signature.cree))} Son empreinte, à donner à qui veut s’assurer qu’elle est la vôtre : <span class="co-empreinte">${signature.empreinte}</span>` : 'Pas encore créée. Elle prouve qu’un exemplaire n’a pas changé depuis que vous l’avez donné.'}</p>
+        <div class="et-actions">${signature ? html`<button class="et-lien" type="button" data-faire="certificat">Enregistrer le certificat</button><button class="et-lien et-lien--doux" type="button" data-faire="signature">En faire une autre</button>` : html`<button class="et-lien" type="button" data-faire="signature">La créer</button>`}</div>
+        <p class="co-etat">Seule une signature « qualifiée » vaut d’office celle de votre main. Elle passe par un prestataire agréé, qui vérifie qui vous êtes : celle-ci ne la remplace pas.</p></section>
       <section><h3>Un coffre d’avant</h3><p>Un document effacé trop vite est encore dans vos sauvegardes : ressortez-y « Le coffre, en entier », puis choisissez ce dossier ici.</p>
         <div class="et-actions"><button class="et-lien" type="button" data-faire="ancien">Choisir le dossier</button></div></section>
       <section><h3>Vérification</h3><p id="co-verifie">${etat.verifie ? fin(`${etat.verifie.abimes ? `${pluriel(etat.verifie.abimes, 'document abîmé', 'documents abîmés')} ` : 'Tout se relisait '}${le(etat.verifie.date)}`) : 'Relire chaque document, pour s’assurer qu’aucun n’est abîmé.'}</p><div class="et-actions"><button class="et-lien" type="button" data-faire="verifier">Vérifier maintenant</button></div></section>
@@ -79,6 +83,8 @@ export async function securite({ infos, etat, rafraichir }) {
       d.close()
       message('La clé est changée. Faites une nouvelle feuille de secours, et détruisez l’ancienne.')
     }),
+    signature: tenter(async () => { if (await creerSignature(signature?.nom)) { d.close(); message('Votre signature est créée. Elle s’ajoute à un exemplaire quand vous le cochez.') } }),
+    certificat: tenter(async () => { const c = await demander('ou', `${signature.nom}.cer`); if (c) { await gardien('certificat', c); message('Le certificat est enregistré. Il ne contient pas votre clé.', ['Montrer', () => demander('montrer', c)]) } }),
     ancien: tenter(async () => {
       const racine = await demander('choisirCoffre')
       if (!racine) return

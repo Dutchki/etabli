@@ -2,6 +2,17 @@
 
 La version d'un paquet est la date de son dernier commit (UTC), par exemple `2026.12.24.1900`.
 
+## 25 décembre 2026, à chacun son exemplaire
+
+- **« En faire un exemplaire pour quelqu'un »**, dans le coffre, remplace la copie marquée. Chacun a sa référence, dix chiffres au hasard, et le coffre retient à qui elle est, avec le fichier exact qui est parti.
+- **Une petite marque imprimée** : un carré de cinq millimètres et ses dix chiffres, dans un coin de chaque page. Elle se retrouve sur un scan, une photocopie de photocopie ou une photo de messagerie.
+- **Une référence cachée** dans le fichier, et le filigrane « Copie réservée à… » pour une pièce d'identité. Tout se coche ou non.
+- **« À qui est cet exemplaire ? »** Déposez le PDF, le scan ou la photo retrouvé dans « Exemplaires », ou tapez les chiffres qui se lisent encore.
+- **« Exemplaire suivi »**, à côté d'« Enregistrer en PDF » : d'un courrier, d'un CV ou d'un PDF, le coffre propose le destinataire.
+- **Votre signature** : elle montre que le fichier n'a pas changé. Elle ne vaut pas une signature qualifiée, et Acrobat prévient qu'il ne connaît pas le signataire.
+- **Une date prouvée**, par OpenTimestamps : une empreinte part, jamais le document. Elle se demande pour n'importe quel document du coffre.
+- **La fiche d'un document** du coffre dit à qui il a déjà été donné.
+
 ## 25 décembre 2026, par dossier
 
 - **Documents et coffre s'ouvrent par dossier.** Chacun se replie, se renomme, et reçoit ce qu'on y glisse ; « Annuler » défait. « Tout » en fait une seule liste.

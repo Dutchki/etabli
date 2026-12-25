@@ -24,6 +24,8 @@ Coffre/
 - **Un document n'est dit rangé qu'une fois relu** sur le disque et comparé. Ce qui change le coffre attend son tour : un ajout ne croise jamais un changement de clé.
 - **La liste porte l'empreinte (SHA-256) de chaque document** et un numéro qui augmente. Un document abîmé ou échangé se voit.
 - **Un coffre remis à la place du bon se voit aussi.** Établi retient, hors du coffre (`~/.config/etabli/coffre.json`), une marque de sa clé, son dernier numéro, et une trace de chaque document : des empreintes que la clé seule sait faire, et qui ne disent rien. Un autre coffre, un plus vieux, un document retiré : il le dit à chaque ouverture, jusqu'à ce que vous répondiez que c'est voulu. Si c'est la clé, rien ne s'y range en attendant, pas même une note.
+- **Un exemplaire donné à quelqu'un** est un document du coffre comme un autre : le fichier exact qui est parti, avec sa référence et le nom de celui à qui il est. Le registre se refait donc des fichiers eux-mêmes si la liste se perd ([docs/exemplaires.md](exemplaires.md)).
+- **La clé de votre signature**, si vous en créez une, est dans la liste chiffrée. La fenêtre n'en voit que le nom et l'empreinte.
 - **La corbeille du coffre** garde un document trente jours ; trente de plus quand le coffre revient d'une sauvegarde ou arrive sur un autre ordinateur.
 
 ## Où est la clé quand il est ouvert
@@ -32,6 +34,7 @@ Coffre/
 - **Verrouiller, c'est tuer ce programme** et ceux qui dessinent la fenêtre : le système reprend leur mémoire. S'ils plantent, le système n'a rien à en écrire sur le disque.
 - **Chaque document s'ouvre dans un cadre à lui**, à une adresse tirée au hasard, dans un autre programme. Il n'a aucun lien avec la clé, la liste, ni les autres documents : un PDF piégé n'y trouverait que lui-même.
 - **La fenêtre et ces cadres n'ont pas de réseau** : ni demande, ni liaison directe (WebRTC), ni recherche de nom. Vérifié avec un faux serveur de noms et un faux correspondant : rien ne leur est parvenu.
+- **Une seule chose en sort, si vous demandez à prouver une date** : 32 octets, une empreinte mêlée de hasard. Le gardien les calcule, et le programme principal les porte à une liste fixe de serveurs. La fenêtre ne choisit ni ce qui part, ni vers où.
 - **Il se verrouille** après cinq minutes sans activité (réglable), quand l'écran se verrouille, quand l'ordinateur se met en veille, et quand la fenêtre se ferme ; même pendant une ouverture. La veille attend que ce soit fait (cinq secondes au plus). Ce qui vient d'être tapé est enregistré d'abord ; si le disque le refuse, la fenêtre le dit.
 - **Le connecteur de Claude ne connaît pas le coffre**, et les pages ajoutées ne peuvent pas lui parler.
 

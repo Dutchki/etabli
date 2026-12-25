@@ -1,6 +1,7 @@
 // L'ouvrier : il assemble et allège les PDF à côté de l'écran, qui reste vif pendant ce temps.
 // Il reçoit { id, action, donnees } et répond { id, valeur } ou { id, erreur } ; entre les deux, { id, etape }.
 
+import { cacher, enregistrerPourSigner, lireCaches, placerSignature, poserMarques } from './marquer.js'
 import { ajouterImage, aplatir, decrireImage, demanderDessins, enregistrerPdf, lireJpeg, mesurerImages, octetsJpeg, ouvrirPdf, pageVide, pagesImages, planche, points, poserCalques, poserCouches, remplacerParJpeg, reponsesADessiner, retirerDernierePage, tournerPage, PDFDocument, PDFName } from './objets.js'
 
 const actions = {
@@ -38,16 +39,30 @@ const actions = {
   titrer: async ({ octets, titre }) => titrer(await ouvrirPdf(octets), titre),
 
   alleger: ({ octets, limite }, dire) => alleger(octets, limite, dire),
+
+  /** Un exemplaire : la marque sur chaque page, la référence cachée, la place d'une signature. `titre` : seulement s'il en faut un autre. */
+  async exemplaire({ octets, pages, ref, numero, places, cachee, signature, titre }) {
+    const doc = await ouvrirPdf(octets)
+    if (doc.getPageCount() !== pages) throw new Error('Une page n’a pas pu être reprise : rien n’a été enregistré.')
+    if (titre) poserTitre(doc, titre)
+    if (places.length) poserMarques(doc, ref, places)
+    if (cachee) cacher(doc, { ref, numero })
+    if (!signature) return enregistrerPdf(doc)
+    placerSignature(doc, signature)
+    return enregistrerPourSigner(doc)
+  },
+  /** Ce qu'un fichier trouvé porte de caché. */
+  caches: async ({ octets }) => lireCaches(await ouvrirPdf(octets)),
 }
 
-function titrer(doc, titre) {
+function poserTitre(doc, titre) {
   doc.setTitle(titre, { showInWindowTitleBar: true })
   doc.setCreator('Établi')
   doc.setProducer('Établi (PDF.js, pdf-lib)')
   doc.setCreationDate(new Date())
   doc.setModificationDate(new Date())
-  return enregistrerPdf(doc)
 }
+function titrer(doc, titre) { poserTitre(doc, titre); return enregistrerPdf(doc) }
 
 // ---------- alléger ----------
 // Du plus fin au plus léger. À 150 points par pouce, un texte photographié se lit et s'imprime encore bien.

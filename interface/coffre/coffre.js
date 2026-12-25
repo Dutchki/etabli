@@ -4,6 +4,7 @@ import { confirmer, message, saisir, tenter } from '../commun/dialogue.js'
 import { connu, glisser, nomsDe, parDossier, replier, sections } from '../commun/dossiers.js'
 import { $, $$, attendre, boutons, html, pluriel, poser } from '../commun/html.js'
 import { enregistrerTout, ouvrirDocument } from './document.js'
+import { chercherChiffres, faireExemplaire, ouvrirExemplaire, registre, retrouver } from './exemplaires.js'
 import { GENRES, titreDuGenre } from './genres.js'
 import { demander, gardien, le, poids, visionneuse } from './liens.js'
 import { MONTRER, QUATRE, champ, retapee, tirage } from './phrase.js'
@@ -12,7 +13,7 @@ import { feuilleDeSecours, mots24 } from './secours.js'
 
 const vue = $('#vue'), barre = $('#barre')
 let infos = { delai: 5, motif: '' }, etat = null, docs = []
-// Ce qu'on regarde : « dossiers », « tout », « corbeille », ou un genre de papier. Ce qui est replié s'oublie au verrouillage : un nom de dossier ne s'écrit pas sur le disque.
+// Ce qu'on regarde : « dossiers », « tout », « exemplaires », « corbeille », ou un genre de papier. Ce qui est replié s'oublie au verrouillage : un nom de dossier ne s'écrit pas sur le disque.
 let demande = '', choix = 'dossiers'
 const replies = new Set(), genreChoisi = () => (GENRES.some((g) => g.id === choix) ? choix : '')
 
@@ -122,27 +123,42 @@ async function bureau() {
   glisser($('#liste'), tenter((id, nom) => classer([{ id, dossier: nom }], nom ? `Rangé dans « ${nom} »` : 'Sorti de son dossier')))
   await rafraichir()
   lireLesTextes()
+  await proposition()
 }
+/** Un document d'Établi, dont le reste de l'application propose de faire un exemplaire : il a attendu que le coffre soit ouvert. */
+let propose = null
+const proposition = tenter(async () => {
+  propose = await demander('proposition') ?? propose
+  if (!propose || !etat || $('dialog[open]')) return // elle attendra la fin de ce qui est ouvert
+  const p = propose
+  propose = null
+  const { octets, type, nom } = await gardien('lireDehors', p.chemin)
+  await faireExemplaire({ nom, type, octets, pour: p.pour }, { rafraichir })
+})
 export async function rafraichir() {
   if (!$('#liste')) return
   const corbeille = choix === 'corbeille', [tous, vus] = await Promise.all([gardien('lister', {}), gardien('lister', { demande, corbeille })])
   etat = await gardien('etat')
   docs = tous
   const noms = nomsDe(tous), combien = (g) => tous.filter((d) => d.genre === g).length
-  const vues = [['dossiers', 'Dossiers', noms.length], ['tout', 'Tout', tous.length], ...GENRES.map((g) => [g.id, g.titre, combien(g.id)]).filter(([, , n]) => n), ...(combien('') && combien('') < tous.length ? [['autres', 'Autres', combien('')]] : []), ...(etat.corbeille ? [['corbeille', 'Corbeille', etat.corbeille]] : [])]
+  const vues = [['dossiers', 'Dossiers', noms.length], ['tout', 'Tout', tous.length], ...GENRES.map((g) => [g.id, g.titre, combien(g.id)]).filter(([, , n]) => n), ...(combien('') && combien('') < tous.length ? [['autres', 'Autres', combien('')]] : []), ['exemplaires', 'Exemplaires', etat.exemplaires], ...(etat.corbeille ? [['corbeille', 'Corbeille', etat.corbeille]] : [])]
   if (!vues.some(([id]) => id === choix)) { choix = 'dossiers'; return rafraichir() } // le dernier de son genre vient de partir
   poser($('#choix'), html`${vues.map(([id, nom, n]) => html`<button type="button" data-faire="montrer" data-id="${id}" aria-pressed="${String(choix === id)}">${nom}<small>${n}</small></button>`)}`)
+  if (choix === 'exemplaires') { await registre($('#liste'), demande); return finir() }
   const l = vus.filter((d) => ['dossiers', 'tout', 'corbeille'].includes(choix) || d.genre === (choix === 'autres' ? '' : choix))
   if (!l.length) poser($('#liste'), tous.length || demande || corbeille ? html`<p class="et-vide">Rien ne correspond.</p>` : html`<div class="co-vide"><h2 class="et-rubrique" style="justify-content:center">Déposez ici vos papiers</h2><p>PDF, photos, scans, textes : tout type de fichier. L’original reste où il est, jusqu’à ce que vous décidiez.</p></div>`)
   else if (choix === 'dossiers') poser($('#liste'), html`${!noms.length && html`<p class="et-vide">Pas encore de dossier. Donnez-en un à un document en l’ouvrant, ou déposez ici un dossier entier : il garde son nom.</p>`}
     ${sections(parDossier(l), { ligne, fermes: demande.trim() ? new Set() : replies, actions: () => html`<button class="et-lien" type="button" data-faire="ajouter-ici">Ajouter</button><button class="et-lien et-lien--doux" type="button" data-faire="renommer">Renommer</button>` })}`)
   else poser($('#liste'), html`<ul class="et-liste">${l.map(ligne)}</ul>${corbeille && html`<p class="et-actions" style="margin-top:var(--px-4)"><button class="et-lien" type="button" data-faire="vider">Vider la corbeille</button><span class="co-etat">Un document y reste trente jours.</span></p>`}`)
+  finir()
+}
+function finir() {
   poser($('#pied'), html`<span>${pluriel(etat.documents, 'document')}${etat.documents > 0 && `, ${poids(etat.taille)}`}${etat.verifie && ` · vérifié ${le(etat.verifie.date)}`}</span><span>Se verrouille après ${infos.delai} minutes sans activité</span>`)
   alertes()
 }
 function ligne(d) {
   const reste = d.expire ? Math.round((Date.parse(d.expire) - Date.now()) / 864e5) : null, corbeille = choix === 'corbeille', parDossiers = choix === 'dossiers'
-  const genre = !genreChoisi() && titreDuGenre(d.genre), dossier = !parDossiers && d.dossier && d.dossier !== genre && d.dossier
+  const genre = d.exemplaire ? `Exemplaire pour ${d.exemplaire.pour}` : !genreChoisi() && titreDuGenre(d.genre), dossier = !parDossiers && d.dossier && d.dossier !== genre && d.dossier
   return html`<li class="et-ligne" data-id="${d.id}" ${parDossiers && html`draggable="true" data-glisse="${d.id}"`}><button class="et-ligne__texte" type="button" data-faire="${corbeille ? 'reprendre' : 'ouvrir'}"><b>${d.nom}</b><span>${genre && html`<span class="et-genre" style="display:inline">${genre}</span> · `}${poids(d.taille)}${dossier && ` · dans ${dossier}`}${d.note && ` · ${d.note.split('\n')[0].slice(0, 80)}`}${d.manque && html` · <span class="co-proche">fichier manquant</span>`}</span></button>
     <div class="et-ligne__actions"><span class="et-ligne__date">${reste !== null && reste < 90 ? html`<span class="co-proche">${reste < 0 ? 'expiré' : reste === 0 ? 'expire aujourd’hui' : `expire dans ${reste} j`}</span>` : le(corbeille ? d.supprime : d.modifie)}</span>${corbeille && html`<button class="et-lien" type="button" data-faire="reprendre">Remettre</button><button class="et-lien et-lien--doux" type="button" data-faire="effacer">Effacer</button>`}</div></li>`
 }
@@ -237,6 +253,9 @@ boutons(document.body, {
   verrouiller: () => demander('verrouiller'),
   securite: tenter(() => securite({ infos, etat, rafraichir })),
   montrer: (b) => { choix = b.dataset.id; tenter(rafraichir)() },
+  'ouvrir-exemplaire': tenter((b) => ouvrirExemplaire(idDe(b), { rafraichir })),
+  'exemplaire-dehors': tenter(async () => { const c = await demander('choisirUn', 'Le document dont faire un exemplaire'); if (c) await faireExemplaire(await gardien('lireDehors', c), { rafraichir }) }),
+  retrouver: tenter(async () => { const c = await demander('choisirUn', 'Le document retrouvé'); if (c) await retrouver($('#liste'), [c]) }),
   'ajouter-ici': tenter(async (b) => { const ici = b.closest('.et-dossier').dataset.dossier; await ajouter(await demander('choisir'), ici) }),
   renommer: tenter(async (b) => {
     const avant = b.closest('.et-dossier').dataset.dossier, noms = nomsDe(docs).filter((n) => n !== avant)
@@ -251,6 +270,8 @@ boutons(document.body, {
   vider: tenter(async () => { if (await confirmer({ titre: 'Vider la corbeille du coffre', texte: 'Ces documents quittent le coffre pour de bon. Vos sauvegardes d’avant les gardent encore.', oui: 'Vider', danger: true })) { await gardien('effacer', null); choix = 'dossiers'; await rafraichir() } }),
 })
 
+const bientotChiffres = attendre(() => { if ($('#co-tape')) chercherChiffres($('#liste')) }, 150)
+
 // ---------- le reste ----------
 let vu = 0
 for (const quoi of ['pointermove', 'pointerdown', 'keydown', 'wheel']) addEventListener(quoi, () => { if (Date.now() - vu > 5000) { vu = Date.now(); demander('activite').catch(() => {}) } }, { passive: true })
@@ -263,9 +284,16 @@ addEventListener('drop', tenter(async (e) => {
   e.preventDefault()
   const sur = vise(e), chemins = window.coffre.chemins(e.dataTransfer.files)
   survol(false)
-  if (etat && $('#liste') && !$('dialog[open]') && chemins.length) await ajouter(await demander('deposes', chemins), sur ? sur.dataset.dossier : null)
+  if (!etat || !$('#liste') || $('dialog[open]') || !chemins.length) return
+  // Dans le registre, un fichier déposé est un exemplaire retrouvé : il n'entre pas au coffre.
+  if (choix === 'exemplaires') await retrouver($('#liste'), chemins)
+  else await ajouter(await demander('deposes', chemins), sur ? sur.dataset.dossier : null)
 }))
 window.coffre.surMessage((t) => message(t))
+window.coffre.surEvenement((quoi) => { if (quoi === 'preuves' && etat) tenter(rafraichir)() })
+window.coffre.surProposition(() => proposition())
+document.addEventListener('close', () => { if (propose) setTimeout(proposition) }, true)
+addEventListener('input', (e) => { if (e.target.id === 'co-tape') bientotChiffres() })
 window.coffre.avant(() => enregistrerTout().catch((e) => message(e.message)))
 
 infos = await window.coffre.pret()

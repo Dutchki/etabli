@@ -25,13 +25,12 @@ export async function lancer({ dossier = dossierJetable('donnees'), config = dos
   }
   app.on('window', ecouter)
   // Rien ne s'ouvre vraiment pendant un essai : on note ce qui l'aurait été.
-  await app.evaluate(({ shell, nativeTheme }, sombre) => {
+  await app.evaluate(({ shell }) => {
     globalThis.ouverts = []
     shell.openPath = async (c) => { globalThis.ouverts.push(c); return '' }
     shell.showItemInFolder = (c) => { globalThis.ouverts.push(c) }
     shell.openExternal = async (u) => { globalThis.ouverts.push(u) }
-    if (sombre) nativeTheme.themeSource = 'dark'
-  }, nuit)
+  })
 
   const quand = async (action, ce, delai = 10000) => {
     const fin = Date.now() + delai
@@ -52,6 +51,8 @@ export async function lancer({ dossier = dossierJetable('donnees'), config = dos
   const accueil = await fenetre('etabli://app/index.html', 40000) // une machine chargée met du temps à lancer Chromium
   ecouter(accueil)
   await accueil.waitForSelector('#vue > *')
+  // Une fois l'application prête : elle lit son propre réglage en démarrant, et remettrait le jour.
+  if (nuit) { await app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'dark' }); await accueil.waitForFunction(() => document.documentElement.dataset.theme === 'nuit') }
 
   return {
     app, accueil, dossier, config, erreurs, fenetre, quand,

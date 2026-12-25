@@ -80,14 +80,14 @@ Ne renommez et ne supprimez rien ici : passez par Établi. Pour sauvegarder, cop
 const empreinte = (b) => createHash('sha256').update(b).digest('hex')
 /** De quoi reconnaître une clé sans rien en dire. */
 const marqueDe = (mots) => empreinte(`etabli coffre ${mots}`).slice(0, 32)
-const maintenant = () => new Date().toISOString()
-const idNeuf = () => randomBytes(8).toString('hex')
+export const maintenant = () => new Date().toISOString()
+export const idNeuf = () => randomBytes(8).toString('hex')
 const texte = (v, max) => String(v ?? '').normalize('NFC').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').slice(0, max)
 const nomPropre = (v) => texte(v, 180).replace(/[\\/\n\t]+/g, ' ').trim() || 'Sans nom'
 const jourPropre = (v) => (/^\d{4}-\d\d-\d\d$/.test(v ?? '') ? v : '')
 
 /** Une erreur que la fenêtre montre telle quelle. */
-const dire = (message, code) => Object.assign(new Error(message), { code })
+export const dire = (message, code) => Object.assign(new Error(message), { code })
 const INTERROMPU = () => dire('Interrompu.', 'arret')
 /** Ce que le disque refuse, dit simplement. */
 const PANNES = { ENOSPC: 'Le disque est plein : rien n’a été enregistré.', EDQUOT: 'Il n’y a plus de place pour votre compte : rien n’a été enregistré.', EROFS: 'Ce disque est en lecture seule : rien n’a été enregistré.', EACCES: 'Établi n’a pas le droit d’écrire ici : rien n’a été enregistré.', EPERM: 'Établi n’a pas le droit d’écrire ici : rien n’a été enregistré.', EIO: 'Le disque a une erreur : rien n’a été enregistré.', EFBIG: 'Ce disque refuse un fichier aussi gros : rien n’a été enregistré.' }
@@ -402,18 +402,18 @@ export class Coffre {
 
   etat() {
     this.exiger()
-    const vivants = this.index.documents.filter((d) => !d.supprime)
-    return { version: this.index.version, cree: this.index.cree, documents: vivants.length, corbeille: this.index.documents.length - vivants.length, taille: vivants.reduce((t, d) => t + d.taille, 0), verifie: this.index.verifie ?? null, feuille: this.index.feuille ?? null, alertes: this.alertes }
+    const tous = this.index.documents.filter((d) => !d.supprime), vivants = tous.filter((d) => !d.exemplaire)
+    return { exemplaires: tous.length - vivants.length, enAttente: tous.filter((d) => d.preuve && !d.preuve.bloc).length, version: this.index.version, cree: this.index.cree, documents: vivants.length, corbeille: this.index.documents.length - tous.length, taille: tous.reduce((t, d) => t + d.taille, 0), verifie: this.index.verifie ?? null, feuille: this.index.feuille ?? null, alertes: this.alertes }
   }
 
-  /** Les documents, les plus récents d'abord. `demande` : des mots, cherchés aussi dans le texte des documents. */
+  /** Les documents, les plus récents d'abord. `demande` : des mots, cherchés aussi dans le texte des documents. Les exemplaires ont leur propre liste, sauf dans la corbeille. */
   lister({ demande = '', corbeille = false } = {}) {
     this.exiger()
     const mots = simple(demande).split(/\s+/).filter(Boolean), manquent = new Set(this.alertes.manquent)
-    return this.index.documents.filter((d) => !!d.supprime === corbeille)
+    return this.index.documents.filter((d) => !!d.supprime === corbeille && (corbeille || !d.exemplaire))
       .map((d) => ({ d, genre: d.genre || deviner(d) }))
       .filter(({ d, genre }) => { const t = simple(`${d.nom} ${d.dossier} ${titreDuGenre(genre)} ${d.note} ${d.texte ?? ''}`); return mots.every((m) => t.includes(m)) })
-      .map(({ d: { texte: t, fichier, ...d }, genre }) => ({ ...d, genre, choisi: d.genre ?? '', lu: t !== undefined, ...(manquent.has(d.id) ? { manque: true } : {}) }))
+      .map(({ d: { texte: t, fichier, preuve, ...d }, genre }) => ({ ...d, ...(preuve ? { preuve: { etat: preuve.bloc ? 'faite' : 'attente', demandee: preuve.demandee, ...(preuve.bloc ?? {}) } } : {}), genre, choisi: d.genre ?? '', lu: t !== undefined, ...(manquent.has(d.id) ? { manque: true } : {}) }))
       .sort((a, b) => (a.modifie < b.modifie ? 1 : -1))
   }
   journal() { this.exiger(); return [...this.index.journal].reverse() }
@@ -501,7 +501,7 @@ export class Coffre {
       const depose = await this.deposer(f, n, chemin ? createReadStream(chemin, { highWaterMark: 1 << 16 }) : flux ?? [octets], !octets)
       try {
         return await this.appliquer(async (index) => {
-          const pareil = index.documents.find((d) => d.sha256 === depose.sha256 && d.taille === n && !d.supprime)
+          const pareil = index.documents.find((d) => d.sha256 === depose.sha256 && d.taille === n && !d.supprime && !d.exemplaire === !f.exemplaire)
           if (!pareil) { index.documents.push({ ...f, ...depose, taille: n }); this.noter('Ajouté', f.nom); return { id: f.id, nom: f.nom, sha256: depose.sha256 } }
           // Déjà là ? Encore faut-il qu'il se relise : sinon, celui-ci prend sa place.
           const souci = await this.souci(pareil)
@@ -543,20 +543,10 @@ export class Coffre {
       return { nom: basename(chemin) }
     })
   }
-  /** De même, pour une copie faite par la fenêtre (marquée d'un filigrane) : elle seule sort, et c'est noté. */
-  exporterCopie(id, chemin, octets, note) {
-    return this.chacun(async () => {
-      this.exiger()
-      const { nom } = this.trouver(id)
-      await sortir(chemin, [octets])
-      await this.appliquer(() => this.noter(`Copie marquée sortie : ${texte(note, 200)}`, nom)).catch(sansPlace)
-    })
-  }
-
   modifier(id, champs) {
     return this.changer(() => {
       if (Object.keys(champs).some((x) => x !== 'texte')) this.exigerReconnu()
-      const d = this.trouver(id), neuf = fiche({ ...d, ...champs, id })
+      const d = this.trouver(id), neuf = fiche({ ...d, ...champs, id, exemplaire: d.exemplaire, preuve: d.preuve })
       Object.assign(d, neuf, champs.texte === undefined ? {} : { texte: motsDistincts(champs.texte) }, 'texte' in champs && Object.keys(champs).length === 1 ? { modifie: d.modifie } : { modifie: maintenant() })
       return { id }
     })
@@ -584,10 +574,11 @@ export class Coffre {
     return this.chacun(async () => {
       this.exiger()
       this.exigerReconnu()
-      const f = fiche({ ...this.trouver(id), ...champs, id, modifie: maintenant() }), depose = await this.deposer(f, octets.length, [octets], false)
+      const f = fiche({ ...this.trouver(id), ...champs, id, modifie: maintenant(), exemplaire: null, preuve: null }), depose = await this.deposer(f, octets.length, [octets], false)
       return this.appliquer((index) => {
         const la = this.trouver(id), vieux = { ...la, id: idNeuf(), nom: avant(la.nom), supprime: maintenant() }
         Object.assign(la, f, depose, { taille: octets.length, texte: undefined })
+        delete la.preuve // elle est celle de la version d'avant, qui la garde
         index.documents.push(vieux)
         this.noter('Modifié', f.nom)
         return { id }
@@ -733,7 +724,7 @@ export class Coffre {
     let n = 0
     for (const id of ids) {
       const d = autre.trouver(id)
-      if (!(await this.ajouter({ nom: d.nom, flux: autre.morceaux(d), taille: d.taille, type: d.type, dossier: d.dossier, genre: d.genre, note: d.note, expire: d.expire })).deja) n++
+      if (!(await this.ajouter({ nom: d.nom, flux: autre.morceaux(d), taille: d.taille, type: d.type, dossier: d.dossier, genre: d.genre, note: d.note, expire: d.expire, exemplaire: d.exemplaire, preuve: d.preuve })).deja) n++
     }
     return n
   }
@@ -760,13 +751,24 @@ const listeVide = () => ({ coffre: 1, version: 0, precedent: '', cree: maintenan
 const sansPlace = (e) => { if (!PANNES[e.code]) throw e }
 /** Le nom de la version d'avant : « Codes (avant).txt ». */
 const avant = (nom) => { const x = extname(nom); return `${nom.slice(0, nom.length - x.length)} (avant)${x}` }
-const simple = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+export const simple = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 /** De quoi chercher dans un document, sans garder son texte deux fois : ses mots, chacun une seule fois. */
 const motsDistincts = (t) => [...new Set(simple(t).split(/\s+/).map((m) => m.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter((m) => m && m.length < 60))].join(' ').slice(0, 12000)
 /** La fiche d'un document : seulement ce qui est attendu, à la bonne longueur. */
-function fiche({ id, nom, type, dossier, genre, note, expire, ajoute, modifie }) {
-  const n = nomPropre(nom)
-  return { id, nom: n, type: type === 'text/plain' ? type : typeDe(n), dossier: texte(dossier, 60).trim(), genre: genrePropre(genre), note: texte(note, 4000), expire: jourPropre(expire), ajoute, modifie: modifie ?? ajoute }
+export function fiche({ id, nom, type, dossier, genre, note, expire, ajoute, modifie, exemplaire, preuve }) {
+  const n = nomPropre(nom), x = exemplairePropre(exemplaire), p = preuvePropre(preuve)
+  return { ...(x ? { exemplaire: x } : {}), ...(p ? { preuve: p } : {}), id, nom: n, type: type === 'text/plain' ? type : typeDe(n), dossier: texte(dossier, 60).trim(), genre: genrePropre(genre), note: texte(note, 4000), expire: jourPropre(expire), ajoute, modifie: modifie ?? ajoute }
+}
+/** Un exemplaire donné à quelqu'un (exemplaires.js) : sa référence, son numéro caché, à qui, de quoi, et ses marques. */
+function exemplairePropre(x) {
+  if (!x || !/^\d{10}$/.test(x.ref) || !/^[0-9a-f-]{36}$/.test(x.numero)) return null
+  return { ref: x.ref, numero: x.numero, pour: texte(x.pour, 120).trim() || 'Quelqu’un', de: nomPropre(x.de), source: /^[0-9a-f]{16}$/.test(x.source) ? x.source : '', marques: Object.fromEntries(['imprimee', 'cachee', 'filigrane', 'signature'].map((k) => [k, !!x.marques?.[k]])) }
+}
+/** La preuve de sa date : le fichier .ots, et le bloc où il mène. */
+function preuvePropre(p) {
+  if (!p || typeof p.ots !== 'string' || p.ots.length > 400000) return null
+  const b = p.bloc
+  return { ots: p.ots, demandee: texte(p.demandee, 30), ...(Number.isInteger(b?.hauteur) ? { bloc: { hauteur: b.hauteur, date: texte(b.date, 30), temoins: +b.temoins || 1 } } : {}) }
 }
 /** Une phrase se tire, elle ne s'invente pas : tout le reste ne vaut que ce qu'elle vaut. */
 function exigerTiree(phrase) { if (!estTiree(phrase)) throw dire('Il faut une phrase de huit mots tirés au hasard : prenez celle qu’Établi propose.', 'faible') }

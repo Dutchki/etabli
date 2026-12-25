@@ -15,6 +15,7 @@ import { promisify } from 'node:util'
 import { imprimer } from '../fenetres.js'
 import { servirCoffre } from '../protocole.js'
 import { Coffre, provisoireDe } from './coffre.js'
+import { Horodatage } from './horodatage.js'
 import { fichiersDe, oublierVignettes } from './originaux.js'
 
 const lancer = promisify(execFile)
@@ -28,7 +29,9 @@ const pause = (ms) => new Promise((ok) => { setTimeout(ok, ms) })
 export const DELAIS = [2, 5, 10, 15, 30, 60]
 
 export class FenetreCoffre {
-  constructor({ dossier, fenetres, reglages, prevenir }) {
+  constructor({ dossier, fenetres, reglages, prevenir, chercher }) {
+    this.horodatage = new Horodatage(chercher)
+    this.proposition = null
     Object.assign(this, { dossier, fenetres, reglages, prevenir, racine: dossier.chemin('Coffre'), fenetre: null, gardien: null, deverrouille: false, reste: false, dernier: 0, arrets: 0, permis: new Set(), sorties: new Set() })
     // Une copie ouverte ailleurs reste en mémoire vive : /run/user/<id> n'est jamais sur le disque.
     this.voir = join(process.env.XDG_RUNTIME_DIR || join('/run/user', String(process.getuid())), 'etabli-coffre')
@@ -69,7 +72,7 @@ export class FenetreCoffre {
     // Si l'un de ces programmes plantait, le système ne doit pas écrire sa mémoire sur le disque.
     f.webContents.on('did-frame-finish-load', () => { for (const p of this.programmes()) sansImage(p) })
     f.on('close', (e) => { if (this.gardien) { e.preventDefault(); this.fermerBien(f) } })
-    f.on('closed', () => { this.fenetre = null; this.eteindre() })
+    f.on('closed', () => { this.fenetre = null; this.proposition = null; this.eteindre() })
     return f
   }
 
@@ -107,6 +110,7 @@ export class FenetreCoffre {
       if (this.gardien !== g) return // verrouillé entre-temps
       if (m === 'ouvert') this.ouvert()
       if (m === 'occupe') this.dernier = Date.now()
+      if (m?.demande) this.porter(g, m)
       if (m?.montrer) shell.openPath(m.montrer).then((e) => { if (e) f.webContents.send('coffre:dire', 'Aucune application n’ouvre ce genre de fichier.') })
     })
     g.once('exit', () => {
@@ -122,6 +126,21 @@ export class FenetreCoffre {
     g.postMessage('port', [port1])
     f.webContents.postMessage('coffre:port', { delai: this.delai, motif: this.motif ?? '' }, [port2])
     this.motif = ''
+  }
+
+  /** Le gardien n'a pas de réseau. Il ne peut faire sortir d'ici que des empreintes, vers les serveurs qui les datent. */
+  async porter(g, { demande, quoi, donnees }) {
+    let r
+    try { if (!['envoyer', 'suite', 'bloc'].includes(quoi)) throw new Error('Demande inconnue.'); r = { valeur: await this.horodatage[quoi](...donnees) } } catch (e) { r = { erreur: e?.message ?? String(e) } }
+    try { g.postMessage({ reponse: demande, ...r }) } catch { /* verrouillé entre-temps */ }
+  }
+
+  /** Un document d'Établi dont on veut un exemplaire. Ce n'est qu'une proposition : la fenêtre la montre une fois ouverte, et rien ne se fait sans qu'on le dise. */
+  proposer({ chemin, pour = '' }) {
+    const la = this.deverrouille
+    this.proposition = { chemin, pour, quand: Date.now() }
+    this.ouvrir()
+    if (la) this.fenetre.webContents.send('coffre:proposition')
   }
 
   ouvert() {
@@ -216,6 +235,10 @@ export class FenetreCoffre {
       for (const c of r.filePaths) this.permis.add(c)
       return r.filePaths.map((chemin) => ({ chemin }))
     },
+    /** Un seul fichier, à regarder ou dont faire un exemplaire : il n'entre pas au coffre. */
+    choisirUn: async (titre) => (await dialog.showOpenDialog(this.fenetre, { title: String(titre).slice(0, 80), properties: ['openFile'], filters: [{ name: 'PDF et images', extensions: ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif', 'avif'] }] })).filePaths[0] ?? null,
+    /** Vieille d'une heure, elle surprendrait : elle est oubliée. */
+    proposition: () => { const p = this.proposition; this.proposition = null; return p && Date.now() - p.quand < 60 * MINUTE ? { chemin: p.chemin, pour: p.pour } : null },
     /** Un coffre d'avant, sorti d'une sauvegarde : son dossier, ou celui qui le contient. */
     choisirCoffre: async () => {
       const r = await dialog.showOpenDialog(this.fenetre, { title: 'Le dossier du coffre d’avant', buttonLabel: 'Choisir', defaultPath: app.getPath('downloads'), properties: ['openDirectory'] }), d = r.filePaths[0]

@@ -26,6 +26,34 @@
 .co-vide { padding: var(--px-10) var(--px-6); border: 1px dashed var(--bordure-champ); text-align: center; }
 .co-survol #vue { outline: 2px dashed var(--line-filet); outline-offset: -6px; }
 
+/* ---------- les exemplaires ---------- */
+.co-reference, .co-empreinte { font-family: var(--font-mono); font-size: 0.95em; }
+.co-empreinte { overflow-wrap: anywhere; font-size: 12.5px; }
+.et-ligne__texte .co-reference { display: inline; }
+/* Large : tout y tient sans défiler, jusqu'au bouton. */
+.co-exemplaire { width: min(900px, calc(100vw - 32px)); }
+.co-deux { display: grid; grid-template-columns: 1fr 1fr; gap: var(--px-4) var(--px-8); margin-top: var(--px-4); }
+@media (max-width: 700px) { .co-deux { grid-template-columns: 1fr; } }
+.co-marques { min-width: 0; margin: 0; padding: 0; border: 0; }
+.co-marques legend { margin-bottom: var(--px-2); padding: 0; }
+.co-choix { align-items: start; padding: 6px 0; }
+.co-choix input { flex: none; margin-top: 2px; }
+.co-choix b { display: block; }
+.co-choix small { display: block; color: var(--text-muted); }
+/* La marque est de l'encre sur du papier : noire sur blanc, même la nuit. */
+.co-marque-imprimee { flex: none; box-sizing: content-box; width: 26.4mm; height: 10mm; padding: 2mm; border: 1px solid var(--line-hairline); background: var(--asalas-blanc); color: var(--asalas-encre); fill: currentColor; }
+.co-apercu { display: flex; align-items: center; gap: var(--px-4); margin-top: var(--px-4); color: var(--text-muted); }
+.co-retrouver { margin-bottom: var(--px-8); padding: var(--px-5); border: 1px dashed var(--bordure-champ); }
+.co-retrouver > * + *:not(:empty) { margin-top: var(--px-3); }
+.co-retrouver .as-champ__saisie { width: 190px; font-family: var(--font-mono); }
+.co-trouve { margin-top: var(--px-4); font-family: var(--font-texte); font-size: 14px; font-weight: var(--poids-appuye); }
+.et-ligne__texte .co-entier { white-space: normal; }
+.co-donnes { font-size: 14.5px; }
+.co-donnes:empty { display: none; }
+.co-details { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px var(--px-3); margin: 0; font-size: 14px; }
+.co-details dt { color: var(--text-muted); }
+.co-details dd { margin: 0; }
+
 /* ---------- un document ouvert ---------- */
 .co-document { width: min(1240px, calc(100vw - 32px)); height: calc(100vh - 32px); max-height: none; }
 .co-document .as-fenetre__corps { grid-template: minmax(0, 1fr) / minmax(0, 1fr) 330px; align-content: stretch; gap: 0; min-height: 0; padding: 0; overflow: hidden; }

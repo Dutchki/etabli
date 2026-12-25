@@ -11,6 +11,7 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .at-nom h1 { overflow: hidden; font-family: var(--font-texte); font-size: 16px; font-weight: var(--poids-appuye); line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
 .at-nom p { overflow: hidden; color: var(--text-muted); font-size: 13px; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .at-barre .et-actions { flex: none; flex-wrap: nowrap; gap: var(--px-4); }
+.at-suivi { font-size: 14px; white-space: nowrap; }
 
 .at-poste { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(400px, 1fr) minmax(0, 1.12fr); }
 .at-formulaire { position: relative; min-width: 0; overflow-y: auto; padding: 0 var(--px-6) var(--px-16); }

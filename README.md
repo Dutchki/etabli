@@ -9,6 +9,7 @@ Vos outils et vos documents au même endroit, sous Linux : un rédacteur de cour
 - **Chaque document a son PDF à côté**, à son nom. Chaque PDF déjà fait est gardé avec le contenu qui a servi à le faire.
 - **Par dossier, ou d'un seul coup d'œil.** Documents et coffre se rangent en dossiers ; un filtre (« CV », « Identité ») passe à travers tous.
 - **Un coffre** pour les papiers importants : chiffré, verrouillé tout seul, fermé à Claude.
+- **À chacun son exemplaire** : une marque de cinq millimètres, qui se relit sur une photocopie ou une photo, dit à qui vous aviez donné un document qui reparaît.
 - **Des sauvegardes chiffrées**, chaque heure : sur l'ordinateur, un disque, un serveur à la maison, Proton Drive. Établi les relit, et les restaure vraiment une fois par mois.
 - **Un dossier en un seul fichier** : d'une candidature, « Réunir en un seul PDF » prend la lettre, le CV et le reste, dans l'ordre.
 - **Une recherche** dans le texte des courriers et des CV, les fiches, les pages et les noms de fichiers.
@@ -70,11 +71,12 @@ Il montre ce qu'il a trouvé, met de côté les doubles et les versions plus anc
 | Signer | Dessinez votre signature, ou prenez en photo celle que vous avez faite sur papier |
 | Copier une pièce d'identité | Recto et verso « sur une même feuille », puis un filigrane « Copie réservée à… », fondu dans l'image |
 | Passer sous la limite d'un site | « Taille du fichier » : les images sont allégées juste ce qu'il faut |
+| Donner à chacun le sien | « Exemplaire suivi », à côté du bouton : le [coffre](#le-coffre) y met une marque, et retient à qui il est |
 | Ouvrir un PDF protégé | Son mot de passe est demandé ; la copie n'en a plus |
 
 Vos fichiers d'origine ne changent pas, et l'assemblage se rouvre : les pages, les réponses et la signature restent modifiables ici. Le PDF envoyé, lui, est figé. Une photo y entre sans le lieu ni l'heure de sa prise de vue.
 
-Ce qu'il ne fait pas : changer le texte déjà écrit dans un PDF, signer avec un certificat, remplir un formulaire Adobe XFA.
+Ce qu'il ne fait pas : changer le texte déjà écrit dans un PDF, remplir un formulaire Adobe XFA.
 
 Les fichiers apportés sont copiés dans `PDF/.sources`, en clair, tant qu'un assemblage les emploie. Supprimer l'assemblage les met à la corbeille.
 
@@ -89,13 +91,18 @@ Pièces d'identité, contrats, diplômes, codes de secours : **Coffre**, sur l'a
 | Pour | Comment |
 | --- | --- |
 | Retrouver un papier | Cherchez son nom, sa note, ou un mot du PDF |
-| L'envoyer à quelqu'un | « Sortir une copie marquée » : « Copie réservée à… » est fondu dans l'image |
+| L'envoyer à quelqu'un | « En faire un exemplaire pour quelqu'un » : une petite marque, une référence cachée, un filigrane « Copie réservée à… », au choix |
+| Savoir d'où il est sorti | « Exemplaires » : déposez-y le PDF, le scan ou la photo retrouvé, ou tapez les chiffres de sa marque |
+| Prouver qu'il n'a pas changé | Votre signature, dans l'exemplaire |
+| Prouver qu'il existait à une date | « Prouver sa date » : seule une empreinte sort de l'ordinateur |
 | Savoir quand le renouveler | Donnez-lui une date d'expiration : le coffre prévient soixante jours avant |
 | Garder des codes | « Écrire une note » |
 | Reprendre un document effacé | Sécurité → « Un coffre d'avant », avec un coffre ressorti d'une sauvegarde |
 | Le fermer tout de suite | Ctrl+L. Sinon, il se verrouille après cinq minutes, à la mise en veille et à l'écran de verrouillage |
 
-Il est au format [age](https://age-encryption.org) : l'outil du même nom l'ouvre sans Établi. Comment il est fait, ce qu'il ne protège pas et comment l'ouvrir ainsi : [docs/coffre.md](docs/coffre.md).
+Dans un courrier, un CV ou un PDF, cochez **« Exemplaire suivi »** avant d'enregistrer : le coffre s'ouvre, et propose d'en faire un pour son destinataire. Ce que la marque supporte, ce qu'elle ne dit pas, et comment la vérifier : [docs/exemplaires.md](docs/exemplaires.md).
+
+Le coffre est au format [age](https://age-encryption.org) : l'outil du même nom l'ouvre sans Établi. Comment il est fait, ce qu'il ne protège pas et comment l'ouvrir ainsi : [docs/coffre.md](docs/coffre.md).
 
 ## Les sauvegardes
 
@@ -149,7 +156,7 @@ accueil.json    la disposition de l'accueil
 .historique/    chaque PDF fait, avec son contenu, et les versions d'avant
 ```
 
-Pour changer d'ordinateur, copiez ce dossier au même endroit, ou reprenez une [sauvegarde](#les-sauvegardes). Établi ne se connecte que pour demander sa dernière version, et vers les endroits où vous avez choisi de sauvegarder. Le correcteur orthographique marche hors connexion.
+Pour changer d'ordinateur, copiez ce dossier au même endroit, ou reprenez une [sauvegarde](#les-sauvegardes). Établi ne se connecte que pour demander sa dernière version, vers les endroits où vous avez choisi de sauvegarder, et pour prouver la date d'un document si vous le demandez : une empreinte part alors, jamais le document. Le correcteur orthographique marche hors connexion.
 
 ## Ajouter une page HTML
 

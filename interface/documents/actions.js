@@ -31,6 +31,7 @@ export const ligne = (d, { date = true, dossier = '', glisse = null } = {}) => h
         ${d.outil === 'courriers' && html`<button type="button" data-faire="repartir">Repartir de ce courrier<small>Le même texte, pour quelqu’un d’autre</small></button>`}
         ${d.outil === 'cv' && html`<button type="button" data-faire="dupliquer">Dupliquer<small>Pour une autre version de ce CV</small></button>`}
         ${d.outil === 'pdf' && html`<button type="button" data-faire="dupliquer">Dupliquer<small>Le même dossier, pour quelqu’un d’autre</small></button>`}
+        <button type="button" data-faire="exemplaire" ${d.pdf ? '' : 'disabled'}>En faire un exemplaire suivi<small>${d.pdf ? 'Avec sa référence : le coffre retient à qui il est' : 'Faites d’abord son PDF'}</small></button>
         <button type="button" data-faire="versions" ${d.exports || d.copies ? '' : 'disabled'}>Versions gardées<small>${[d.exports && `${d.exports} PDF`, d.copies && pluriel(d.copies, 'autre version', 'autres versions')].filter(Boolean).join(', ') || 'Une à chaque PDF'}</small></button>
         <hr>
         <button type="button" data-faire="supprimer">Supprimer<small>${d.outil === 'pdf' ? 'Le PDF et les copies de ses pages vont à la corbeille' : 'Le document et ses PDF vont à la corbeille'}</small></button>
@@ -47,6 +48,7 @@ export function brancher(racine, trouver) {
     montrer: pour((d) => appeler('documents.montrer', d.id)),
     ranger: pour((d) => ranger({ sorte: 'documents', id: d.id }, d.titre, (x) => x.doc?.id === d.id)),
     repartir: pour((d) => nouveau('courriers', { modele: d.id })),
+    exemplaire: pour((d) => appeler('coffre.exemplaire', d.id)),
     dupliquer: pour(dupliquer),
     versions: pour(versions),
     supprimer: pour(supprimer),

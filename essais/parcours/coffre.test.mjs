@@ -3,7 +3,6 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { PDFDocument, PDFName } from '../../interface/moteur-pdf/pdf-lib.min.mjs'
 import { dessiner } from '../../interface/outils/cv/qr.js'
 import { dossierJetable, formulaire, pages } from '../exemples.mjs'
 import { coffreDe, creer } from './coffre.mjs'
@@ -234,34 +233,6 @@ test('rien d’autre qu’elle ne parle au coffre : ni l’accueil, ni une page,
   const { CONSIGNES, outils } = await import('../../connecteur/outils.js')
   const connus = Object.entries(outils(async () => ({})))
   assert.ok(connus.length >= 10 && !/coffre/i.test(CONSIGNES + JSON.stringify(connus.map(([nom, o]) => [nom, o.titre, o.description]))))
-})
-
-test('une copie marquée sort sans texte, l’original sort identique, et les deux sont notés', async () => {
-  const marquee = join(dossierJetable('sortie'), 'passeport (copie).pdf')
-  await c.enregistrerSous(marquee)
-  await c.ligne('passeport.pdf')
-  await c.quand('document.querySelector("#pages canvas")', 15000, true)
-  await c.cliquer('[data-faire=marquer]')
-  await c.quand('document.querySelectorAll("dialog[open]").length === 2')
-  await c.dans(`(() => { const x = [...document.querySelectorAll('dialog[open]')].at(-1), i = x.querySelector('input'); i.value = 'Agence Exemple'; i.dispatchEvent(new Event('input', { bubbles: true })); x.querySelector('button[type=submit]').click() })()`)
-  await c.dit('est sorti du coffre, en clair', 30000)
-  const doc = await PDFDocument.load(readFileSync(marquee))
-  assert.equal(doc.getPageCount(), 2)
-  const polices = doc.context.enumerateIndirectObjects().filter(([, o]) => (o.dict ?? o).get?.(PDFName.of('Type')) === PDFName.of('Font'))
-  assert.ok(!polices.length && !doc.catalog.get(PDFName.of('AcroForm')), 'ni texte ni formulaire : une image')
-  assert.equal(statSync(marquee).mode & 0o777, 0o600)
-  assert.equal(doc.getTitle(), 'passeport (copie)', 'le nom de la copie, pas celui du document dans le coffre')
-
-  const original = join(dossierJetable('sortie'), 'passeport.pdf')
-  await c.enregistrerSous(original)
-  await c.cliquer('[data-faire=sortir]')
-  await e.quand(() => existsSync(original), original)
-  assert.ok(readFileSync(original).equals(readFileSync(join(d, 'passeport.pdf'))))
-  await c.fermer()
-  await c.cliquer('[data-faire=securite]')
-  await c.dit('Copie marquée sortie : Copie réservée à Agence Exemple')
-  await c.dit('Copie sortie')
-  await c.fermer()
 })
 
 test('une note s’écrit, et le verrouillage l’enregistre avant de couper', async () => {
