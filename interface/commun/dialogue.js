@@ -19,7 +19,11 @@ function fenetre({ chemin = 'etabli', titre, corps, oui = 'Continuer', non = 'An
       </form>`)
     document.body.append(d)
     let reponse = null
-    d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-non]')) d.close() })
+    d.addEventListener('click', (e) => {
+      if (e.target === d || e.target.closest('[data-non]')) d.close()
+      const b = e.target.closest('[data-valeur]')
+      if (b) { reponse = { choisi: true, texte: b.dataset.valeur }; d.close() }
+    })
     $('form', d).addEventListener('submit', () => { const c = $('[name=valeur]', d); reponse = c ? c.value : true })
     d.addEventListener('close', () => { d.remove(); repondre(reponse) })
     d.showModal()
@@ -32,9 +36,14 @@ function fenetre({ chemin = 'etabli', titre, corps, oui = 'Continuer', non = 'An
 /** @returns {Promise<boolean>} */
 export const confirmer = async ({ titre, texte = '', ...reste }) => (await fenetre({ titre, corps: html`${[texte].flat().filter(Boolean).map((t) => html`<p>${t}</p>`)}`, ...reste })) === true
 
-/** @returns {Promise<string | null>} */
-export async function saisir({ titre, libelle, valeur = '', aide = '', secret = false, ...reste }) {
-  const r = await fenetre({ titre, corps: html`<label class="as-champ"><span class="as-champ__libelle">${libelle}</span><input class="as-champ__saisie" name="valeur" type="${secret ? 'password' : 'text'}" value="${valeur}" required autocomplete="off">${aide && html`<span class="as-champ__aide">${aide}</span>`}</label>`, ...reste })
+/**
+ * Un texte. Avec `choix`, des réponses toutes faites, prises d'un clic : [{ nom, valeur, ici }]. Il rend alors { texte, choisi }.
+ * @returns {Promise<string | { texte: string, choisi: boolean } | null>}
+ */
+export async function saisir({ titre, libelle, valeur = '', aide = '', secret = false, choix = null, facultatif = false, ...reste }) {
+  const r = await fenetre({ titre, corps: html`${choix?.length > 0 && html`<div class="et-choix" role="group" aria-label="${titre}">${choix.map((c) => html`<button type="button" data-valeur="${c.valeur}" ${c.ici ? 'disabled aria-pressed="true"' : ''}>${c.nom}</button>`)}</div>`}
+    <label class="as-champ"><span class="as-champ__libelle">${libelle}</span><input class="as-champ__saisie" name="valeur" type="${secret ? 'password' : 'text'}" value="${valeur}" ${facultatif ? '' : 'required'} autocomplete="off">${aide && html`<span class="as-champ__aide">${aide}</span>`}</label>`, ...reste })
+  if (choix) return r && (typeof r === 'string' ? { texte: r.trim(), choisi: false } : r)
   return typeof r === 'string' && r.trim() ? r.trim() : null
 }
 

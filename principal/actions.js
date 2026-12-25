@@ -24,7 +24,7 @@ const FILTRES = {
 export const POUR_PDF = /\.(pdf|jpe?g|png|webp)$/i
 const enOctets = (x) => { if (!(x instanceof Uint8Array) || !x.length) throw new Error('Ce fichier est vide.'); return Buffer.from(x.buffer, x.byteOffset, x.byteLength) }
 
-export function brancherActions({ dossier, bibliotheque, candidatures, fiche, pages, reglages, fenetres, coffre, sauvegardes, version, jeter }) {
+export function brancherActions({ dossier, bibliotheque, candidatures, rangement, fiche, pages, reglages, fenetres, coffre, sauvegardes, version, jeter }) {
   const services = { dossier, bibliotheque, candidatures, fiche, pages }
   const change = (quoi, e) => fenetres.diffuser(quoi, null, e?.sender.id)
   const fenetreDe = (e) => fenetres.toutes().find((f) => f.webContents === e.sender)
@@ -90,6 +90,10 @@ export function brancherActions({ dossier, bibliotheque, candidatures, fiche, pa
     'documents.versions': (e, id) => bibliotheque.versions(id),
     'documents.reprendre': async (e, id, quoi) => { const donnees = await bibliotheque.reprendre(id, quoi); change('documents'); return donnees },
     'documents.carnet': async () => Candidatures.carnet(await candidatures.lire(), (await bibliotheque.lister()).filter((d) => d.outil === 'courriers')),
+
+    // ---------- les dossiers où ils se rangent ----------
+    'dossiers.lire': () => rangement.lire(),
+    'dossiers.ranger': async (e, entrees) => { const avant = await rangement.ranger(entrees); change('dossiers'); return avant },
 
     // ---------- les assemblages PDF ----------
     'pdf.ouvrir': (e, chemins) => { fenetres.ouvrirPdf(chemins.map(String).filter((c) => POUR_PDF.test(c))) },
@@ -202,7 +206,7 @@ export function brancherActions({ dossier, bibliotheque, candidatures, fiche, pa
     'sauvegardes.remettre': async (e, id, version) => {
       await sauvegardes.retrouver.remettreEnPlace(id, versionSure(version))
       await sauvegardes.suspendre(false)
-      for (const quoi of ['documents', 'candidatures', 'pages', 'fichiers', 'fiche', 'coffre']) change(quoi)
+      for (const quoi of ['documents', 'candidatures', 'pages', 'fichiers', 'dossiers', 'fiche', 'coffre']) change(quoi)
     },
     'sauvegardes.fini': () => sauvegardes.retrouver.fini(),
 

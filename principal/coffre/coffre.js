@@ -23,6 +23,7 @@ import { copyFile, link, lstat, mkdir, open, readFile, readdir, rename, rm, rmdi
 import { basename, dirname, extname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import { Decrypter, Encrypter } from 'age-encryption'
+import { deviner, genreDuDossier, genrePropre, titreDuGenre } from '../../interface/coffre/genres.js'
 import { ancrer, cheminLibre, ecrireFichier, ecrireJSON, existe, lireJSON } from '../dossier.js'
 import { enMots, estTiree, normaliser, nouvelleCle, verifierMots } from './mots.js'
 import * as tar from './tar.js'
@@ -410,8 +411,9 @@ export class Coffre {
     this.exiger()
     const mots = simple(demande).split(/\s+/).filter(Boolean), manquent = new Set(this.alertes.manquent)
     return this.index.documents.filter((d) => !!d.supprime === corbeille)
-      .filter((d) => { const t = simple(`${d.nom} ${d.dossier} ${d.note} ${d.texte ?? ''}`); return mots.every((m) => t.includes(m)) })
-      .map(({ texte: t, fichier, ...d }) => ({ ...d, lu: t !== undefined, ...(manquent.has(d.id) ? { manque: true } : {}) }))
+      .map((d) => ({ d, genre: d.genre || deviner(d) }))
+      .filter(({ d, genre }) => { const t = simple(`${d.nom} ${d.dossier} ${titreDuGenre(genre)} ${d.note} ${d.texte ?? ''}`); return mots.every((m) => t.includes(m)) })
+      .map(({ d: { texte: t, fichier, ...d }, genre }) => ({ ...d, genre, choisi: d.genre ?? '', lu: t !== undefined, ...(manquent.has(d.id) ? { manque: true } : {}) }))
       .sort((a, b) => (a.modifie < b.modifie ? 1 : -1))
   }
   journal() { this.exiger(); return [...this.index.journal].reverse() }
@@ -557,6 +559,23 @@ export class Coffre {
       const d = this.trouver(id), neuf = fiche({ ...d, ...champs, id })
       Object.assign(d, neuf, champs.texte === undefined ? {} : { texte: motsDistincts(champs.texte) }, 'texte' in champs && Object.keys(champs).length === 1 ? { modifie: d.modifie } : { modifie: maintenant() })
       return { id }
+    })
+  }
+
+  /**
+   * Range plusieurs documents d'un coup, en une seule écriture : [{ id, dossier, genre }], l'un, l'autre ou les deux.
+   * Rend ce qu'ils avaient, de quoi revenir en arrière.
+   */
+  classer(liste) {
+    return this.changer(() => {
+      this.exigerReconnu()
+      return liste.map(({ id, dossier, genre }) => {
+        const d = this.trouver(id), avant = { id, dossier: d.dossier, genre: d.genre ?? '' }
+        // Ce qui était dans « Identité » reste une pièce d'identité quand on le range ailleurs.
+        const garde = genre ?? (dossier !== undefined && !d.genre ? genreDuDossier(d.dossier) : d.genre)
+        Object.assign(d, fiche({ ...d, dossier: dossier ?? d.dossier, genre: garde, id }))
+        return avant
+      })
     })
   }
 
@@ -714,7 +733,7 @@ export class Coffre {
     let n = 0
     for (const id of ids) {
       const d = autre.trouver(id)
-      if (!(await this.ajouter({ nom: d.nom, flux: autre.morceaux(d), taille: d.taille, type: d.type, dossier: d.dossier, note: d.note, expire: d.expire })).deja) n++
+      if (!(await this.ajouter({ nom: d.nom, flux: autre.morceaux(d), taille: d.taille, type: d.type, dossier: d.dossier, genre: d.genre, note: d.note, expire: d.expire })).deja) n++
     }
     return n
   }
@@ -745,9 +764,9 @@ const simple = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/
 /** De quoi chercher dans un document, sans garder son texte deux fois : ses mots, chacun une seule fois. */
 const motsDistincts = (t) => [...new Set(simple(t).split(/\s+/).map((m) => m.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter((m) => m && m.length < 60))].join(' ').slice(0, 12000)
 /** La fiche d'un document : seulement ce qui est attendu, à la bonne longueur. */
-function fiche({ id, nom, type, dossier, note, expire, ajoute, modifie }) {
+function fiche({ id, nom, type, dossier, genre, note, expire, ajoute, modifie }) {
   const n = nomPropre(nom)
-  return { id, nom: n, type: type === 'text/plain' ? type : typeDe(n), dossier: texte(dossier, 60).trim(), note: texte(note, 4000), expire: jourPropre(expire), ajoute, modifie: modifie ?? ajoute }
+  return { id, nom: n, type: type === 'text/plain' ? type : typeDe(n), dossier: texte(dossier, 60).trim(), genre: genrePropre(genre), note: texte(note, 4000), expire: jourPropre(expire), ajoute, modifie: modifie ?? ajoute }
 }
 /** Une phrase se tire, elle ne s'invente pas : tout le reste ne vaut que ce qu'elle vaut. */
 function exigerTiree(phrase) { if (!estTiree(phrase)) throw dire('Il faut une phrase de huit mots tirés au hasard : prenez celle qu’Établi propose.', 'faible') }

@@ -2,7 +2,10 @@
 
 import { appeler, quand } from '../commun/api.js'
 import { confirmer, message, saisir, tenter } from '../commun/dialogue.js'
+import { choisirDossier, nomsDe } from '../commun/dossiers.js'
 import { $, boutons, html, pluriel, poser } from '../commun/html.js'
+import { sansAccents } from '../outils/candidatures/modele.js'
+import { dossierDuDocument, dossierDuFichier } from './rangement.js'
 
 export const GENRES = { courriers: 'Courrier', cv: 'CV', pdf: 'PDF' }
 
@@ -15,14 +18,16 @@ export async function nouveauCV() {
   if (base) nouveau('cv', { base })
 }
 
-export const ligne = (d, { date = true } = {}) => html`
-  <li class="et-ligne" data-doc="${d.id}">
-    <button class="et-ligne__texte" type="button" data-faire="ouvrir"><b>${d.titre}</b><span><span class="et-genre" style="display:inline">${GENRES[d.outil]}</span>${d.par === 'claude' && ' · par Claude, à relire'}${d.sousTitre && ` · ${d.sousTitre}`}</span></button>
+/** `dossier` : son nom, s'il faut le dire ; `glisse` : de quoi le reconnaître quand on le glisse sur un dossier. */
+export const ligne = (d, { date = true, dossier = '', glisse = null } = {}) => html`
+  <li class="et-ligne" data-doc="${d.id}" ${glisse && html`draggable="true" data-glisse="${glisse}"`}>
+    <button class="et-ligne__texte" type="button" data-faire="ouvrir"><b>${d.titre}</b><span><span class="et-genre" style="display:inline">${GENRES[d.outil]}</span>${d.par === 'claude' && ' · par Claude, à relire'}${d.sousTitre && ` · ${d.sousTitre}`}${dossier && ` · dans ${dossier}`}</span></button>
     <div class="et-ligne__actions">
       ${date && html`<span class="et-ligne__date">${quand(d.modifie, { heure: false })}</span>`}
       <button class="et-lien" type="button" data-faire="pdf" ${d.pdf ? html`title="Ouvrir le PDF, fait ${quand(d.pdf.date)}"` : html`style="visibility:hidden"`}>PDF</button>
       <details class="et-menu"><summary class="et-lien et-lien--doux">Plus</summary><div class="et-menu__volet">
-        <button type="button" data-faire="montrer">Montrer dans le dossier</button>
+        <button type="button" data-faire="montrer">Montrer le fichier<small>Là où il est, sur l’ordinateur</small></button>
+        <button type="button" data-faire="ranger">Ranger dans un dossier</button>
         ${d.outil === 'courriers' && html`<button type="button" data-faire="repartir">Repartir de ce courrier<small>Le même texte, pour quelqu’un d’autre</small></button>`}
         ${d.outil === 'cv' && html`<button type="button" data-faire="dupliquer">Dupliquer<small>Pour une autre version de ce CV</small></button>`}
         ${d.outil === 'pdf' && html`<button type="button" data-faire="dupliquer">Dupliquer<small>Le même dossier, pour quelqu’un d’autre</small></button>`}
@@ -40,12 +45,36 @@ export function brancher(racine, trouver) {
     ouvrir: pour(ouvrir),
     pdf: pour((d) => appeler('documents.ouvrirPdf', d.id)),
     montrer: pour((d) => appeler('documents.montrer', d.id)),
+    ranger: pour((d) => ranger({ sorte: 'documents', id: d.id }, d.titre, (x) => x.doc?.id === d.id)),
     repartir: pour((d) => nouveau('courriers', { modele: d.id })),
     dupliquer: pour(dupliquer),
     versions: pour(versions),
     supprimer: pour(supprimer),
   })
 }
+
+// ---------- les dossiers ----------
+/** Tout ce qui se range, chacun avec son dossier, le plus récent d'abord : { tous: [{ cle, genre, nom, date, dossier, recherche, doc | fichier }], rangement }. */
+export async function lireRanges() {
+  const [docs, fichiers, rangement, suivi] = await Promise.all(['documents.lister', 'fichiers.lister', 'dossiers.lire', 'candidatures.lire'].map((a) => appeler(a)))
+  const orgs = new Map(suivi.candidatures.map((c) => [c.id, c.org]))
+  const tous = [
+    ...docs.map((d) => ({ cle: `document/${d.id}`, genre: d.outil, nom: d.titre, date: d.modifie, dossier: dossierDuDocument(d, rangement, orgs), recherche: d.recherche, doc: d })),
+    ...fichiers.map((f) => ({ cle: `fichier/${f.relatif}`, genre: 'fichiers', nom: f.nom, date: f.date, dossier: dossierDuFichier(f, rangement), recherche: sansAccents(`${f.nom} ${f.groupe}`), fichier: f })),
+  ].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
+  return { tous, rangement }
+}
+/** Écrit un rangement, le dit, et permet d'y revenir. */
+export async function deplacer(entrees, nom, dit = nom ? `Rangé dans « ${nom} »` : 'Sorti de son dossier') {
+  const avant = await appeler('dossiers.ranger', entrees)
+  message(dit, ['Annuler', tenter(() => appeler('dossiers.ranger', avant))])
+}
+async function ranger(entree, titre, celui) {
+  const { tous } = await lireRanges(), actuel = tous.find(celui)?.dossier ?? ''
+  const nom = await choisirDossier({ titre: `Ranger « ${titre} »`, actuel, noms: nomsDe(tous) })
+  if (nom !== null && nom !== actuel) await deplacer([{ ...entree, nom }], nom)
+}
+export const rangerFichier = (relatif) => ranger({ sorte: 'fichiers', id: relatif }, relatif.split('/').at(-1), (x) => x.fichier?.relatif === relatif)
 
 async function dupliquer(d) {
   const titre = await saisir({ titre: `Dupliquer ce ${GENRES[d.outil]}`, libelle: `Nom du nouveau ${GENRES[d.outil]}`, valeur: `${d.titre} (copie)`, oui: 'Dupliquer' })

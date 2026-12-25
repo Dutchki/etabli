@@ -45,6 +45,7 @@ const actions = {
   exporter: (id, chemin) => coffre.exporter(id, String(chemin)),
   exporterCopie: (id, chemin, octets, note) => coffre.exporterCopie(id, String(chemin), Buffer.from(octets), note),
   modifier: (id, champs) => coffre.modifier(id, champs),
+  classer: (liste) => coffre.classer(liste),
   remplacer: (id, octets, champs) => coffre.remplacer(id, Buffer.from(octets), champs),
   jeter: (id) => coffre.jeter(id),
   reprendre: (id) => coffre.reprendre(id),

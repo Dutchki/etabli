@@ -48,7 +48,7 @@ window.addEventListener('hashchange', aller)
 sur('aller', (ou) => { if (location.hash === `#${ou}`) aller(); else location.hash = ou })
 sur('recevoir', () => { if (location.hash === '#importer') aller(); else location.hash = 'importer' })
 sur('pdf', () => actuelle?.vue?.pdf?.())
-for (const quoi of ['documents', 'candidatures', 'pages', 'fichiers', 'fiche', 'coffre', 'sauvegardes']) sur(quoi, () => tenter(async () => actuelle?.vue?.actualiser?.(quoi))())
+for (const quoi of ['documents', 'candidatures', 'pages', 'fichiers', 'dossiers', 'fiche', 'coffre', 'sauvegardes']) sur(quoi, () => tenter(async () => actuelle?.vue?.actualiser?.(quoi))())
 sur('avant-fermeture', async () => {
   try { await actuelle?.vue?.finir?.() } finally { appeler('fenetre.prete') }
 })

@@ -2,6 +2,13 @@
 
 La version d'un paquet est la date de son dernier commit (UTC), par exemple `2026.12.24.1900`.
 
+## 25 décembre 2026, par dossier
+
+- **Documents et coffre s'ouvrent par dossier.** Chacun se replie, se renomme, et reçoit ce qu'on y glisse ; « Annuler » défait. « Tout » en fait une seule liste.
+- **Un filtre passe à travers les dossiers** : dans le coffre, « Identité » montre les pièces d'identité de chacun ; dans Documents, « CV » montre tous les CV.
+- **Documents** : le courrier d'une candidature se range seul, sous le nom de l'entreprise, et les fichiers d'une page sous le sien.
+- **Coffre** : le type d'un papier se devine à son nom ou à ses mots, et se corrige dans sa fiche. Un fichier déposé sur un dossier y va.
+
 ## 25 décembre 2026, le coffre et les sauvegardes, relus et durcis
 
 Deux relectures ont cherché à les prendre en défaut, deux fois chacune. Ce qu'elles ont trouvé est corrigé, et chaque cas a son essai. Le coffre a été coupé net avant chacune des 387 écritures de ses onze opérations, puis avec un disque plein, puis avec un disque qui lâche : rien ne s'est perdu.

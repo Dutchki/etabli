@@ -14,6 +14,7 @@ import { Fiche } from './fiche.js'
 import { creerMenu } from './menu.js'
 import { Pages } from './pages.js'
 import { SCHEMAS, servirInterface } from './protocole.js'
+import { Rangement } from './rangement.js'
 import { AtelierSauvegardes } from './sauvegardes/index.js'
 import { veiller } from './veille.js'
 
@@ -67,6 +68,7 @@ Pages/          les pages HTML ajoutées, avec leurs données et leurs versions
 Fichiers/       les fichiers produits par les pages, et les PDF importés
 fiche.json      votre identité, reprise par chaque nouveau document
 accueil.json    la disposition de l'accueil
+dossiers.json   les dossiers où se rangent vos documents, dans Établi
 .historique/    chaque PDF fait, avec son contenu exact, et les versions d'avant
 
 Pour sauvegarder : Outils, Sauvegardes, ou copiez ce dossier. Pour changer d'ordinateur, copiez-le au même endroit.
@@ -108,7 +110,7 @@ async function demarrer() {
   const bibliotheque = new Bibliotheque(dossier, jeter)
   const pages = new Pages(dossier, jeter)
   const candidatures = new Candidatures(dossier)
-  const fiche = new Fiche(dossier)
+  const fiche = new Fiche(dossier), rangementDocs = new Rangement(dossier)
   fenetres = new Fenetres({
     reglages, pages, prevenir: (quoi) => fenetres.diffuser(quoi),
     // Un fichier apporté puis retiré : sa copie ne reste pas dans un coin du dossier.
@@ -122,7 +124,7 @@ async function demarrer() {
   session.defaultSession.setPermissionRequestHandler((_wc, demande, repondre) => repondre(demande === 'clipboard-sanitized-write'))
   nativeTheme.on('updated', () => fenetres.diffuser('theme', nativeTheme.shouldUseDarkColors))
 
-  brancherActions({ dossier, bibliotheque, candidatures, fiche, pages, reglages, fenetres, coffre, sauvegardes, version: VERSION, jeter })
+  brancherActions({ dossier, bibliotheque, candidatures, rangement: rangementDocs, fiche, pages, reglages, fenetres, coffre, sauvegardes, version: VERSION, jeter })
   fenetres.ecouterPages()
   Menu.setApplicationMenu(creerMenu(fenetres, coffre))
   recevoir(fenetres, fichiersDe(process.argv))

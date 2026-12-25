@@ -7,6 +7,7 @@ Vos outils et vos documents au même endroit, sous Linux : un rédacteur de cour
 - **Un accueil à votre façon.** « Modifier l'accueil » : les outils, les pages et les listes que vous voulez, dans l'ordre et à la largeur que vous voulez.
 - **Un outil, une tuile.** Une seule version en service ; les précédentes restent gardées.
 - **Chaque document a son PDF à côté**, à son nom. Chaque PDF déjà fait est gardé avec le contenu qui a servi à le faire.
+- **Par dossier, ou d'un seul coup d'œil.** Documents et coffre se rangent en dossiers ; un filtre (« CV », « Identité ») passe à travers tous.
 - **Un coffre** pour les papiers importants : chiffré, verrouillé tout seul, fermé à Claude.
 - **Des sauvegardes chiffrées**, chaque heure : sur l'ordinateur, un disque, un serveur à la maison, Proton Drive. Établi les relit, et les restaure vraiment une fois par mois.
 - **Un dossier en un seul fichier** : d'une candidature, « Réunir en un seul PDF » prend la lettre, le CV et le reste, dans l'ordre.

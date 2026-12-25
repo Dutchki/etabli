@@ -2,9 +2,10 @@
 
 import { confirmer, message, saisir, tenter } from '../commun/dialogue.js'
 import { $, attendre, boutons, html, poser } from '../commun/html.js'
+import { nomsDe } from '../commun/dossiers.js'
+import { GENRES, deviner, genreDuDossier, titreDuGenre } from './genres.js'
 import { demander, gardien, le, poids, visionneuse } from './liens.js'
 
-const DOSSIERS = ['Identité', 'Travail', 'Études', 'Logement', 'Banque et impôts', 'Santé', 'Véhicule', 'Famille', 'Codes']
 const VISIBLES = /^(application\/pdf|image\/(jpeg|png|webp|gif|bmp|avif))$/
 
 let enSuspens = null, enOuverture = false
@@ -40,12 +41,14 @@ async function montrer(id, { docs, rafraichir }) {
   const d = document.createElement('dialog')
   d.className = 'as-fenetre co-document'
   d.setAttribute('aria-labelledby', 'co-nom')
-  const dossiers = [...new Set([...docs.map((x) => x.dossier).filter(Boolean), ...DOSSIERS])]
+  // Sans choix, le type est celui que le document laisse deviner : la case le dit.
+  const seul = doc.choisi ? deviner(doc) : doc.genre
   poser(d, html`<div class="as-fenetre__barre"><p class="as-fenetre__chemin">coffre</p><button class="as-fenetre__fermer" type="button" data-faire="fermer">Fermer (Échap)</button></div>
     <div class="as-fenetre__corps"><div class="co-vue" id="co-vue"></div>
       <form class="co-fiche" autocomplete="off"><h2 id="co-nom" class="as-masque">${doc.nom}</h2>
         <label class="as-champ"><span class="as-champ__libelle">Nom</span><input class="as-champ__saisie" name="nom" value="${doc.nom}" required></label>
-        <label class="as-champ"><span class="as-champ__libelle">Dossier</span><input class="as-champ__saisie" name="dossier" value="${doc.dossier}" list="co-dossiers"><datalist id="co-dossiers">${dossiers.map((x) => html`<option value="${x}"></option>`)}</datalist></label>
+        <label class="as-champ"><span class="as-champ__libelle">Dossier</span><input class="as-champ__saisie" name="dossier" value="${doc.dossier}" list="co-dossiers"><datalist id="co-dossiers">${nomsDe(docs).map((x) => html`<option value="${x}"></option>`)}</datalist></label>
+        <label class="as-champ"><span class="as-champ__libelle">Type</span><select class="as-champ__saisie" name="genre"><option value="">${seul ? `${titreDuGenre(seul)} (deviné)` : 'Non classé'}</option>${GENRES.map((g) => html`<option value="${g.id}" ${g.id === doc.choisi ? 'selected' : ''}>${g.titre}</option>`)}</select></label>
         <label class="as-champ"><span class="as-champ__libelle">Expire le <small>Pour une pièce d’identité, une assurance</small></span><input class="as-champ__saisie" type="date" name="expire" value="${doc.expire}"></label>
         <label class="as-champ"><span class="as-champ__libelle">Note</span><textarea class="as-champ__saisie" name="note">${doc.note}</textarea></label>
         <p class="co-etat" role="status">${poids(doc.taille)}, ajouté ${le(doc.ajoute)}</p>
@@ -94,7 +97,14 @@ async function montrer(id, { docs, rafraichir }) {
     await rafraichir()
   }))
   const bientot = attendre(tenter(garder), 700)
-  f.addEventListener('input', () => { fiche++; signaler(); dit.textContent = 'Enregistrement…'; bientot() })
+  f.addEventListener('input', (e) => {
+    // Ce qui était dans « Identité » reste une pièce d'identité quand on le range ailleurs.
+    if (e.target.name === 'dossier' && !f.genre.value) f.genre.value = genreDuDossier(doc.dossier)
+    fiche++
+    signaler()
+    dit.textContent = 'Enregistrement…'
+    bientot()
+  })
   f.addEventListener('submit', (e) => { e.preventDefault(); bientot.annuler(); tenter(garder)() })
   // Une note s'enregistre quand on la quitte : une version, pas une par lettre.
   $('textarea', zone)?.addEventListener('blur', () => { if (texte) tenter(garder)() })

@@ -94,6 +94,19 @@ small { font-size: 13px; }
 .et-genre { color: var(--text-muted); font-size: 11.5px; font-weight: var(--poids-appuye); letter-spacing: 1px; text-transform: uppercase; }
 .et-vide { padding: var(--px-5) 0; color: var(--text-muted); }
 
+/* ---------- un dossier, qui se replie ----------
+   <details class="et-dossier" open><summary><b>Canada</b><small>6</small><span class="et-dossier__actions">…</span></summary><ul class="et-liste">… */
+.et-dossier + .et-dossier { margin-top: var(--px-5); }
+.et-dossier > summary { display: flex; align-items: baseline; gap: var(--px-3); padding: var(--px-2) 0; list-style: none; cursor: pointer; }
+.et-dossier > summary::-webkit-details-marker { display: none; }
+.et-dossier > summary b { min-width: 0; font-family: var(--font-display); font-size: 21px; font-weight: var(--poids-display-reduit); font-variation-settings: var(--bodoni-opsz-reduit); line-height: 1.2; color: var(--text-titre); overflow-wrap: anywhere; }
+.et-dossier > summary small { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.et-dossier > summary::after { content: '+'; width: 0.8em; font-size: 20px; font-weight: 300; line-height: 1; color: var(--text-muted); text-align: right; }
+.et-dossier[open] > summary::after { content: '−'; }
+.et-dossier__actions { display: flex; gap: 0 var(--px-4); flex: none; margin-left: auto; }
+.et-dossier--ici { outline: 2px dashed var(--line-filet); outline-offset: 5px; }
+.et-ligne--prise { opacity: 0.4; }
+
 /* ---------- un choix parmi quelques-uns ---------- */
 .et-choix { display: flex; flex-wrap: wrap; gap: var(--px-2); }
 .et-choix button { padding: 6px 14px; border: 1px solid var(--bordure-champ); border-radius: var(--rayon-pastille-px); background: none; font-size: 13.5px; cursor: pointer; transition: border-color var(--transition), background-color var(--transition); }
@@ -143,6 +156,7 @@ html:has(dialog[open]) { overflow: hidden; }
 .et-question .as-fenetre__corps { margin: 0; }
 .et-question__choix { display: flex; gap: var(--px-3); flex-wrap: wrap; margin-top: var(--px-4); }
 .et-question .as-champ { max-width: none; margin-top: var(--px-2); }
+.et-question .et-choix { max-height: 40vh; overflow-y: auto; margin: var(--px-2) 0 var(--px-3); }
 .et-fenetre-large { width: min(860px, calc(100vw - 32px)); }
 
 @media (max-width: 1080px) {

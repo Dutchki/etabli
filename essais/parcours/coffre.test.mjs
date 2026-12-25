@@ -112,6 +112,53 @@ test('la tuile de l’accueil dit s’il est ouvert, et le verrouille', async ()
   await e.aller('accueil')
 })
 
+test('le coffre s’ouvre par dossier ; un type de papier est une liste, tous dossiers confondus', async () => {
+  const vus = () => c.dans(`[...document.querySelectorAll('.et-dossier')].map((x) => [x.dataset.dossier, [...x.querySelectorAll('.et-ligne__texte b')].map((b) => b.textContent)])`)
+  const liste = () => c.dans(`[...document.querySelectorAll('#liste .et-ligne__texte')].map((x) => x.innerText.replace(/\\s*\\n\\s*/g, ' | '))`)
+  assert.deepEqual(await vus(), [['', ['passeport.pdf']]])
+  // Déposer des fichiers sur un dossier les y met ; ailleurs, un dossier entier garde son nom.
+  const s = join(dossierJetable('papiers'), 'Canada')
+  mkdirSync(s)
+  for (const n of ['permis.txt', 'relevé de compte.txt', 'IMG_2034.jpg']) writeFileSync(join(s, n), `Contenu de ${n}`)
+  await c.dans(`(async () => { const l = (await window.coffre.demander('deposes', [${JSON.stringify(s)}])).valeur; for (const x of l) await window.coffre.gardien('ajouter', [x.chemin, { dossier: x.dossier }]); document.querySelector('#cq').dispatchEvent(new Event('input')) })()`)
+  await e.quand(async () => (await vus()).length === 2, 'le dossier Canada')
+  assert.deepEqual((await vus()).map(([n, l]) => [n, l.sort()]), [['Canada', ['IMG_2034.jpg', 'permis.txt', 'relevé de compte.txt']], ['', ['passeport.pdf']]])
+  // Les pièces d'identité, où qu'elles soient.
+  await c.cliquer('#choix [data-id=identite]')
+  await c.quand('!document.querySelector(".et-dossier")')
+  assert.deepEqual((await liste()).map((x) => x.split(' | ')[0]).sort(), ['passeport.pdf', 'permis.txt'])
+  assert.match((await liste()).find((x) => x.startsWith('permis')), /dans Canada/)
+  // Ce qui ne se devine pas se dit, dans la fiche ; et le type choisi reste.
+  await c.cliquer('#choix [data-id=autres]')
+  await c.quand('document.querySelectorAll("#liste .et-ligne").length === 1')
+  await c.ligne('IMG_2034.jpg')
+  assert.equal(await c.dans('document.querySelector(".co-fiche [name=genre]").selectedOptions[0].textContent'), 'Non classé')
+  await c.dans(`(() => { const s = document.querySelector('.co-fiche [name=genre]'); s.value = 'identite'; s.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+  await c.dit('Enregistré')
+  await c.fermer()
+  await c.cliquer('#choix [data-id=identite]')
+  await c.quand('document.querySelectorAll("#liste .et-ligne").length === 3')
+  // Glisser une ligne sur un dossier, puis revenir en arrière.
+  await c.cliquer('#choix [data-id=dossiers]')
+  await c.quand('document.querySelectorAll(".et-dossier").length === 2')
+  await c.dans(`(() => { const d = new DataTransfer(), faire = (x, quoi) => x.dispatchEvent(new DragEvent(quoi, { bubbles: true, cancelable: true, dataTransfer: d })), l = [...document.querySelectorAll('.et-ligne')].find((x) => x.innerText.includes('passeport')), s = document.querySelector('.et-dossier[data-dossier="Canada"] summary'); faire(l, 'dragstart'); faire(s, 'dragover'); faire(s, 'drop'); faire(l, 'dragend') })()`)
+  await c.dit('Rangé dans « Canada »')
+  await e.quand(async () => (await vus()).length === 1, 'le passeport dans Canada')
+  await c.dans(`[...document.querySelectorAll('.et-message button')].find((b) => b.textContent === 'Annuler').click()`)
+  await e.quand(async () => (await vus()).length === 2, 'le retour')
+  // Renommer un dossier : une seule écriture de la liste, quel que soit le nombre de documents.
+  const version = () => c.dans(`window.coffre.gardien('etat').then((r) => r.valeur.version)`), avant = await version()
+  await c.cliquer('.et-dossier[data-dossier="Canada"] [data-faire=renommer]')
+  await c.quand('document.querySelector(".et-question [name=valeur]")')
+  await c.dans(`(() => { const x = document.querySelector('.et-question'); x.querySelector('input').value = 'Vancouver'; x.querySelector('button[type=submit]').click() })()`)
+  await e.quand(async () => (await vus())[0][0] === 'Vancouver', 'le nouveau nom')
+  assert.equal(await version(), avant + 1)
+  // Rien de tout cela n'est lisible sur le disque.
+  for (const f of [...tous(e.chemin('Coffre')), ...tous(e.config)]) for (const x of ['Canada', 'Vancouver', 'identite', 'permis']) assert.ok(/LISEZ-MOI|Dictionaries|GPUCache|DawnCache/.test(f) || !readFileSync(f).includes(x), `${f} contient « ${x} »`)
+  await c.dans(`(async () => { const l = (await window.coffre.gardien('lister', [{}])).valeur; for (const d of l) if (d.dossier) { await window.coffre.gardien('jeter', [d.id]); await window.coffre.gardien('effacer', [d.id]) } document.querySelector('#cq').dispatchEvent(new Event('input')) })()`)
+  await e.quand(async () => (await vus()).length === 1, 'un seul document')
+})
+
 test('un dossier déposé donne ses fichiers, et la fenêtre n’en reçoit pas d’autres', async () => {
   const s = join(dossierJetable('papiers'), 'Impôts')
   mkdirSync(s)

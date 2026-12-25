@@ -2,6 +2,13 @@
 
 Ce qui a été choisi, et pourquoi. Une décision qui change se corrige ici.
 
+## 25 décembre 2026, les dossiers
+
+- **Un dossier est un nom porté par ses documents**, pas un dossier du disque : les fichiers ne bougent pas, et un document ouvert ne change pas sous les yeux de qui l'écrit. Il apparaît avec son premier document, et part avec le dernier.
+- **Dans Documents, les noms sont dans `dossiers.json`**, pas dans chaque document : ranger ne change ni sa date, ni son contenu. Dans le coffre, ils sont dans la liste chiffrée ; ce qui est replié s'oublie au verrouillage, parce qu'un nom de dossier en dit déjà beaucoup.
+- **Ce qui va de soi se range seul** : le courrier d'une candidature sous l'entreprise. Sans cela, la vue par dossier serait vide le premier jour.
+- **Un filtre ignore les dossiers.** On cherche une pièce d'identité, pas l'endroit où elle est. Le type d'un papier est donc à part de son dossier ; il se devine, et dans le doute ne dit rien : un papier non classé se voit, un papier mal classé se perd.
+
 ## 25 décembre 2026, les sauvegardes
 
 - **restic, pas un format à nous.** Il est éprouvé, chiffre avant d'écrire, ne garde qu'une fois ce qui se répète, et rouvre tout sans Établi. Le paquet en dépend.

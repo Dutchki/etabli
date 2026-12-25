@@ -24,12 +24,12 @@ Un changement poussé sur `main` est publié : essais, paquet, dépôt apt. La v
 
 | Dossier | Ce qu'il contient |
 | --- | --- |
-| `principal/` | Le processus principal : fichiers (`dossier`, `documents`, `candidatures`, `pages`, `fiche`), import, fenêtres, `actions.js` (tout ce que l'interface peut demander) |
+| `principal/` | Le processus principal : fichiers (`dossier`, `documents`, `rangement`, `candidatures`, `pages`, `fiche`), import, fenêtres, `actions.js` (tout ce que l'interface peut demander) |
 | `connecteur/` | Ce que Claude peut faire : `outils.js` (les actions), `protocole.js` (MCP, sans dépendance), `serveur.js`. Un programme à part, sans Electron : il partage les fichiers de `principal/` qui n'importent pas Electron |
 | `principal/coffre/` | Le coffre. `coffre.js`, `mots.js`, `tar.js` : ce qui chiffre, sans Electron. `gardien.js` : le programme à part qui a la clé. `fenetre.js` : la fenêtre, et tout ce qui la verrouille |
 | `principal/sauvegardes/` | Les sauvegardes. `passage.js` : un passage, de l'image du dossier (`instantane.js`) à la restauration d'essai. `restic.js`, `serveur.js`, `proton.js` : les endroits. `retrouver.js` : ce qui revient. `service.js` : ce que lance la minuterie, sans Electron |
 | `pont/` | `etabli.cjs` pour l'interface, `page.cjs` pour les pages ajoutées, qui ne voient rien d'Établi, `coffre.cjs` pour la fenêtre du coffre |
-| `interface/commun/` | `html.js` (gabarits protégés), `api.js`, `dialogue.js`, `atelier.js` (enregistrement et PDF d'un document), `fusion.js` (réunir deux changements faits en même temps), les styles |
+| `interface/commun/` | `html.js` (gabarits protégés), `api.js`, `dialogue.js`, `dossiers.js` (la vue par dossier), `atelier.js` (enregistrement et PDF d'un document), `fusion.js` (réunir deux changements faits en même temps), les styles |
 | `interface/outils/<outil>/` | Un outil. `resume.js` et `modele.js` n'affichent rien : le processus principal et les essais s'en servent aussi |
 | `interface/outils/pdf/` | L'atelier PDF. `donnees.js` et `objets.js` marchent sans écran ; `travail.js` est l'ouvrier, `moteur.js` parle à PDF.js, `fabrique.js` va du plan au fichier |
 | `interface/coffre/` | La fenêtre du coffre (`etabli://coffre/`) et sa visionneuse, une par document, à une adresse au hasard (`etabli://v…/`), dans une session à part |
