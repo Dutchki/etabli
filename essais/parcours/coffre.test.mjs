@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { PDFDocument, PDFName } from '../../interface/moteur-pdf/pdf-lib.min.mjs'
@@ -279,6 +279,7 @@ test('ce qui est tapé au dernier moment est gardé, ou dit perdu', { timeout: 1
   await c.ecrire('.co-vue textarea', 'première partie, puis la suite')
   await e.app.evaluate(({ powerMonitor }) => { powerMonitor.emit('lock-screen') })
   await c.verrouille()
+  rmSync(gros) // Debian 13 garde /tmp en mémoire vive
   assert.ok(!/pas enregistré/.test(await c.texte()))
   await c.ouvrir(phrase)
   await c.dit('Codes de la banque')
@@ -322,6 +323,7 @@ test('verrouiller pendant qu’un document sort n’en laisse pas de morceau en 
   await c.verrouille()
   const reste = readdirSync(s)
   assert.ok(!reste.length || (reste.length === 1 && reste[0] === 'scan.tif' && statSync(join(s, 'scan.tif')).size === 150 * 1024 * 1024), `tout ou rien : ${reste}`)
+  for (const x of [gros, join(s, 'scan.tif')]) rmSync(x, { force: true })
   await c.ouvrir(phrase)
   await c.dit('passeport.pdf')
 })
