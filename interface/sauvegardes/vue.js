@@ -30,6 +30,11 @@ export async function monter(vue, parametre) {
     const la = new Set(etat.endroits.map((e) => e.genre))
     return html`
       ${etat.enCours && suivi()}
+      ${etat.aConfirmer && html`<div class="et-note" style="margin-bottom:var(--px-6)"><p>Les 24 mots que vous avez tapés n’ont encore rien ouvert : ils ne sont gardés nulle part en attendant. <button class="et-lien" type="button" data-faire="reprendre">En taper d’autres</button></p></div>`}
+      ${etat.plein && html`<div class="et-note et-note--appui" style="margin-bottom:var(--px-6)"><p><b>Il n’y a presque plus de place sur cet ordinateur.</b> Les sauvegardes ne peuvent plus se faire, ni ici, ni ailleurs. Libérez-en.</p></div>`}
+      ${etat.souci && html`<div class="et-note et-note--appui" style="margin-bottom:var(--px-6)"><p><b>${etat.souci.dit}</b> ${etat.souci.code === 'vide-ici' ? 'Les versions d’avant sont toujours là.' : 'Rien n’est sauvegardé en attendant.'}</p>${etat.souci.code === 'vide-ici' && html`<p class="et-actions" style="margin-top:var(--px-3)"><a class="et-lien" href="#sauvegardes/retrouver/ici">Retrouver</a><button class="et-lien et-lien--doux" type="button" data-faire="vide">C’est voulu</button></p>`}</div>`}
+      ${etat.bloque && html`<div class="et-note et-note--appui" style="margin-bottom:var(--px-6)"><p><b>Les sauvegardes commencent, et ne vont pas au bout</b> (dernière finie : ${etat.passage ? quand(etat.passage) : 'aucune'}). « Sauvegarder maintenant » montre où elles s’arrêtent.</p></div>`}
+      ${etat.liens.length > 0 && html`<div class="et-note" style="margin-bottom:var(--px-6)"><p>${etat.liens.length > 1 ? `${etat.liens.length} liens mènent à des dossiers rangés` : 'Un lien mène à un dossier rangé'} ailleurs : ce qu’il${etat.liens.length > 1 ? 's contiennent' : ' contient'} n’est pas sauvegardé. ${etat.liens.slice(0, 3).join(', ')}</p></div>`}
       ${etat.suspendues && etat.vide && html`<div class="et-note et-note--appui" style="margin-bottom:var(--px-6)"><p><b>Établi est vide sur cet ordinateur.</b> Ajoutez l’endroit où sont vos sauvegardes, puis choisissez « Retrouver » : tout peut reprendre sa place. Rien n’est sauvegardé en attendant.</p></div>`}
       ${etat.suspendues && !etat.vide && html`<div class="et-note et-note--appui" style="margin-bottom:var(--px-6)"><p><b>Les sauvegardes sont suspendues.</b> Rien n’est sauvegardé tant que vous ne les reprenez pas.</p></div>`}
       ${!etat.feuille && !etat.vide && html`<div class="et-note et-note--appui" style="margin-bottom:var(--px-6)"><p><b>La feuille de secours n’est pas faite.</b> Si vous perdez cet ordinateur, elle seule rouvrira vos sauvegardes. <button class="et-lien" type="button" data-faire="feuille">La faire maintenant</button></p></div>`}
@@ -49,11 +54,12 @@ export async function monter(vue, parametre) {
     const ou = e.genre === 'disque' ? e.chemin : e.genre === 'serveur' ? `${e.hote}${e.port === 22 ? '' : `, port ${e.port}`}` : GENRES[e.genre]
     return html`<li data-id="${e.id}"><div><h3>${e.genre === 'serveur' ? 'Votre serveur' : e.nom}</h3><p>${ou}</p>
         ${e.erreur ? html`<p class="${e.enRetard ? 'sa-souci' : ''}">${e.erreur.dit}${e.dernier ? ` Dernière sauvegarde ${quand(e.dernier)}.` : ''}</p>`
-          : e.dernier ? html`<p>${e.aJour ? 'À jour' : 'À compléter au prochain passage'}. Dernière sauvegarde ${quand(e.dernier)}${e.versions && `, ${pluriel(e.versions, 'version')}`}${e.genre === 'ici' && etat.place > 0 && `, ${taille(etat.place)}`}.</p>` : html`<p>Pas encore de sauvegarde.</p>`}
+          : e.dernier ? html`<p class="${e.traine ? 'sa-souci' : ''}">${e.aJour ? 'À jour' : e.traine ? 'Rien n’y est arrivé depuis longtemps' : 'À compléter au prochain passage'}. Dernière sauvegarde ${quand(e.dernier)}${e.versions && `, ${pluriel(e.versions, 'version')}`}${e.genre === 'ici' && etat.place > 0 && `, ${taille(etat.place)}`}.</p>` : html`<p>Pas encore de sauvegarde.</p>`}
         ${e.essai && html`<p>Restauration d’essai réussie ${quand(e.essai.date, { heure: false })} : ${pluriel(e.essai.fichiers, 'fichier')}, tous identiques.</p>`}</div>
       <div class="et-actions">${(e.dernier || etat.vide) && html`<a class="et-lien" href="#sauvegardes/retrouver/${e.id}">Retrouver</a>`}
         ${e.erreur?.code === 'connexion' && html`<button class="et-lien" type="button" data-faire="proton">Se reconnecter</button>`}
-        ${['identite', 'refuse', 'outil'].includes(e.erreur?.code) && html`<button class="et-lien" type="button" data-faire="serveur">Relier de nouveau</button>`}
+        ${['vide', 'controle', 'cle'].includes(e.erreur?.code) && e.genre !== 'proton' && html`<button class="et-lien" type="button" data-faire="recommencer" ${etat.enCours ? 'disabled' : ''}>Recommencer ici</button>`}
+        ${['identite', 'refuse', 'outil', 'vide'].includes(e.erreur?.code) && e.genre === 'serveur' && html`<button class="et-lien" type="button" data-faire="serveur">Relier de nouveau</button>`}
         ${e.dernier && html`<button class="et-lien et-lien--doux" type="button" data-faire="verifier" ${etat.enCours ? 'disabled' : ''}>Vérifier</button>`}
         ${e.genre !== 'ici' && html`<button class="et-lien et-lien--doux" type="button" data-faire="retirer">Retirer</button>`}</div></li>`
   }
@@ -63,7 +69,8 @@ export async function monter(vue, parametre) {
     if (etat.suspendues && etat.vide) return message('Ajouté. Choisissez « Retrouver » pour remettre vos documents en place.')
     const b = await appeler('sauvegardes.maintenant', { seulement, essayer }), rates = Object.entries(b).filter(([, x]) => x.erreur)
     await relire()
-    message(rates.length ? `${etat.endroits.find((e) => e.id === rates[0][0])?.nom} : ${rates[0][1].erreur}` : essayer ? 'Tout se relit, et la restauration d’essai est identique' : Object.values(b).some((x) => x.fait === 'sauvegardé') ? 'C’est sauvegardé' : 'Rien n’a changé depuis la dernière sauvegarde')
+    const oublie = (seulement ?? []).find((x) => !b[x])
+    message(rates.length ? `${etat.endroits.find((e) => e.id === rates[0][0])?.nom} : ${rates[0][1].erreur}` : oublie ? 'Rien n’a encore été sauvegardé à cet endroit' : essayer ? 'Tout se relit, et la restauration d’essai est identique' : Object.values(b).some((x) => x.fait === 'sauvegardé') ? 'C’est sauvegardé' : 'Rien n’a changé depuis la dernière sauvegarde')
   }
 
   // ---------- la feuille ----------
@@ -153,7 +160,7 @@ restic -r DOSSIER restore latest --target retour</pre><p>Il demande un mot de pa
     commencer: tenter(async () => { await appeler('sauvegardes.commencer'); await relire(); await passer(); feuille() }),
     reprendre: tenter(async () => {
       const d = fenetre('J’ai déjà des sauvegardes', html`<form autocomplete="off"><p>Tapez les 24 mots de votre feuille de secours, dans l’ordre. Les quatre premières lettres de chaque mot suffisent.</p>
-        <label class="as-champ"><span class="as-champ__libelle">Les 24 mots</span><textarea class="as-champ__saisie" name="mots" rows="4" required spellcheck="false"></textarea></label><div class="et-actions"><button class="as-bouton" type="submit">Continuer</button></div></form>`)
+        <label class="as-champ"><span class="as-champ__libelle">Les 24 mots</span><textarea class="as-champ__saisie" name="mots" rows="4" required autocomplete="off" spellcheck="false"></textarea><span class="as-champ__aide">Ceux des sauvegardes. La feuille du coffre, elle, ne sert que dans la fenêtre du coffre.</span></label><div class="et-actions"><button class="as-bouton" type="submit">Continuer</button></div></form>`)
       boutons(d, { fermer: () => d.close() })
       $('form', d).addEventListener('submit', tenter(async (e) => { e.preventDefault(); await appeler('sauvegardes.commencer', e.target.elements.mots.value); d.close(); await relire(); message('Ajoutez maintenant l’endroit où sont vos sauvegardes') }))
       $('textarea', d).focus()
@@ -165,6 +172,18 @@ restic -r DOSSIER restore latest --target retour</pre><p>Il demande un mot de pa
       await relire()
     }),
     verifier: tenter((b) => passer([idDe(b)], true)),
+    recommencer: tenter(async (b) => {
+      const e = etat.endroits.find((x) => x.id === idDe(b))
+      if (!await confirmer({ titre: 'Recommencer ici', texte: `Une sauvegarde neuve commence à cet endroit. ${e.genre === 'proton' ? 'L’ancienne reste sur votre Drive.' : 'S’il reste quelque chose de l’ancienne, elle est mise de côté, pas effacée.'}`, oui: 'Recommencer' })) return
+      await appeler('sauvegardes.recommencer', e.id)
+      await relire()
+      await passer([e.id])
+    }),
+    vide: tenter(async () => {
+      if (!await confirmer({ titre: 'Le dossier est vide, et c’est voulu', texte: 'Une version vide va s’ajouter aux autres. Celles d’avant restent.', oui: 'Sauvegarder quand même' })) return
+      await appeler('sauvegardes.admettreVide')
+      await passer()
+    }),
     retirer: tenter(async (b) => {
       const e = etat.endroits.find((x) => x.id === idDe(b))
       if (!await confirmer({ titre: `Retirer « ${e.nom} »`, texte: 'Établi n’y sauvegardera plus rien. Les sauvegardes qui y sont restent, et ne sont pas effacées.', oui: 'Retirer' })) return
@@ -206,7 +225,7 @@ async function retrouver(vue, id) {
   poser(vue, html`<div class="et-tete"><div><p class="as-surtitre as-surtitre--ecran"><a class="et-lien" href="#sauvegardes">Sauvegardes</a> · ${lieu.nom}</p><h1 class="as-titre as-titre--ecran">Retrouver</h1><p>Rien n’est remplacé : ce qui revient va dans un nouveau dossier de Téléchargements.</p></div></div>
     <div id="sa-zone"><p class="sa-doux" role="status">${lieu.genre === 'proton' ? 'Téléchargement de la sauvegarde depuis Proton Drive. Cela peut prendre quelques minutes…' : 'Lecture de la sauvegarde…'}</p></div>`)
   const zone = $('#sa-zone', vue)
-  let versions = [], fichiers = [], version = null, choisis = new Set()
+  let versions = [], souci = null, copies = [], copie = null, fichiers = [], version = null, choisis = new Set()
   const jour = (d) => new Date(d).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
   const simple = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
@@ -218,14 +237,22 @@ async function retrouver(vue, id) {
   const lire = async () => { version = $('#sa-version', zone).value; choisis = new Set(); poser($('.sa-fichiers', zone), html`<p class="et-vide">Lecture…</p>`); fichiers = await appeler('sauvegardes.fichiers', id, version); liste(); compter() }
 
   const preparer = tenter(async () => {
-    try { versions = await appeler('sauvegardes.versions', id) } catch (e) { poser(zone, html`<div class="et-note et-note--appui"><p>${e.message}</p></div>`); return }
+    try {
+      if (lieu.genre === 'proton') copies = await appeler('sauvegardes.copies');
+      ({ versions, souci } = await appeler('sauvegardes.versions', id, copie))
+    } catch (e) { poser(zone, html`<div class="et-note et-note--appui"><p>${e.message}</p></div>`); return }
     if (!versions.length) return poser(zone, html`<p class="et-vide">Il n’y a pas encore de sauvegarde ici.</p>`)
-    poser(zone, html`${etat.vide && html`<div class="et-note et-note--appui" style="margin-bottom:var(--px-6)"><p><b>Établi est vide sur cet ordinateur.</b> Tout peut reprendre sa place, comme au moment de la version choisie.</p><p style="margin-top:var(--px-3)"><button class="as-bouton" type="button" data-faire="remettre">Tout remettre en place</button></p></div>`}
-      <div class="et-grille"><label class="as-champ et-3"><span class="as-champ__libelle">Version <small>${pluriel(versions.length, 'version')}</small></span><select class="as-champ__saisie" id="sa-version">${versions.map((v) => html`<option value="${v.id}">${jour(v.date)}</option>`)}</select></label>
+    // Deux ordinateurs peuvent sauvegarder au même endroit avec la même clé : on dit alors de qui vient chaque version.
+    const plusieurs = new Set(versions.map((v) => v.machine)).size > 1
+    poser(zone, html`${souci && html`<div class="et-note et-note--appui" style="margin-bottom:var(--px-6)"><p>${souci}</p></div>`}
+      ${copies.length > 1 && html`<label class="as-champ" style="margin-bottom:var(--px-5)"><span class="as-champ__libelle">Sauvegarde <small>${copies.length} sur ce Drive</small></span><select class="as-champ__saisie" id="sa-copie">${copies.map((c) => html`<option value="${c.nom}" ${c.nom === copie ? 'selected' : ''}>${jour(c.date)}</option>`)}</select></label>`}
+      ${etat.vide && html`<div class="et-note et-note--appui" style="margin-bottom:var(--px-6)"><p><b>Établi est vide sur cet ordinateur.</b> Tout peut reprendre sa place, comme au moment de la version choisie.</p><p style="margin-top:var(--px-3)"><button class="as-bouton" type="button" data-faire="remettre">Tout remettre en place</button></p></div>`}
+      <div class="et-grille"><label class="as-champ et-3"><span class="as-champ__libelle">Version <small>${pluriel(versions.length, 'version')}</small></span><select class="as-champ__saisie" id="sa-version">${versions.map((v) => html`<option value="${v.id}">${jour(v.date)}${plusieurs && `, ${v.machine}`}</option>`)}</select></label>
         <label class="as-champ et-3"><span class="as-champ__libelle">Chercher un fichier</span><input class="as-champ__saisie" id="sa-q" type="search" placeholder="Un nom, un dossier…"></label></div>
       <div class="sa-fichiers"></div>
       <div class="et-actions"><button class="as-bouton" type="button" data-faire="ressortir" disabled>Ressortir les fichiers cochés</button><button class="et-lien" type="button" data-faire="tout">Ressortir toute cette version</button><span class="sa-doux" role="status" id="sa-dit"></span></div>`)
     $('#sa-version', zone).addEventListener('change', tenter(lire))
+    $('#sa-copie', zone)?.addEventListener('change', (e) => { copie = e.target.value; poser(zone, html`<p class="sa-doux" role="status">Téléchargement de cette sauvegarde…</p>`); preparer() })
     $('#sa-q', zone).addEventListener('input', attendre(liste, 120))
     $('.sa-fichiers', zone).addEventListener('change', (e) => { choisis[e.target.checked ? 'add' : 'delete'](e.target.value); compter() })
     await lire()

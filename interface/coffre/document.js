@@ -8,13 +8,29 @@ const DOSSIERS = ['Identité', 'Travail', 'Études', 'Logement', 'Banque et imp�
 const VISIBLES = /^(application\/pdf|image\/(jpeg|png|webp|gif|bmp|avif))$/
 
 let enSuspens = null
-/** Avant un verrouillage : la note en cours d'écriture est enregistrée. */
+/** Avant un verrouillage : ce qui est tapé et pas encore rangé, texte ou fiche, l'est. */
 export const enregistrerTout = async () => enSuspens?.()
+
+/**
+ * Un texte à modifier, et de quoi le rendre tel quel : ses fins de ligne, sa marque de début. Ce qui ne reviendrait pas à
+ * l'identique (un autre codage, des fins de ligne mêlées) se lit sans se modifier : `fige` dit pourquoi.
+ */
+export function lireTexte(octets) {
+  let t
+  try { t = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(octets) } catch { return { texte: new TextDecoder('windows-1252').decode(octets), fige: 'Ce texte n’est pas écrit en UTF-8 : il se lit ici, sans se modifier.' } }
+  if (t.includes('\0')) return { texte: t, fige: 'Ce fichier n’est pas que du texte : il se lit ici, sans se modifier.' }
+  const crlf = t.includes('\r'), seul = t.replaceAll('\r\n', '\n')
+  if (crlf && (seul.includes('\r') || seul.replaceAll('\n', '\r\n') !== t)) return { texte: t, fige: 'Les fins de ligne de ce texte sont mêlées : il se lit ici, sans se modifier.' }
+  return { texte: seul, rendre: (x) => new TextEncoder().encode(crlf ? x.replaceAll('\n', '\r\n') : x) }
+}
 
 export async function ouvrirDocument(id, { docs, rafraichir }) {
   const doc = (await gardien('lister', {})).find((x) => x.id === id)
   if (!doc) throw new Error('Ce document n’est plus dans le coffre.')
-  const { octets } = await gardien('lire', id), note = doc.type === 'text/plain' && doc.taille < 1024 * 1024
+  const note = doc.type === 'text/plain' && doc.taille < 1024 * 1024
+  // Trop gros, ou d'un genre qu'Établi ne montre pas : il ne vient pas jusqu'ici. Abîmé ou absent, sa fiche s'ouvre quand même.
+  let octets = null, souci = null
+  if (note || (VISIBLES.test(doc.type) && doc.taille < 200 * 1024 * 1024)) try { ({ octets } = await gardien('lire', id)) } catch (e) { if (e.code !== 'abime' && e.code !== 'manque') throw e; souci = e.message }
   const d = document.createElement('dialog')
   d.className = 'as-fenetre co-document'
   d.setAttribute('aria-labelledby', 'co-nom')
@@ -28,48 +44,66 @@ export async function ouvrirDocument(id, { docs, rafraichir }) {
         <label class="as-champ"><span class="as-champ__libelle">Note</span><textarea class="as-champ__saisie" name="note">${doc.note}</textarea></label>
         <p class="co-etat" role="status">${poids(doc.taille)}, ajouté ${le(doc.ajoute)}</p>
         <div class="co-fiche__actions">
-          ${VISIBLES.test(doc.type) && html`<button class="et-lien" type="button" data-faire="marquer">Sortir une copie marquée</button>`}
+          ${octets && VISIBLES.test(doc.type) && html`<button class="et-lien" type="button" data-faire="marquer">Sortir une copie marquée</button>`}
           <button class="et-lien" type="button" data-faire="sortir">Sortir l’original</button>
           ${!note && html`<button class="et-lien" type="button" data-faire="ailleurs">Ouvrir dans une autre application</button>`}
           <button class="et-lien et-lien--doux" type="button" data-faire="jeter">Mettre à la corbeille du coffre</button></div></form></div>`)
   document.body.append(d)
   const f = $('form', d), zone = $('#co-vue', d), dit = $('.co-etat', d)
-  let v = null, ecrit = false
+  let v = null, rendre = null, texte = 0, fiche = 0 // `texte`, `fiche` : combien de frappes n'y sont pas encore rangées
 
   // ---------- à gauche ----------
-  if (note) {
-    const t = document.createElement('textarea')
-    t.value = new TextDecoder().decode(octets)
+  if (souci) poser(zone, html`<div class="co-vue__rien"><p>${souci}</p></div>`)
+  else if (note) {
+    const t = document.createElement('textarea'), lu = lireTexte(octets)
+    t.value = lu.texte
     t.spellcheck = false
+    t.autocomplete = 'off' // sinon Chromium en garde une copie, pour la remettre après un rechargement
     t.setAttribute('aria-label', 'Le texte')
-    t.addEventListener('input', () => { ecrit = true; dit.textContent = 'Pas encore enregistré' })
+    if (lu.fige) { t.readOnly = true; dit.textContent = lu.fige } else rendre = lu.rendre
+    t.addEventListener('input', () => { texte++; dit.textContent = 'Pas encore enregistré' })
     zone.append(t)
-  } else if (VISIBLES.test(doc.type)) {
+  } else if (octets) {
     v = visionneuse(zone)
     v.demander({ sorte: 'theme', nuit: document.documentElement.dataset.theme === 'nuit' }, 'theme').catch(() => {})
     v.demander({ sorte: 'montrer', octets, type: doc.type, nom: doc.nom }, 'montre').catch((e) => { v.retirer(); v = null; poser(zone, html`<div class="co-vue__rien"><p>${e.message}</p></div>`) })
-  } else poser(zone, html`<div class="co-vue__rien"><p>Établi ne montre pas ce genre de fichier.</p><p>« Ouvrir dans une autre application » en fait une copie en lecture seule, en mémoire vive, qui disparaît au verrouillage.</p></div>`)
+  } else poser(zone, html`<div class="co-vue__rien"><p>${VISIBLES.test(doc.type) ? 'Ce document est trop gros pour être montré ici.' : 'Établi ne montre pas ce genre de fichier.'}</p><p>« Ouvrir dans une autre application » en fait une copie en lecture seule, en mémoire vive, qui disparaît au verrouillage.</p></div>`)
 
   // ---------- à droite ----------
-  const garder = async () => {
-    const c = Object.fromEntries(new FormData(f))
-    if (!c.nom.trim()) return
-    if (ecrit) { ecrit = false; await gardien('remplacer', id, new TextEncoder().encode($('textarea', zone).value), c) } else await gardien('modifier', id, c)
+  // Un enregistrement à la fois. Ce qui est tapé pendant l'un part dans le suivant ; ce qui a échoué reste à ranger.
+  let suite = Promise.resolve()
+  const garder = () => (suite = suite.catch(() => {}).then(async () => {
+    const [t, g] = [texte, fiche], c = Object.fromEntries(new FormData(f))
+    if (!t && !g) return
+    if (!c.nom.trim()) c.nom = doc.nom
+    if (t) await gardien('remplacer', id, rendre($('textarea', zone).value), c)
+    else await gardien('modifier', id, c)
+    if (texte === t) texte = 0
+    if (fiche === g) fiche = 0
+    doc.nom = c.nom
     dit.textContent = 'Enregistré'
     await rafraichir()
-  }
+  }))
   const bientot = attendre(tenter(garder), 700)
-  f.addEventListener('input', () => { dit.textContent = 'Enregistrement…'; bientot() })
+  f.addEventListener('input', () => { fiche++; dit.textContent = 'Enregistrement…'; bientot() })
   f.addEventListener('submit', (e) => { e.preventDefault(); bientot.annuler(); tenter(garder)() })
   // Une note s'enregistre quand on la quitte : une version, pas une par lettre.
-  $('textarea', zone)?.addEventListener('blur', () => { if (ecrit) tenter(garder)() })
-  const enCours = () => (ecrit ? garder() : undefined)
-  enSuspens = enCours
+  $('textarea', zone)?.addEventListener('blur', () => { if (texte) tenter(garder)() })
+  enSuspens = garder
+  /** Tout est rangé d'abord : si le disque refuse, la fenêtre reste, avec ce qu'on y a tapé. */
+  const fermer = async () => {
+    bientot.annuler()
+    try { await garder() } catch (e) {
+      if (!await confirmer({ titre: 'Fermer sans enregistrer', texte: [e.message, 'Ce que vous venez de taper serait perdu.'], oui: 'Fermer quand même', danger: true })) return
+      texte = fiche = 0
+    }
+    d.close()
+  }
 
-  const nomSortie = (suite = '') => { const p = doc.nom.lastIndexOf('.'), [b, x] = p > 0 ? [doc.nom.slice(0, p), doc.nom.slice(p)] : [doc.nom, '']; return `${b}${suite}${suite ? '.pdf' : x}` }
+  const nomSortie = (plus = '') => { const p = doc.nom.lastIndexOf('.'), [b, x] = p > 0 ? [doc.nom.slice(0, p), doc.nom.slice(p)] : [doc.nom, '']; return `${b}${plus}${plus ? '.pdf' : x}` }
   const sorti = (chemin, nom) => message(`« ${nom} » est sorti du coffre, en clair`, ['Montrer', () => demander('montrer', chemin)])
   boutons(d, {
-    fermer: () => d.close(),
+    fermer,
     marquer: tenter(async () => {
       const mois = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' }).format(new Date())
       const qui = await saisir({ titre: 'Une copie marquée', libelle: 'Pour qui', aide: `« Copie réservée à …, ${mois} » sera répété en biais sur chaque page, et fondu dedans : la copie ne sert à personne d’autre.`, oui: 'Préparer' })
@@ -78,27 +112,31 @@ export async function ouvrirDocument(id, { docs, rafraichir }) {
       const chemin = await demander('ou', nomSortie(' (copie)'))
       if (!chemin) return
       dit.textContent = 'Préparation…'
-      const c = await v.demander({ sorte: 'marquer', octets, type: doc.type, nom: doc.nom, texte }, 'copie', (t) => { dit.textContent = t })
+      // Le titre du PDF est le nom choisi pour la copie, pas celui du document dans le coffre.
+      const nom = chemin.split('/').at(-1), c = await v.demander({ sorte: 'marquer', octets, type: doc.type, nom: doc.nom, texte, titre: nom.replace(/\.pdf$/i, '') }, 'copie', (t) => { dit.textContent = t })
       await gardien('exporterCopie', id, chemin, c.octets, texte)
       dit.textContent = ''
-      sorti(chemin, chemin.split('/').at(-1))
+      sorti(chemin, nom)
     }),
     sortir: tenter(async () => {
       const chemin = await demander('ou', nomSortie())
       if (!chemin) return
-      await enCours()
+      await garder()
       const r = await gardien('exporter', id, chemin)
       sorti(chemin, r.nom)
     }),
     ailleurs: tenter(async () => { await gardien('montrerAilleurs', id); message('Une copie en lecture seule s’ouvre. Elle disparaîtra quand le coffre se verrouillera.') }),
     jeter: tenter(async () => {
       if (!await confirmer({ titre: `Mettre « ${doc.nom} » à la corbeille`, texte: 'Il y reste trente jours, toujours chiffré, puis il est effacé.', oui: 'Mettre à la corbeille' })) return
+      await garder()
       await gardien('jeter', id)
       d.close()
       await rafraichir()
     }),
   })
-  d.addEventListener('click', (e) => { if (e.target === d) d.close() })
-  d.addEventListener('close', () => { enSuspens = null; bientot.annuler(); const p = enCours(); v?.retirer(); d.remove(); p?.catch((e) => message(e.message)) })
+  d.addEventListener('click', (e) => { if (e.target === d) fermer() })
+  d.addEventListener('cancel', (e) => { e.preventDefault(); fermer() })
+  // Fermée autrement (deux fois Échap d'affilée) : ce qui restait à ranger l'est quand même.
+  d.addEventListener('close', () => { enSuspens = null; bientot.annuler(); garder().catch((e) => message(e.message)); v?.retirer(); d.remove() })
   d.showModal()
 }

@@ -4,17 +4,17 @@
 //   les mettre en relation, choisir des fichiers, et couper.
 //
 // La fenêtre a sa propre session, sans disque et sans réseau, et sa propre adresse : une page HTML ajoutée, l'atelier
-// PDF ou le connecteur de Claude ne peuvent pas lui parler.
+// PDF ou le connecteur de Claude ne peuvent pas lui parler. Chaque document s'ouvre à une adresse au hasard, à lui seul.
 
 import { BrowserWindow, MessageChannelMain, app, dialog, ipcMain, nativeTheme, powerMonitor, session, shell, utilityProcess } from 'electron'
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
+import { rm, writeFile } from 'node:fs/promises'
 import { basename, extname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { imprimer } from '../fenetres.js'
 import { servirCoffre } from '../protocole.js'
-import { Coffre } from './coffre.js'
+import { Coffre, provisoireDe } from './coffre.js'
 import { fichiersDe, oublierVignettes } from './originaux.js'
 
 const lancer = promisify(execFile)
@@ -22,11 +22,14 @@ const ADRESSE = 'etabli://coffre/coffre/index.html'
 const PONT = resolve(import.meta.dirname, '..', '..', 'pont', 'coffre.cjs')
 const GARDIEN = join(import.meta.dirname, 'gardien.js')
 const MINUTE = 60 * 1000
+/** Ce qu'on laisse au gardien pour finir d'écrire une note avant de l'arrêter. */
+const PATIENCE = 5000
+const pause = (ms) => new Promise((ok) => { setTimeout(ok, ms) })
 export const DELAIS = [2, 5, 10, 15, 30, 60]
 
 export class FenetreCoffre {
-  constructor({ dossier, fenetres, reglages, jeter, prevenir }) {
-    Object.assign(this, { dossier, fenetres, reglages, jeter, prevenir, racine: dossier.chemin('Coffre'), fenetre: null, gardien: null, deverrouille: false, dernier: 0, permis: new Set() })
+  constructor({ dossier, fenetres, reglages, prevenir }) {
+    Object.assign(this, { dossier, fenetres, reglages, prevenir, racine: dossier.chemin('Coffre'), fenetre: null, gardien: null, deverrouille: false, dernier: 0, arrets: 0, permis: new Set(), sorties: new Set() })
     // Une copie ouverte ailleurs reste en mémoire vive : /run/user/<id> n'est jamais sur le disque.
     this.voir = join(process.env.XDG_RUNTIME_DIR || join('/run/user', String(process.getuid())), 'etabli-coffre')
     ipcMain.handle('coffre', async (e, action, ...donnees) => {
@@ -55,11 +58,13 @@ export class FenetreCoffre {
       s.setPermissionRequestHandler((_wc, _d, repondre) => repondre(false))
       s.setPermissionCheckHandler(() => false)
       s.webRequest.onBeforeRequest(({ url }, repondre) => repondre({ cancel: !/^(etabli|blob|data|devtools):/.test(url) }))
+      s.setProxy({ mode: 'fixed_servers', proxyRules: 'socks5://127.0.0.1:9', proxyBypassRules: '<-loopback>' }) // une porte qui ne mène nulle part
       s.on('will-download', (e) => e.preventDefault())
     }
     const f = this.fenetres.nouvelle('coffre', '', { largeur: 1180, hauteur: 820, min: [760, 560], adresse: ADRESSE, preferences: { session: s, preload: PONT, spellcheck: false, devTools: !app.isPackaged } })
     this.fenetre = f
-    f.webContents.on('did-finish-load', () => this.relier())
+    f.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp') // le seul chemin qui ne passe pas par la session
+    f.webContents.on('did-finish-load', () => { f.webContents.navigationHistory.clear(); this.relier() })
     f.webContents.on('render-process-gone', () => { if (!this.arret) this.verrouiller('La fenêtre du coffre s’est arrêtée.') })
     // Si l'un de ces programmes plantait, le système ne doit pas écrire sa mémoire sur le disque.
     f.webContents.on('did-frame-finish-load', () => { for (const p of this.programmes()) sansImage(p) })
@@ -81,15 +86,23 @@ export class FenetreCoffre {
     const f = this.fenetre
     if (!f || f.isDestroyed()) return
     this.gardien?.kill()
-    const g = utilityProcess.fork(GARDIEN, [JSON.stringify({ racine: this.racine, memoire: join(app.getPath('userData'), 'coffre.json'), voir: this.voir, ...(process.env.ETABLI_COFFRE_TRAVAIL && !app.isPackaged ? { travail: +process.env.ETABLI_COFFRE_TRAVAIL } : {}) })], { serviceName: 'Établi, coffre', stdio: 'ignore' })
-    this.gardien = g
+    const g = this.gardien = utilityProcess.fork(GARDIEN, [JSON.stringify({ racine: this.racine, memoire: join(app.getPath('userData'), 'coffre.json'), voir: this.voir, ...(process.env.ETABLI_COFFRE_TRAVAIL && !app.isPackaged ? { travail: +process.env.ETABLI_COFFRE_TRAVAIL } : {}) })], { serviceName: 'Établi, coffre', stdio: 'ignore' })
     g.once('spawn', () => sansImage(g.pid))
     g.on('message', (m) => {
+      if (this.gardien !== g) return // verrouillé entre-temps
       if (m === 'ouvert') this.ouvert()
       if (m === 'occupe') this.dernier = Date.now()
       if (m?.montrer) shell.openPath(m.montrer).then((e) => { if (e) f.webContents.send('coffre:dire', 'Aucune application n’ouvre ce genre de fichier.') })
     })
-    g.once('exit', () => { if (this.gardien === g) { this.gardien = null; if (this.deverrouille) this.verrouiller('Le coffre s’est arrêté.') } })
+    g.once('exit', () => {
+      if (this.gardien !== g) return
+      this.gardien = null
+      if (this.deverrouille) return this.verrouiller('Le coffre s’est arrêté.')
+      // Fermé, il n'y a rien à perdre : la fenêtre repart avec un autre, sauf s'il ne tient jamais debout.
+      if (++this.arrets > 3) { dialog.showErrorBox('Le coffre ne démarre pas', 'Son programme s’arrête aussitôt lancé. Vos documents n’ont pas bougé. Redémarrez l’ordinateur, puis réessayez.'); return f.destroy() }
+      this.motif = 'Le programme du coffre s’est arrêté. Recommencez.'
+      this.recharger()
+    })
     const { port1, port2 } = new MessageChannelMain()
     g.postMessage('port', [port1])
     f.webContents.postMessage('coffre:port', { delai: this.delai, motif: this.motif ?? '' }, [port2])
@@ -98,8 +111,10 @@ export class FenetreCoffre {
 
   ouvert() {
     this.deverrouille = true
+    this.arrets = 0
     this.dernier = Date.now()
     this.prevenir('coffre')
+    this.retenirVeille()
     clearInterval(this.ronde)
     let tic = Date.now()
     this.ronde = setInterval(async () => {
@@ -111,7 +126,16 @@ export class FenetreCoffre {
     }, 3000)
   }
 
-  /** Arrête le gardien : la clé n'est plus nulle part. Une écriture en cours a deux secondes pour finir. */
+  /** Tant que le coffre est ouvert, une mise en veille attend qu'il se soit verrouillé (cinq secondes au plus : le système compte). */
+  retenirVeille() {
+    this.rendreVeille()
+    const p = this.veille = spawn('systemd-inhibit', ['--what=sleep', '--mode=delay', '--who=Établi', '--why=Verrouiller le coffre', 'cat'], { stdio: ['pipe', 'ignore', 'ignore'] })
+    p.on('error', () => {}) // un système sans systemd
+    p.stdin.on('error', () => {})
+  }
+  rendreVeille() { this.veille?.stdin.end(); this.veille = null }
+
+  /** Arrête le gardien : la clé n'est plus nulle part. Une note qui s'écrit a quelques secondes pour finir ; une ouverture en cours, aucune. */
   async eteindre() {
     clearInterval(this.ronde)
     const g = this.gardien, etait = this.deverrouille
@@ -119,15 +143,19 @@ export class FenetreCoffre {
     this.deverrouille = false
     this.permis.clear()
     if (g) {
-      await new Promise((ok) => { g.once('exit', ok); g.postMessage('finir'); setTimeout(() => { g.kill(); ok() }, 2000) })
+      const mort = new Promise((ok) => { g.once('exit', ok) })
+      if (etait) { g.postMessage('finir'); await Promise.race([mort, pause(PATIENCE)]) }
+      try { process.kill(g.pid, 'SIGKILL') } catch { g.kill() }
+      await Promise.race([mort, pause(2000)])
     }
+    this.rendreVeille()
     await this.oublierCopies()
     if (etait) this.prevenir('coffre')
   }
 
-  /** Verrouille : le gardien s'arrête, et la fenêtre aussi, avec tout ce qu'elle montrait. Une neuve la remplace. */
+  /** Verrouille : le gardien s'arrête, et la fenêtre aussi, avec tout ce qu'elle montrait. Une neuve la remplace. Même pendant une ouverture. */
   async verrouiller(motif = '') {
-    if (!this.deverrouille || this.enVerrouillage) return
+    if (this.enVerrouillage || !(this.gardien || this.deverrouille)) return
     this.enVerrouillage = true
     try { await this.couper(motif) } finally { this.enVerrouillage = false }
   }
@@ -137,8 +165,10 @@ export class FenetreCoffre {
     // Une note en train d'être écrite a une seconde et demie pour s'enregistrer.
     if (f && !f.isDestroyed() && this.deverrouille) await new Promise((ok) => { this.sauve = ok; f.webContents.send('coffre:avant'); setTimeout(ok, 1500) })
     await Promise.all([this.eteindre(), this.arreterFenetre()])
-    if (f && !f.isDestroyed()) f.webContents.reload()
+    this.recharger()
   }
+  /** Une page neuve, à une adresse neuve : Chromium remet sinon dans ses champs ce qui y était tapé. L'historique est vidé une fois chargée. */
+  recharger() { if (this.fenetre && !this.fenetre.isDestroyed()) this.fenetre.loadURL(`${ADRESSE}?${Date.now()}`) }
   /** Arrête les programmes qui dessinent la fenêtre et la visionneuse. SIGKILL : le système n'en garde pas l'image. */
   async arreterFenetre() {
     const wc = this.fenetre && !this.fenetre.isDestroyed() ? this.fenetre.webContents : null
@@ -154,7 +184,12 @@ export class FenetreCoffre {
   }
   programmes() { try { return [...new Set(this.fenetre.webContents.mainFrame.framesInSubtree.map((x) => x.osProcessId))].filter((p) => p > 1) } catch { return [] } }
 
-  async oublierCopies() { await rm(this.voir, { recursive: true, force: true }).catch(() => {}) }
+  /** Les copies en mémoire vive ; et ce qu'une sortie coupée net aurait laissé à côté du fichier demandé. */
+  async oublierCopies() {
+    await rm(this.voir, { recursive: true, force: true }).catch(() => {})
+    for (const c of this.sorties) await rm(provisoireDe(c), { force: true }).catch(() => {})
+    this.sorties.clear()
+  }
 
   // ---------- ce que la fenêtre peut demander ici ----------
   actions = {
@@ -176,7 +211,7 @@ export class FenetreCoffre {
     /** Des fichiers déposés. Un dossier donne les siens, rangés sous son nom. */
     deposes: async (chemins) => {
       const l = (await Promise.all(chemins.map(async (c) => fichiersDe(String(c))))).flat()
-      if (l.length > 500) throw new Error(`Il y a ${l.length} fichiers là-dedans : déposez-les en plusieurs fois, 500 au plus.`)
+      if (l.length > 500) throw new Error('Il y a plus de 500 fichiers là-dedans : déposez-les en plusieurs fois.')
       for (const { chemin } of l) this.permis.add(chemin)
       return l
     },
@@ -184,19 +219,31 @@ export class FenetreCoffre {
     ou: async (nom) => {
       const n = basename(String(nom))
       const r = await dialog.showSaveDialog(this.fenetre, { title: 'Enregistrer une copie', defaultPath: join(app.getPath('downloads'), n), filters: extname(n) ? [{ name: extname(n).slice(1).toUpperCase(), extensions: [extname(n).slice(1)] }] : [] })
-      if (!r.canceled) this.permis.add(r.filePath)
-      return r.canceled ? null : r.filePath
+      if (r.canceled) return null
+      this.permis.add(r.filePath)
+      this.sorties.add(r.filePath)
+      return r.filePath
     },
     montrer: (chemin) => { if (this.permis.has(chemin)) shell.showItemInFolder(chemin) },
-    /** Les originaux restés en clair sur le disque : à la corbeille, seulement ceux qu'on vient d'ajouter. */
-    jeterOriginaux: async (chemins) => { let n = 0; for (const c of chemins) if (this.permis.has(c)) { await oublierVignettes(c); await this.jeter(c); this.permis.delete(c); n++ } return n },
+    /** Les originaux restés en clair sur le disque : à la corbeille du bureau, seulement ceux qu'on vient d'ajouter. Sans corbeille, ils restent où ils sont. */
+    jeterOriginaux: async (chemins) => {
+      let jetes = 0, restent = 0
+      for (const c of chemins) {
+        if (!this.permis.has(c)) continue
+        try { await shell.trashItem(c) } catch { restent++; continue }
+        await oublierVignettes(c)
+        this.permis.delete(c)
+        jetes++
+      }
+      return { jetes, restent }
+    },
     imprimer: () => imprimer(this.fenetre.webContents),
     ordinateur: () => etatOrdinateur(this.racine),
   }
 }
 
-/** Interdit au système d'écrire la mémoire d'un programme sur le disque (« core dump »). */
-const sansImage = (pid) => { lancer('prlimit', ['--pid', String(pid), '--core=0:0']).catch(() => {}) }
+/** Interdit au système d'écrire la mémoire d'un programme sur le disque (« core dump »), et de la donner à qui la ramasse. */
+const sansImage = (pid) => { lancer('prlimit', ['--pid', String(pid), '--core=0:0']).catch(() => {}); writeFile(`/proc/${pid}/coredump_filter`, '0').catch(() => {}) }
 
 /** L'écran de session est-il verrouillé ? KDE, GNOME et les autres répondent à la même question. */
 let sansReponse = false

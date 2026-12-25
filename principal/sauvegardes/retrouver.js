@@ -1,38 +1,52 @@
 // Retrouver des fichiers dans une sauvegarde. Rien n'est jamais remplacé : ce qui ressort va dans un dossier neuf.
 // Sur un nouvel ordinateur, où Établi est encore vide, tout peut reprendre sa place.
 
-import { cp, mkdir, mkdtemp, readdir, rename, rm, stat } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readdir, realpath, rename, rm, stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { HISTORIQUE, cheminLibre, horodatage } from '../dossier.js'
+import { REMPLIS } from './instantane.js'
 import { nomCopie } from './proton.js'
 import { Depot } from './restic.js'
 
-const COFFRE = 'Coffre', REMPLIS = ['Courriers', 'CV', 'PDF', 'Candidatures', 'Pages', 'Fichiers', COFFRE]
+const COFFRE = 'Coffre'
 
 export class Retrouver {
   constructor(sauvegardes) { this.s = sauvegardes; this.copie = null }
 
-  /** Où lire. La copie de Proton descend une fois sur cet ordinateur, puis sert tant que l'écran est ouvert. */
-  async source(id, avance = () => {}) {
+  /** Les copies que Proton Drive a pour cette clé, la plus récente d'abord. Il y en a plusieurs si l'on a changé d'ordinateur, ou recommencé. */
+  async copies() { const r = await this.s.reglages.lire(); return (await this.s.proton(r, '0')).copies(r.cle) }
+
+  /** Où lire. Une copie de Proton (`nom`, ou la dernière) descend une fois sur cet ordinateur, puis sert tant que l'écran est ouvert. */
+  async source(id, avance = () => {}, nom = null) {
     const r = await this.s.reglages.lire(), endroit = r?.endroits.find((e) => e.id === id)
     if (!endroit) throw new Error('Cet endroit n’est plus réglé.')
     if (endroit.genre !== 'proton') return this.s.depot(r, endroit)
-    if (!this.copie) {
-      const p = await this.s.proton(r)
+    if (!this.copie || (nom && nom !== this.copie.nom)) {
+      await this.oublier()
+      const p = await this.s.proton(r, '0')
       avance('Recherche sur Proton Drive')
-      const [derniere] = await p.copies(r.cle)
-      if (!derniere) throw new Error('Il n’y a pas de sauvegarde sur Proton Drive pour cette clé.')
+      const l = await p.copies(r.cle), voulue = nom ? l.find((x) => x.nom === nom) : l[0]
+      if (!voulue) throw new Error('Il n’y a pas de sauvegarde sur Proton Drive pour cette clé.')
       avance('Téléchargement depuis Proton Drive')
       await mkdir(this.s.cache, { recursive: true, mode: 0o700 })
       const place = await mkdtemp(join(this.s.cache, 'proton-'))
-      try { this.copie = { place, nom: derniere.nom, chemin: await p.telecharger(place, derniere.nom) } } catch (e) { await rm(place, { recursive: true, force: true }); throw e }
+      try {
+        // Ce qui n'est pas venu est redemandé une fois. S'il en manque encore, on fait avec le reste, et on le dit.
+        let { copie, rates } = await p.telecharger(place, voulue.nom)
+        if (rates) ({ copie, rates } = await p.telecharger(place, voulue.nom))
+        this.copie = { place, nom: voulue.nom, chemin: copie, rates }
+      } catch (e) { await rm(place, { recursive: true, force: true }); throw e }
     }
     return new Depot({ adresse: this.copie.chemin, cle: r.cle, cache: this.s.cache })
   }
   /** Ce qui a été descendu de Proton ne reste pas. */
   async oublier() { const c = this.copie; this.copie = null; if (c) await rm(c.place, { recursive: true, force: true }) }
 
-  async versions(id, avance) { return (await this.source(id, avance)).versions() }
+  /** Les versions qu'on y trouve. `souci` : ce qui manque à la copie de Proton. */
+  async versions(id, nom = null, avance) {
+    const versions = await (await this.source(id, avance, nom)).versions(), n = this.copie?.rates
+    return { versions, souci: n ? `Proton Drive n’a pas rendu ${n > 1 ? `${n} morceaux` : 'un morceau'} de cette sauvegarde : certains fichiers ne reviendront peut-être pas.` : null }
+  }
 
   /** Les fichiers d'une version. Le coffre compte pour un : ses fichiers n'ont de sens qu'ensemble. */
   async fichiers(id, version) {
@@ -62,7 +76,8 @@ export class Retrouver {
   /** Tout remettre à sa place, dans un Établi encore vide. Ce qui s'y trouvait déjà part dans l'historique. */
   async remettreEnPlace(id, version, avance) {
     if (!(await this.vide())) throw new Error('Établi a déjà des documents ici : ressortez plutôt la sauvegarde dans un dossier à côté.')
-    const racine = this.s.dossier.racine, retour = await this.ressortir(id, version, null, dirname(racine), avance)
+    // À côté du vrai dossier, même si « Etabli » est un lien vers un autre disque : ce qui revient change alors de place d'un coup.
+    const racine = await realpath(this.s.dossier.racine), retour = await this.ressortir(id, version, null, dirname(racine), avance)
     const avant = join(racine, HISTORIQUE, `avant-retour-${horodatage()}`)
     await this.s.dossier.seul(async () => {
       for (const n of await readdir(retour)) {
@@ -75,13 +90,15 @@ export class Retrouver {
     })
     await rm(retour, { recursive: true, force: true })
     await this.adopter()
-    return basename(racine)
+    return basename(this.s.dossier.racine)
   }
   /** Venue de Proton, la copie devient le dépôt de cet ordinateur : la suite s'y ajoute, au lieu d'en commencer une autre à côté. */
   async adopter() {
     if (!this.copie || await stat(join(this.s.ici, 'config')).catch(() => null)) return
-    const r = await this.s.reglages.lire(), d = new Depot({ adresse: this.copie.chemin, cle: r.cle, cache: this.s.cache })
-    if (nomCopie(r.cle, await d.identite()) !== this.copie.nom) return
+    const r = await this.s.reglages.lire(), d = new Depot({ adresse: this.copie.chemin, cle: r.cle, cache: this.s.cache }), nom = nomCopie(r.cle, await d.identite())
+    const [, rang] = new RegExp(`^${nom}(?:-(\\d+))?$`).exec(this.copie.nom) ?? []
+    if (this.copie.rates || (rang === undefined && this.copie.nom !== nom)) return // incomplète, ou d'un autre dépôt : cet ordinateur commence le sien
+    if (rang) await this.s.reglages.noter((e) => { e.endroits.proton = { ...e.endroits.proton, copie: +rang } })
     await mkdir(dirname(this.s.ici), { recursive: true, mode: 0o700 })
     await cp(this.copie.chemin, this.s.ici, { recursive: true })
     await mkdir(join(this.s.ici, 'locks'), { recursive: true })

@@ -49,6 +49,24 @@ test('créer un coffre au vrai coût, vérifier la feuille, y mettre ses papiers
   await c.quand('document.querySelectorAll("#pages canvas").length === 2 && document.querySelector("#pages canvas").width > 300', 15000, true)
   await c.fermer()
 
+  // L'écran se verrouille pendant une ouverture : elle n'aboutit pas.
+  const avant = await c.programmes()
+  await e.appeler('coffre.verrouiller')
+  await c.verrouille()
+  await c.ouvrir(phrase)
+  await new Promise((ok) => { setTimeout(ok, 400) })
+  const pendant = await c.programmes()
+  await e.app.evaluate(({ powerMonitor }) => { powerMonitor.emit('lock-screen') })
+  await e.quand(() => !vivant(pendant.gardien), 'la fin du gardien qui ouvrait')
+  await c.verrouille()
+  assert.notEqual(avant.gardien, pendant.gardien)
+  assert.equal((await e.appeler('coffre.etat')).ouvert, false)
+  // Le gardien tombe alors que le coffre est fermé : la fenêtre repart avec un autre.
+  process.kill((await c.programmes()).gardien, 'SIGKILL')
+  await c.dit('s’est arrêté. Recommencez')
+  await c.ouvrir(phrase)
+  await c.dit('bail.pdf', 60000)
+
   // Rien en clair : ni sur le disque des documents, ni dans la configuration.
   const secrets = ['identité', 'meublée', 'meublee', 'Exempleville', 'bail.pdf', 'sauvegarde.zip', phrase, mots, ...phrase.split('-').slice(0, 2).map((m) => `${m}-`)]
   for (const f of [...tous(e.chemin('Coffre')), ...tous(e.config)]) {
@@ -105,26 +123,36 @@ test('un dossier déposé donne ses fichiers, et la fenêtre n’en reçoit pas 
 test('l’original peut partir à la corbeille, et seulement lui', async () => {
   const jetes = await e.app.evaluate(({ shell }) => { globalThis.jetes = []; shell.trashItem = async (x) => { globalThis.jetes.push(x) } ; return 0 })
   assert.equal(jetes, 0)
-  assert.equal(await c.dans('window.coffre.demander("jeterOriginaux", ["/etc/hostname"]).then((r) => r.valeur)'), 0, 'un fichier que la personne n’a pas choisi')
-  assert.equal(await c.dans(`window.coffre.demander('jeterOriginaux', [${JSON.stringify(join(d, 'passeport.pdf'))}]).then((r) => r.valeur)`), 0, 'le verrouillage a tout oublié')
+  assert.equal(await c.dans('window.coffre.demander("jeterOriginaux", ["/etc/hostname"]).then((r) => r.valeur.jetes)'), 0, 'un fichier que la personne n’a pas choisi')
+  assert.equal(await c.dans(`window.coffre.demander('jeterOriginaux', [${JSON.stringify(join(d, 'passeport.pdf'))}]).then((r) => r.valeur.jetes)`), 0, 'le verrouillage a tout oublié')
   writeFileSync(join(d, 'diplome.pdf'), await pages(['Licence']))
   await c.choisir([join(d, 'diplome.pdf')])
   await c.cliquer('[data-faire=ajouter]')
   await c.dit('1 document ajouté')
-  await c.dans('[...document.querySelectorAll("button")].find((b) => b.textContent === "Le mettre à la corbeille").click()')
+  const jeter = () => c.dans('[...document.querySelectorAll("button")].find((b) => b.textContent === "Le mettre à la corbeille").click()')
+  await jeter()
   await c.dit('1 original à la corbeille du bureau')
   assert.deepEqual(await e.app.evaluate(() => globalThis.jetes), [join(d, 'diplome.pdf')])
+  // Sans corbeille, il reste où il est : jamais une copie en clair ailleurs.
+  await e.app.evaluate(({ shell }) => { shell.trashItem = async () => { throw new Error('pas de corbeille') } })
+  await c.choisir([join(d, 'diplome.pdf')])
+  await c.cliquer('[data-faire=ajouter]')
+  await c.dit('Déjà dans le coffre')
+  await jeter()
+  await c.dit('est resté où il était')
+  assert.ok(existsSync(join(d, 'diplome.pdf')) && !existsSync(e.chemin('.historique', 'corbeille')))
 })
 
 test('rien d’autre qu’elle ne parle au coffre : ni l’accueil, ni une page, ni la visionneuse, ni Claude', async () => {
   // L'accueil : ni ses fichiers, ni ses actions.
   const vu = await e.accueil.evaluate(async () => ({
     page: await fetch('etabli://coffre/coffre/index.html').then((r) => r.status, () => 'refusé'),
+    voisin: await fetch('etabli://v0123456789abcdef0123456789abcdef/coffre/visionneuse.html').then((r) => r.status, () => 'refusé'),
     actions: await Promise.all(['coffre.lister', 'coffre.lire', 'coffre.secours', 'lister'].map(async (a) => (await window.etabli.appeler(a)).erreur)),
     etat: (await window.etabli.appeler('coffre.etat')).valeur,
     coffre: typeof window.coffre,
   }))
-  assert.equal(vu.page, 'refusé')
+  assert.deepEqual([vu.page, vu.voisin], ['refusé', 'refusé'])
   assert.ok(vu.actions.every((x) => /inconnue/.test(x)), String(vu.actions))
   assert.deepEqual([vu.etat, vu.coffre], [{ existe: true, ouvert: true }, 'undefined'])
 
@@ -142,6 +170,15 @@ test('rien d’autre qu’elle ne parle au coffre : ni l’accueil, ni une page,
   assert.deepEqual(dedans, { pont: ['undefined', 'undefined', 'undefined'], parent: 'refusé', dehors: 'refusé', coffre: 'refusé', image: 'refusé', cadre: 'refusé' })
   const p = await c.programmes()
   assert.equal(p.fenetre.length, 2, 'la visionneuse est un programme à part')
+  // Deux documents ouverts en même temps : deux adresses, deux programmes, et l'un ne voit pas l'autre.
+  await c.dans(`(async () => { const { visionneuse } = await import('./liens.js'); globalThis.autre = visionneuse(document.body, { cache: true }); await globalThis.autre.demander({ sorte: 'theme', nuit: false }, 'theme').catch(() => {}) })()`).catch(() => {})
+  await c.quand('frames.length === 2')
+  const [une, deux] = await e.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith('etabli://coffre')).webContents.mainFrame.frames.map((x) => ({ url: new URL(x.url).host, pid: x.osProcessId })))
+  assert.ok(/^v[0-9a-f]{32}$/.test(une.url) && /^v[0-9a-f]{32}$/.test(deux.url) && une.url !== deux.url && une.pid !== deux.pid, JSON.stringify([une, deux]))
+  assert.deepEqual(await c.dans(`[...Array(parent.frames.length).keys()].map((i) => { try { return parent.frames[i] === self ? 'lui' : typeof parent.frames[i].document.body } catch { return 'refusé' } }).sort()`, true), ['lui', 'refusé'])
+  await c.dans('globalThis.autre.retirer()')
+  // Les deux chemins qui ne passent pas par la session : WebRTC, et la recherche des noms d'avance.
+  assert.deepEqual(await e.app.evaluate(({ BrowserWindow, app }) => [BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith('etabli://coffre')).webContents.getWebRTCIPHandlingPolicy(), app.commandLine.getSwitchValue('blink-settings')]), ['disable_non_proxied_udp', 'dnsPrefetchingEnabled=false'])
   assert.ok(p.fenetre.every((x) => !p.reste.includes(x)))
   for (const x of p.fenetre) assert.match(readFileSync(`/proc/${x}/limits`, 'utf8'), /Max core file size\s+0\s+0/)
   await c.fermer()
@@ -166,6 +203,7 @@ test('une copie marquée sort sans texte, l’original sort identique, et les de
   const polices = doc.context.enumerateIndirectObjects().filter(([, o]) => (o.dict ?? o).get?.(PDFName.of('Type')) === PDFName.of('Font'))
   assert.ok(!polices.length && !doc.catalog.get(PDFName.of('AcroForm')), 'ni texte ni formulaire : une image')
   assert.equal(statSync(marquee).mode & 0o777, 0o600)
+  assert.equal(doc.getTitle(), 'passeport (copie)', 'le nom de la copie, pas celui du document dans le coffre')
 
   const original = join(dossierJetable('sortie'), 'passeport.pdf')
   await c.enregistrerSous(original)
@@ -202,7 +240,42 @@ test('une note s’écrit, et le verrouillage l’enregistre avant de couper', a
   await c.dit('Codes de la banque')
   await c.ligne('Codes de la banque')
   await c.quand('document.querySelector(".co-vue textarea")?.value === "Code de secours : 1234 5678"')
+
+  // Un champ tapé, et la fenêtre fermée aussitôt ; un autre, et le verrouillage aussitôt : rien ne se perd.
+  await c.ecrire('.co-fiche [name=dossier]', 'Codes')
+  await c.cliquer('.co-document [data-faire=fermer]')
+  await c.quand('!document.querySelector("dialog")')
+  await c.quand('/codes · /i.test(document.querySelector("#liste").innerText)')
+  await c.ligne('Codes de la banque')
+  await c.quand('document.querySelector(".co-vue textarea")')
+  await c.ecrire('.co-fiche [name=note]', 'dans le tiroir')
+  await c.ecrire('.co-vue textarea', 'Code de secours : 9999')
+  await c.dans('document.querySelector(".co-vue textarea").blur()')
+  await e.app.evaluate(({ powerMonitor }) => { powerMonitor.emit('lock-screen') })
+  await c.verrouille()
+  await c.ouvrir(phrase)
+  await c.dit('dans le tiroir')
+  await c.ligne('Codes de la banque')
+  await c.quand('document.querySelector(".co-vue textarea")?.value === "Code de secours : 9999"')
   await c.fermer()
+})
+
+test('verrouiller pendant qu’un document sort n’en laisse pas de morceau en clair', async () => {
+  const s = dossierJetable('sortie'), gros = join(d, 'scan.tif')
+  writeFileSync(gros, Buffer.alloc(150 * 1024 * 1024, 'x'))
+  await c.choisir([gros])
+  await c.cliquer('[data-faire=ajouter]')
+  await c.dit('scan.tif', 60000)
+  await c.enregistrerSous(join(s, 'scan.tif'))
+  await c.ligne('scan.tif')
+  await c.cliquer('[data-faire=sortir]')
+  await e.quand(() => readdirSync(s).length, 'le début de la sortie')
+  await e.appeler('coffre.verrouiller')
+  await c.verrouille()
+  const reste = readdirSync(s)
+  assert.ok(!reste.length || (reste.length === 1 && reste[0] === 'scan.tif' && statSync(join(s, 'scan.tif')).size === 150 * 1024 * 1024), `tout ou rien : ${reste}`)
+  await c.ouvrir(phrase)
+  await c.dit('passeport.pdf')
 })
 
 test('le journal du système, la veille : il se verrouille aussi sans rien demander', { timeout: 90000 }, async () => {
@@ -265,14 +338,41 @@ test('la feuille de secours s’imprime sur une page, et elle rouvre le coffre',
   await c.verrouille()
   await c.cliquer('[data-faire=secours]')
   await c.quand('document.querySelector("[name=mots]")')
-  await c.cliquer('[data-faire=proposer]')
-  await c.quand('document.querySelector("#proposee").textContent')
-  const neuve = await c.dans('document.querySelector("#proposee").textContent')
+  const premiere = await c.mots()
+  await c.cliquer('[data-tirer]')
+  await c.quand(`[...document.querySelectorAll(".co-mots li")].map((x) => x.textContent).join("-") !== ${JSON.stringify(premiere)}`)
+  const neuve = await c.mots()
   await c.ecrire('[name=mots]', mots.replaceAll('-', '\n'))
-  await c.ecrire('[name=phrase]', neuve)
-  await c.ecrire('[name=encore]', neuve)
-  await c.cliquer('button[type=submit]')
+  await c.ouvrir(premiere)
+  await c.dit('Ce n’est pas la même phrase')
+  await c.ouvrir(neuve)
   await c.dit('passeport.pdf')
+  await e.appeler('coffre.verrouiller')
+  await c.verrouille()
+  await c.ouvrir(phrase)
+  await c.dit('Ce n’est pas la bonne phrase')
+  await c.ouvrir(neuve)
+  await c.dit('passeport.pdf')
+  phrase = neuve
+})
+
+test('changer la clé : une autre phrase, rien d’autre pendant ce temps, et l’ancienne n’ouvre plus', async () => {
+  const dernier = (code) => c.dans(`(() => { const x = [...document.querySelectorAll('dialog[open]')].at(-1); return ${code} })()`)
+  const combien = (n) => c.quand(`document.querySelectorAll('dialog[open]').length === ${n}`)
+  await c.cliquer('[data-faire=securite]')
+  await combien(1)
+  await c.cliquer('[data-faire=cle]')
+  await combien(2)
+  await dernier(`(x.querySelector('input').value = ${JSON.stringify(phrase)}, x.querySelector('button[type=submit]').click())`)
+  await c.quand('document.querySelector("#co-nouvelle")')
+  const neuve = await dernier(`[...x.querySelectorAll('.co-mots li')].map((y) => y.textContent).join('-')`)
+  assert.equal(neuve.split('-').length, 8)
+  await dernier(`(x.querySelector('input').value = ${JSON.stringify(neuve)}, x.querySelector('button[type=submit]').click())`)
+  await c.quand('document.querySelector("#co-avance")')
+  // Échap ne ferme pas l'avancement, et rien ne s'ajoute derrière.
+  await dernier(`x.dispatchEvent(new Event('cancel', { cancelable: true }))`)
+  await c.dit('La clé est changée', 60000)
+  await c.dit('La feuille de secours n’est pas faite')
   await e.appeler('coffre.verrouiller')
   await c.verrouille()
   await c.ouvrir(phrase)

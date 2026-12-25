@@ -52,6 +52,20 @@ main() {
   usermod -p '*' "$COMPTE"
   install -d -m 755 -o root -g root "$MAISON" "$MAISON/.ssh" "$MAISON/depots"
   install -d -m 700 -o "$COMPTE" -g "$(id -gn "$COMPTE")" "$MAISON/depots/$depot"
+  # Comment SSH est réglé pour ce compte, tel que SSH le comprend. (Il refuse de répondre sans ce dossier.)
+  [ -d /run/sshd ] || install -d -m 755 /run/sshd
+  local reglages; reglages=$("$sshd" -T -C "user=$COMPTE,host=localhost,addr=127.0.0.1" 2>/dev/null || true)
+  regle() { awk -v k="$1" '$1 == k { $1 = ""; print substr($0, 2) }' <<<"$reglages"; }
+  if [ -z "$reglages" ]; then
+    dire "${R}Attention :${N} SSH ne dit pas comment il est réglé (sudo sshd -T). S'il n'est pas sur le port 22, corrigez-le dans la ligne ci-dessous : le nombre après « etabli-serveur: »."
+  fi
+  # Une commande imposée à tous passerait avant celle de la clé : Établi pourrait alors tout effacer, ou ne rien faire.
+  local forcee; forcee=$(regle forcecommand)
+  if [ -n "$forcee" ] && [ "$forcee" != none ]; then
+    rm -f "$MAISON/.ssh/authorized_keys"
+    stop "SSH impose ici la même commande à tout le monde (ForceCommand $forcee) : Établi n'y serait pas limité à ajouter. Dans /etc/ssh/sshd_config, mettez ce réglage dans un « Match User » qui n'est pas $COMPTE, puis relancez cette ligne."
+  fi
+
   local cles="$MAISON/.ssh/authorized_keys" blob; blob=$(cut -d' ' -f2 <<<"$cle")
   touch "$cles"
   { grep -vF "$blob" "$cles" || true
@@ -59,10 +73,9 @@ main() {
   } > "$cles.tmp"
   chmod 644 "$cles.tmp"; chown root:root "$cles.tmp"; mv "$cles.tmp" "$cles"
 
-  # Ce que SSH est réglé pour accepter : on le dit, on n'y touche pas.
-  local reglages; reglages=$("$sshd" -T -C "user=$COMPTE,host=localhost,addr=127.0.0.1" 2>/dev/null || true)
-  regle() { awk -v k="$1" '$1 == k { $1 = ""; print substr($0, 2) }' <<<"$reglages"; }
+  # Le reste de ce qui empêcherait Établi de se connecter : on le dit, on n'y touche pas.
   [ "$(regle pubkeyauthentication)" != no ] || dire "${R}Attention :${N} SSH refuse ici les clés (PubkeyAuthentication no) : Établi ne pourra pas se connecter."
+  case " $(regle authenticationmethods) " in "  " | *" any "* | *" publickey "*) ;; *) dire "${R}Attention :${N} SSH demande ici plus qu'une clé (AuthenticationMethods) : Établi ne pourra pas se connecter tant que ce compte n'a pas « AuthenticationMethods publickey », dans un « Match User $COMPTE ».";; esac
   local permis; permis=$(regle allowusers | tr '\n' ' ')
   if [ -n "${permis// /}" ] && ! grep -qw -- "$COMPTE" <<<"$permis"; then
     dire "${R}Attention :${N} SSH n'accepte ici que certains comptes (AllowUsers). Ajoutez-y $COMPTE dans /etc/ssh/sshd_config, puis : sudo systemctl reload ssh"
@@ -74,10 +87,15 @@ main() {
     dire "${B}Tailscale SSH est actif${N} : il répond à la place de SSH sur l'adresse Tailscale. Dans Établi, donnez l'adresse du réseau local."
   fi
 
-  local port identite adresse
+  # Son identité : une clé que SSH présente vraiment, la plus récente des trois sortes. Elle se lit même sans son fichier .pub.
+  local port identite="" adresse sorte f
   port=$(regle port | head -1); port=${port:-22}
-  identite=$(cat /etc/ssh/ssh_host_ed25519_key.pub 2>/dev/null || cat /etc/ssh/ssh_host_ecdsa_key.pub 2>/dev/null || cat /etc/ssh/ssh_host_rsa_key.pub 2>/dev/null || true)
-  [ -n "$identite" ] || stop "ce serveur SSH n'a pas de clé d'identité : sudo ssh-keygen -A"
+  for sorte in ssh-ed25519 ecdsa-sha2-nistp256 ssh-rsa; do
+    while read -r f; do
+      [ -n "$identite" ] || [ ! -r "$f" ] || identite=$(ssh-keygen -y -P '' -f "$f" 2>/dev/null </dev/null | grep "^$sorte " || true)
+    done < <({ regle hostkey; [ -n "$reglages" ] || ls /etc/ssh/ssh_host_*_key 2>/dev/null; } || true)
+  done
+  [ -n "$identite" ] || stop "ce serveur SSH n'a pas de clé d'identité qu'Établi connaisse : sudo ssh-keygen -A"
   adresse=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -m1 -E '^[0-9.]+$' || true)
   dire ""
   dire "${B}Ce serveur est prêt.${N} Les sauvegardes iront dans $MAISON/depots/$depot, chiffrées."

@@ -9,24 +9,36 @@
 // n'importe quelle distribution l'ouvre, sans Établi. La clé étant un secret partagé et non une clé publique, personne
 // ne peut fabriquer un faux document : ce qui se déchiffre a été écrit par ce coffre.
 //
+// Trois règles :
+//   - ce qui change le coffre attend son tour (« chacun ») : un ajout ne croise jamais un changement de clé ;
+//   - un document n'est dit rangé qu'une fois relu sur le disque ;
+//   - un fichier qui s'ouvre n'est jamais effacé sans qu'on l'ait demandé.
+//
 // Ce module ne connaît ni fenêtre, ni Electron. Dans l'application, il vit dans un programme à part (gardien.js) :
 // verrouiller, c'est arrêter ce programme, et rendre sa mémoire.
 
 import { createHash, randomBytes } from 'node:crypto'
-import { createReadStream } from 'node:fs'
-import { lstat, mkdir, open, readFile, readdir, rename, rm, stat } from 'node:fs/promises'
+import { constants, createReadStream } from 'node:fs'
+import { copyFile, lstat, mkdir, open, readFile, readdir, rename, rm, stat, statfs } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
+import { Readable } from 'node:stream'
 import { Decrypter, Encrypter } from 'age-encryption'
 import { ecrireFichier, ecrireJSON, existe, lireJSON } from '../dossier.js'
-import { SOLIDE, enMots, normaliser, nouvelleCle, solidite, verifierMots } from './mots.js'
+import { enMots, estTiree, normaliser, nouvelleCle, verifierMots } from './mots.js'
 import * as tar from './tar.js'
 
 // Le coût d'un essai. La phrase : un gigaoctet de mémoire et quelques secondes. La clé fait 256 bits : rien à ralentir.
 const TRAVAIL = { phrase: 20, cle: 10 }
-export const MAXIMUM = 512 * 1024 ** 2 // un document plus gros tiendrait mal dans la mémoire où on le regarde
+/** Un document entre et sort par morceaux, quelle que soit sa taille ; au-delà de MONTRABLE, il ne tient plus à l'écran. */
+export const MAXIMUM = 2 * 1024 ** 3, MONTRABLE = 200 * 1024 ** 2
 // Ce qu'on accepte d'un fichier du dossier : quelqu'un pourrait y avoir posé autre chose.
-const TRAVAIL_ACCEPTE = 14, TAILLE_ACCEPTEE = 1024 ** 3
+const TRAVAIL_ACCEPTE = 14, LISTE_ACCEPTEE = 256 * 1024 ** 2
 const JOUR = 24 * 3600 * 1000, CORBEILLE = 30 * JOUR, ANCIENS = 20
+const FICHIER = /^[0-9a-f]{32}\.age$/, LISTE = /^(index|abimee)-\d+\.age$/
+
+/** Un changement de clé prépare le nouveau coffre à côté, puis l'échange. Des noms que personne ne donne à un dossier, et une marque dedans. */
+export const PREPARE = '.coffre-en-preparation', REMPLACE = '.coffre-remplace'
+const MARQUE = '.etabli-changement-de-cle'
 
 const TYPES = {
   pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp', avif: 'image/avif',
@@ -49,19 +61,30 @@ Sans Établi, avec l'outil « age » (https://age-encryption.org, paquet « age 
   age -d documents/<fichier>.age | tar x
       demande les 24 mots, et sort le document sous son vrai nom.
 
-Tout d'un coup, avec age 1.3 ou plus récent :
+Tout d'un coup, chaque document dans son propre dossier (il faut age 1.3 ou plus
+récent, avec son greffon age-plugin-batchpass : ceux du site les ont tous les deux) :
 
   export AGE_PASSPHRASE='les 24 mots'
-  for f in documents/*.age; do age -d -j batchpass "$f" | tar x --exclude=etabli.json; done
+  for f in documents/*.age; do d="sortie/$(basename "$f" .age)"; mkdir -p "$d"; age -d -j batchpass "$f" | tar x -C "$d"; done
 
 Ne renommez et ne supprimez rien ici : passez par Établi. Pour sauvegarder, copiez tout le dossier.
 `
 
 const empreinte = (b) => createHash('sha256').update(b).digest('hex')
+/** De quoi reconnaître une clé sans rien en dire. */
+const marqueDe = (mots) => empreinte(`etabli coffre ${mots}`).slice(0, 32)
 const maintenant = () => new Date().toISOString()
+const idNeuf = () => randomBytes(8).toString('hex')
 const texte = (v, max) => String(v ?? '').normalize('NFC').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').slice(0, max)
 const nomPropre = (v) => texte(v, 180).replace(/[\\/\n\t]+/g, ' ').trim() || 'Sans nom'
 const jourPropre = (v) => (/^\d{4}-\d\d-\d\d$/.test(v ?? '') ? v : '')
+
+/** Une erreur que la fenêtre montre telle quelle. */
+const dire = (message, code) => Object.assign(new Error(message), { code })
+const INTERROMPU = () => dire('Interrompu.', 'arret')
+/** Ce que le disque refuse, dit simplement. */
+const PANNES = { ENOSPC: 'Le disque est plein : rien n’a été enregistré.', EDQUOT: 'Il n’y a plus de place pour votre compte : rien n’a été enregistré.', EROFS: 'Ce disque est en lecture seule : rien n’a été enregistré.', EACCES: 'Établi n’a pas le droit d’écrire ici : rien n’a été enregistré.', EPERM: 'Établi n’a pas le droit d’écrire ici : rien n’a été enregistré.', EIO: 'Le disque a une erreur : rien n’a été enregistré.', EFBIG: 'Ce disque refuse un fichier aussi gros : rien n’a été enregistré.' }
+const enClair = (e) => { throw PANNES[e.code] ? dire(PANNES[e.code], e.code) : e }
 
 async function chiffrer(contenu, secret, travail) {
   const e = new Encrypter()
@@ -69,44 +92,84 @@ async function chiffrer(contenu, secret, travail) {
   e.setScryptWorkFactor(travail)
   return e.encrypt(contenu)
 }
-async function dechiffrer(octets, secret) {
+async function dechiffrer(contenu, secret) {
   const d = new Decrypter()
   d.addPassphrase(secret)
-  return Buffer.from(await d.decrypt(new Uint8Array(octets.buffer, octets.byteOffset, octets.byteLength)))
+  return d.decrypt(contenu)
 }
-/** Les octets d'un fichier du dossier, et rien d'autre à sa place : ni un lien, ni un fichier démesuré. */
+/**
+ * Un fichier du dossier, ouvert, et rien d'autre à sa place : ni un lien, ni un tube, ni un fichier démesuré, ni un fichier
+ * dont le déchiffrement prendrait des minutes. Un dossier piégé n'empêche pas de lire le reste.
+ */
+async function ouvrirBrut(chemin, { taille = LISTE_ACCEPTEE, travail = TRAVAIL_ACCEPTE } = {}) {
+  const f = await open(chemin, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  try {
+    const s = await f.stat(), debut = Buffer.alloc(200)
+    if (s.isFile() && s.size <= taille) await f.read(debut, 0, 200, 0)
+    if (!(+/^age-encryption\.org\/v1\n-> scrypt \S+ (\d{1,2})\n/.exec(debut.toString('latin1'))?.[1] <= travail)) throw dire('Ce fichier n’est pas un fichier du coffre.', 'abime')
+    return f
+  } catch (e) { await f.close(); throw e }
+}
+/** Un fichier court (la clé, la liste), déchiffré d'un coup. Rend aussi ses octets chiffrés. */
+async function dechiffrerFichier(chemin, secret, options) {
+  const f = await ouvrirBrut(chemin, options)
+  try { const chiffre = await f.readFile(); return { chiffre, clair: Buffer.from(await dechiffrer(new Uint8Array(chiffre.buffer, chiffre.byteOffset, chiffre.byteLength), secret)).toString('utf8') } } finally { await f.close() }
+}
+/** Les octets d'un fichier ordinaire, tels quels ; null s'il n'y en a pas. */
 async function octetsDe(chemin) {
-  const s = await lstat(chemin)
-  if (!s.isFile() || s.size > TAILLE_ACCEPTEE) throw dire('Ce fichier n’est pas un fichier du coffre.', 'abime')
-  return readFile(chemin)
-}
-/** De même, pour un fichier à déchiffrer : l'ouvrir ne doit pas prendre des minutes. Un dossier piégé n'empêche pas de lire le reste. */
-async function lireBrut(chemin, travail = TRAVAIL_ACCEPTE) {
-  const b = await octetsDe(chemin), cout = /^age-encryption\.org\/v1\n-> scrypt \S+ (\d{1,2})\n/.exec(b.subarray(0, 200).toString('latin1'))?.[1]
-  if (!(+cout <= travail)) throw dire('Ce fichier n’est pas un fichier du coffre.', 'abime')
-  return b
+  const s = await lstat(chemin).catch(() => null)
+  return s?.isFile() && s.size <= LISTE_ACCEPTEE ? readFile(chemin).catch(() => null) : null
 }
 /** Des espaces à la fin d'un texte : sa taille exacte ne se lit pas. */
 const rembourrer = (t) => { const b = Buffer.from(t, 'utf8'); return new Uint8Array(Buffer.concat([b, Buffer.alloc(tar.arrondir(b.length) - b.length, 0x20)])) }
 
-/** Une erreur que la fenêtre montre telle quelle. */
-const dire = (message, code) => Object.assign(new Error(message), { code })
+const aCote = (racine, nom) => join(dirname(racine), nom)
+/** Un dossier d'échange, et lui seul : il porte la marque. */
+const retirer = async (dossier) => { if (await existe(join(dossier, MARQUE))) await rm(dossier, { recursive: true, force: true }) }
+/** Un fichier provisoire à côté de celui qu'on veut écrire : son nom est connu de qui doit l'effacer si tout s'arrête. */
+export const provisoireDe = (chemin) => join(dirname(chemin), `.${basename(chemin).slice(0, 60)}.etabli-coffre`)
+/** Écrit des morceaux dans un fichier, d'un coup : rien n'y est à moitié, et rien ne reste d'un échec. */
+export async function sortir(chemin, morceaux) {
+  const provisoire = provisoireDe(chemin)
+  await rm(provisoire, { force: true })
+  const f = await open(provisoire, 'wx', 0o600)
+  try {
+    for await (const m of morceaux) await f.appendFile(m)
+    await f.sync()
+    await f.close()
+    await rename(provisoire, chemin)
+  } catch (e) {
+    await f.close().catch(() => {})
+    await rm(provisoire, { force: true }).catch(() => {})
+    return enClair(e)
+  }
+}
 
 export class Coffre {
   /**
    * @param {string} racine  le dossier du coffre
    * @param {{ memoire?: string, travail?: number }} options
-   *   `memoire` : un fichier hors du coffre, qui retient le dernier index vu ; `travail` : le coût d'un essai, moindre dans les essais du code
+   *   `memoire` : un fichier hors du coffre, qui retient le dernier vu ici ; `travail` : le coût d'un essai, moindre dans les essais du code
    */
   constructor(racine, { memoire = null, travail = TRAVAIL.phrase } = {}) {
-    Object.assign(this, { racine, memoire, travail, mots: null, index: null, alertes: {} })
+    Object.assign(this, { racine, memoire, travail, mots: null, index: null, alertes: {}, presse: false, arrete: false })
     this.tour = Promise.resolve()
   }
   chemin(...m) { return join(this.racine, ...m) }
   get ouvert() { return !!this.index }
-  /** Une écriture à la fois. */
+  /** Une action à la fois. */
   chacun(action) { const r = this.tour.catch(() => {}).then(action); this.tour = r; return r }
   exiger() { if (!this.index) throw dire('Le coffre est verrouillé.', 'verrouille') }
+  /** Une opération longue s'arrête entre deux morceaux quand on verrouille, ou quand on le demande (changer la clé d'un gros coffre). */
+  poursuivre() { if (this.presse || this.arrete) throw INTERROMPU() }
+  arreter() { if (this.renouvelle) this.arrete = true }
+  /** Avant de couper : ce qui est long s'arrête, ce qui est court (une note, une fiche) s'achève. */
+  async finir() {
+    this.presse = true
+    for (let t; t !== this.tour;) { t = this.tour; await t.catch(() => {}) }
+    this.fermer()
+  }
+  fermer() { this.mots = null; this.index = null; this.alertes = {} }
 
   // ---------- créer, ouvrir ----------
   /** Même sans sa clé, un coffre en est un : on ne crée rien par-dessus, la feuille de secours l'ouvre. */
@@ -115,138 +178,167 @@ export class Coffre {
     return (await readdir(join(racine, 'documents')).catch(() => [])).some((n) => n.endsWith('.age'))
   }
 
-  /** Un renouvellement de clé coupé net (panne de courant) se termine ou s'efface ici. */
+  /** Un changement de clé coupé net entre deux noms : le nouveau coffre prend sa place, ou l'ancien la reprend. Rien n'est effacé ici. */
   static async reparer(racine) {
-    const [neuf, ancien] = [`${racine}.nouveau`, `${racine}.ancien`]
-    if (!(await existe(racine)) && await existe(ancien) && await existe(neuf)) await rename(neuf, racine)
-    if (await Coffre.existe(racine)) for (const d of [neuf, ancien]) await rm(d, { recursive: true, force: true })
+    const neuf = aCote(racine, PREPARE), ancien = aCote(racine, REMPLACE)
+    if (await lstat(racine).catch(() => null) || !(await existe(join(ancien, MARQUE)))) return
+    await rename(await Coffre.existe(neuf) && await existe(join(neuf, 'cle.age')) ? neuf : ancien, racine)
   }
 
   /** Crée le coffre et l'ouvre. Rend les 24 mots de la feuille de secours. */
-  async creer(phrase) {
-    if (await Coffre.existe(this.racine)) throw dire('Il y a déjà un coffre ici.')
-    exigerSolide(phrase)
-    await mkdir(this.chemin('documents'), { recursive: true, mode: 0o700 })
-    const mots = enMots(nouvelleCle())
-    await ecrireFichier(this.chemin('LISEZ-MOI.txt'), LISEZ_MOI)
-    this.mots = mots
-    this.index = { coffre: 1, version: 0, precedent: '', cree: maintenant(), documents: [], effaces: [], journal: [] }
-    this.surDisque = null
-    this.noter('Coffre créé')
-    await this.ecrireCle(phrase)
-    await this.ecrireIndex()
-    // Relu depuis le disque avant de dire que c'est fait.
-    if ((await dechiffrer(await readFile(this.chemin('cle.age')), normaliser(phrase))).toString('utf8').trim() !== mots) throw new Error('Le coffre écrit ne se relit pas.')
-    return { mots }
+  creer(phrase) {
+    return this.chacun(async () => {
+      if (await Coffre.existe(this.racine)) throw dire('Il y a déjà un coffre ici.')
+      exigerTiree(phrase)
+      try {
+        await mkdir(this.chemin('documents'), { recursive: true, mode: 0o700 })
+        await ecrireFichier(this.chemin('LISEZ-MOI.txt'), LISEZ_MOI)
+        Object.assign(this, { mots: enMots(nouvelleCle()), index: listeVide(), surDisque: null })
+        this.noter('Coffre créé')
+        await this.ecrireCle(phrase)
+        await this.ecrireIndex()
+        // Relu depuis le disque avant de dire que c'est fait.
+        if (await this.motsAvec(phrase) !== this.mots) throw new Error('Le coffre écrit ne se relit pas.')
+        return { mots: this.mots }
+      } catch (e) { this.fermer(); return enClair(e) }
+    })
   }
-  async ecrireCle(phrase) { await ecrireFichier(this.chemin('cle.age'), await chiffrer(new TextEncoder().encode(`${this.mots}\n`), normaliser(phrase), this.travail)) }
+  async ecrireCle(phrase) { await ecrireFichier(this.chemin('cle.age'), await chiffrer(new TextEncoder().encode(`${this.mots}\n`), normaliser(phrase), this.travail)).catch(enClair) }
 
   /** Retrouve les 24 mots avec la phrase. Prend quelques secondes : c'est ce qui décourage de deviner. */
   async motsAvec(phrase) {
     let clair
-    try { clair = await dechiffrer(await lireBrut(this.chemin('cle.age'), 20), normaliser(phrase)) } catch (e) {
+    try { ({ clair } = await dechiffrerFichier(this.chemin('cle.age'), normaliser(phrase), { travail: 20 })) } catch (e) {
       if (/no identity matched/.test(e.message)) throw dire('Ce n’est pas la bonne phrase.', 'phrase')
       if (e.code === 'ENOENT') throw dire('Il n’y a pas de coffre ici.')
       throw dire('Le fichier de la clé est abîmé. Ouvrez avec la feuille de secours : il sera refait.', 'cle')
     }
-    return verifierMots(clair.toString('utf8'))
+    return verifierMots(clair)
   }
-  async ouvrir(phrase) { return this.ouvrirAvec(await this.motsAvec(phrase)) }
+  ouvrir(phrase) { return this.chacun(async () => this.ouvrirAvec(await this.motsAvec(phrase), true)) }
 
   /** Avec la feuille de secours : une nouvelle phrase remplace celle qui est perdue. */
-  async ouvrirAvecMots(mots, phrase) {
-    exigerSolide(phrase)
-    const r = await this.ouvrirAvec(verifierMots(mots))
-    await this.ecrireCle(phrase)
-    this.noter('Ouvert avec la feuille de secours, phrase changée')
-    await this.ecrireIndex()
-    return r
+  ouvrirAvecMots(mots, phrase) {
+    return this.chacun(async () => {
+      exigerTiree(phrase)
+      await this.ouvrirAvec(verifierMots(mots), false)
+      try {
+        await this.ecrireCle(phrase)
+        this.noter('Ouvert avec la feuille de secours, phrase changée')
+        await this.ecrireIndex()
+        return this.etat()
+      } catch (e) { this.fermer(); throw e }
+    })
   }
 
-  async ouvrirAvec(mots) {
-    const { index, chiffre, ancien } = await this.lireIndex(mots)
-    Object.assign(this, { mots, index, surDisque: chiffre && empreinte(chiffre), abimee: !!ancien, alertes: {} })
-    if (ancien) this.alertes.index = 'La liste était abîmée : celle d’avant a été reprise.'
-    await this.comparerMemoire()
-    await this.rapprocher()
-    this.noter('Ouvert')
-    await this.purger()
-    await this.ecrireIndex()
-    return this.etat()
+  /** `surs` : les mots viennent du fichier de la clé, et non d'une feuille qui est peut-être celle d'un autre coffre. */
+  async ouvrirAvec(mots, surs) {
+    try {
+      const { index, chiffre, ancien } = await this.lireIndex(mots, surs)
+      Object.assign(this, { mots, index, surDisque: chiffre && empreinte(chiffre), abimee: ancien, alertes: ancien ? { index: 'La liste était abîmée : elle a été refaite à partir de celle d’avant, et des documents.' } : {} })
+      await this.rapprocher()
+      const connu = await this.comparerMemoire(ancien), tel = structuredClone(this.index)
+      this.noter(connu ? 'Ouvert' : 'Ouvert, pour la première fois sur cet ordinateur')
+      // Un coffre qui revient d'ailleurs garde sa corbeille : on y cherche peut-être quelque chose.
+      if (!this.alertes.index && !this.alertes.doute) this.purger()
+      try { await this.ecrireIndex() } catch (e) {
+        // Un disque plein n'empêche pas de lire.
+        if (!PANNES[e.code]) throw e
+        this.index = tel
+        this.alertes.ecriture = e.message
+      }
+      if (!Object.keys(this.alertes).length) for (const n of [PREPARE, REMPLACE]) await retirer(aCote(this.racine, n)).catch(() => {})
+      return this.etat()
+    } catch (e) { this.fermer(); throw e }
   }
 
-  async lireIndex(mots) {
-    const essayer = async (c) => { const chiffre = await lireBrut(c); return { chiffre, index: JSON.parse((await dechiffrer(chiffre, mots)).toString('utf8')) } }
-    let faux = false
-    try { return await essayer(this.chemin('index.age')) } catch (e) { faux = /no identity matched/.test(e.message) }
-    // La liste manque, ou ne s'ouvre pas : la dernière gardée, puis les documents eux-mêmes, qui portent leur description.
-    for (const n of (await readdir(this.chemin('.anciens')).catch(() => [])).filter((x) => x.endsWith('.age')).sort().reverse()) {
-      try { return { ...await essayer(this.chemin('.anciens', n)), chiffre: await octetsDe(this.chemin('index.age')).catch(() => null), ancien: true } } catch { /* la précédente */ }
+  async lireIndex(mots, surs) {
+    const essayer = async (c) => { const { chiffre, clair } = await dechiffrerFichier(c, mots); return { chiffre, index: JSON.parse(clair) } }
+    try { return { ...await essayer(this.chemin('index.age')), ancien: false } } catch { /* elle manque, ou ne s'ouvre pas */ }
+    // La dernière gardée, puis les documents eux-mêmes, qui portent leur description.
+    const chiffre = await octetsDe(this.chemin('index.age'))
+    for (const n of (await readdir(this.chemin('.anciens')).catch(() => [])).filter((x) => x.startsWith('index-') && LISTE.test(x)).sort().reverse()) {
+      try { return { index: (await essayer(this.chemin('.anciens', n))).index, chiffre, ancien: true } } catch { /* la précédente */ }
     }
-    this.mots = mots
-    const fichiers = await readdir(this.chemin('documents')).catch(() => []), unAuMoins = async () => { for (const f of fichiers) { try { await this.ouvrirFichier(f); return true } catch { /* le suivant */ } } return false }
-    if (faux && !(await unAuMoins())) { this.mots = null; throw dire('Ces 24 mots sont ceux d’un autre coffre.', 'mots') }
-    return { index: { coffre: 1, version: 0, precedent: '', cree: maintenant(), documents: [], effaces: [], journal: [] }, chiffre: await octetsDe(this.chemin('index.age')).catch(() => null), ancien: true }
+    const fichiers = await this.fichiers()
+    let un = false
+    for (const f of fichiers) { try { await this.parcourir(f, undefined, mots); un = true; break } catch { /* le suivant */ } }
+    if (!un && (fichiers.length || !surs)) throw dire('Ces 24 mots n’ouvrent rien ici : ce sont ceux d’un autre coffre, ou d’une feuille d’avant.', 'mots')
+    return { index: listeVide(), chiffre, ancien: true }
   }
+  async fichiers() { return (await readdir(this.chemin('documents')).catch(() => [])).filter((n) => FICHIER.test(n)) }
 
-  /** Quelqu'un a-t-il remis un vieux coffre à la place du dernier ? */
-  async comparerMemoire() {
-    const vu = this.memoire && await lireJSON(this.memoire).catch(() => null)
-    if (vu?.cree === this.index.cree && vu.version > this.index.version) this.alertes.ancien = { vu: vu.date, version: vu.version }
+  /**
+   * Est-ce le coffre vu ici la dernière fois ? Quelqu'un a pu en remettre un vieux, un autre, ou en retirer un document
+   * avec la liste. Tant qu'on n'a pas dit que c'était voulu, la mémoire garde ce qu'elle avait vu.
+   */
+  async comparerMemoire(refaite) {
+    const vu = this.memoire && await lireJSON(this.memoire).catch(() => null), a = this.index.documents.length
+    if (!vu?.cle) return false
+    const doute = (quoi) => { this.alertes.doute = { quoi, vu: vu.date, avait: vu.documents, a } }
+    if (vu.cle !== marqueDe(this.mots)) doute('cle')
+    else if (refaite) { if (a < vu.documents) doute('nombre'); Object.assign(this.index, { cree: vu.cree, version: Math.max(this.index.version, vu.version) }) }
+    else if (vu.cree !== this.index.cree || vu.version > this.index.version) doute('version')
+    return true
   }
+  async retenir() { if (this.memoire && !this.alertes.doute) await ecrireJSON(this.memoire, { cle: marqueDe(this.mots), cree: this.index.cree, version: this.index.version, documents: this.index.documents.length, date: this.index.ecrit }).catch(() => {}) }
+  /** « C'est voulu » : ce coffre-ci devient celui qu'on connaît. */
+  admettre() { return this.changer(() => { delete this.alertes.doute; this.noter('Reconnu comme le bon') }) }
 
   /** Les fichiers et la liste disent-ils la même chose ? Un document écrit juste avant une panne est retrouvé. */
   async rapprocher() {
-    const noms = await readdir(this.chemin('documents')).catch(() => []), la = new Set(noms.filter((n) => /^[0-9a-f]{32}\.age$/.test(n)))
-    for (const n of noms) if (n.endsWith('.age.tmp')) await rm(this.chemin('documents', n), { force: true }) // une copie coupée en route
-    for (const f of this.index.effaces) if (la.delete(f)) await rm(this.chemin('documents', f), { force: true })
-    this.index.effaces = []
-    const connus = new Map(this.index.documents.map((d) => [d.fichier, d])), illisibles = []
+    const cites = new Set(this.index.documents.map((d) => d.fichier)), la = new Set(await this.fichiers()), illisibles = [], restent = []
+    // Ce qu'une écriture coupée net a laissé.
+    for (const [d, motif] of [['documents', /^[0-9a-f]{32}\.age\.tmp$/], ['', /^\.(cle|index)\.age\.[0-9a-f]{8}\.tmp$/], ['.anciens', /^\.(index|abimee)-\d+\.age\.[0-9a-f]{8}\.tmp$/]]) for (const n of await readdir(this.chemin(d)).catch(() => [])) if (motif.test(n)) await rm(this.chemin(d, n), { force: true }).catch(() => {})
+    for (const f of this.index.effaces) if (la.has(f) && !cites.has(f)) { await rm(this.chemin('documents', f), { force: true }).catch(() => restent.push(f)); la.delete(f) }
+    this.index.effaces = restent
     let retrouves = 0
     for (const f of la) {
-      if (connus.has(f)) continue
-      try {
-        const { description, contenu } = await this.ouvrirFichier(f)
-        if (this.index.documents.some((d) => d.id === description.id)) { await rm(this.chemin('documents', f), { force: true }); continue }
-        this.index.documents.push({ ...fiche(description), fichier: f, taille: contenu.length, sha256: empreinte(contenu) })
-        retrouves++
-      } catch { illisibles.push(f) }
+      if (cites.has(f)) continue
+      let x
+      try { x = await this.parcourir(f) } catch { illisibles.push(f); continue }
+      const neuf = { ...fiche(x.description), fichier: f, taille: x.taille, sha256: x.sha256 }, actuel = this.index.documents.find((d) => d.id === neuf.id)
+      retrouves++
+      if (!actuel) { this.index.documents.push(neuf); continue }
+      // Deux versions du même document : la plus récente reste, l'autre va dans la corbeille du coffre.
+      const [garde, part] = neuf.modifie > actuel.modifie ? [neuf, actuel] : [actuel, neuf]
+      this.index.documents = [...this.index.documents.filter((d) => d !== actuel), garde, { ...part, id: idNeuf(), nom: avant(part.nom), supprime: maintenant() }]
     }
     const manquent = this.index.documents.filter((d) => !la.has(d.fichier)).map((d) => d.id)
     Object.assign(this.alertes, { ...(retrouves ? { retrouves } : {}), ...(illisibles.length ? { illisibles } : {}), ...(manquent.length ? { manquent } : {}) })
   }
 
-  fermer() { this.mots = null; this.index = null; this.alertes = {} }
-
   // ---------- la liste ----------
   noter(quoi, nom = '') { this.index.journal = [...this.index.journal, { date: maintenant(), quoi, ...(nom ? { nom } : {}) }].slice(-500) }
 
   async ecrireIndex() {
-    const c = this.chemin('index.age'), avant = await octetsDe(c).catch(() => null)
-    if (this.surDisque && avant && empreinte(avant) !== this.surDisque) throw dire('Le coffre a changé sur le disque pendant qu’il était ouvert ici. Verrouillez-le et rouvrez-le : rien n’est perdu.', 'change')
+    const c = this.chemin('index.age'), anciens = this.chemin('.anciens'), la = await octetsDe(c)
+    if (this.surDisque && la && empreinte(la) !== this.surDisque) throw dire('Le coffre a changé sur le disque pendant qu’il était ouvert ici. Verrouillez-le et rouvrez-le : rien n’est perdu.', 'change')
     const clair = JSON.stringify({ ...this.index, version: this.index.version + 1, precedent: this.surDisque ?? '', ecrit: maintenant() })
     const chiffre = await chiffrer(rembourrer(clair), this.mots, TRAVAIL.cle)
-    if (avant) {
-      await mkdir(this.chemin('.anciens'), { recursive: true, mode: 0o700 })
-      // Une liste abîmée se garde aussi, mais pas à la place de la bonne.
-      await ecrireFichier(this.chemin('.anciens', this.abimee ? `abimee-${Date.now()}.age` : `index-${String(this.index.version).padStart(9, '0')}.age`), avant)
-      const anciens = (await readdir(this.chemin('.anciens'))).filter((n) => n.endsWith('.age')).sort()
-      for (const n of anciens.slice(0, -ANCIENS)) await rm(this.chemin('.anciens', n), { force: true })
-    }
-    await ecrireFichier(c, chiffre)
+    try {
+      if (la) {
+        if ((await lstat(anciens).catch(() => null))?.isSymbolicLink()) await rm(anciens) // un lien posé là mènerait ailleurs
+        await mkdir(anciens, { recursive: true, mode: 0o700 })
+        // Une liste abîmée se garde aussi, mais pas à la place de la bonne.
+        await ecrireFichier(join(anciens, this.abimee ? `abimee-${Date.now()}.age` : `index-${String(this.index.version).padStart(9, '0')}.age`), la)
+        for (const n of (await readdir(anciens)).filter((x) => LISTE.test(x)).sort().slice(0, -ANCIENS)) await rm(join(anciens, n), { force: true }).catch(() => {})
+      }
+      await ecrireFichier(c, chiffre)
+    } catch (e) { enClair(e) }
     this.index = JSON.parse(clair)
     this.surDisque = empreinte(chiffre)
     this.abimee = false
-    if (this.memoire) await ecrireJSON(this.memoire, { cree: this.index.cree, version: this.index.version, date: this.index.ecrit }).catch(() => {})
+    delete this.alertes.ecriture
+    await this.retenir()
   }
-  /** Change la liste et l'écrit. Si l'écriture échoue, la liste d'avant revient. */
-  changer(action) {
-    return this.chacun(async () => {
-      this.exiger()
-      const avant = structuredClone(this.index)
-      try { const r = await action(this.index); await this.ecrireIndex(); return r } catch (e) { if (this.index) this.index = avant; throw e }
-    })
+  /** Change la liste et l'écrit. Si l'écriture échoue, la liste d'avant revient. Une action qui a déjà son tour passe par ici. */
+  async appliquer(action) {
+    this.exiger()
+    const tel = structuredClone(this.index)
+    try { const r = await action(this.index); await this.ecrireIndex(); return r } catch (e) { if (this.index) this.index = tel; throw e }
   }
+  changer(action) { return this.chacun(() => this.appliquer(action)) }
 
   etat() {
     this.exiger()
@@ -267,74 +359,135 @@ export class Coffre {
   trouver(id) { const d = this.index.documents.find((x) => x.id === id); if (!d) throw dire('Ce document n’est plus dans le coffre.'); return d }
 
   // ---------- les documents ----------
-  /** Écrit un fichier chiffré. `morceaux` : son contenu, par bouts. */
-  async deposer(description, taille, morceaux) {
-    const fichier = `${randomBytes(16).toString('hex')}.age`, c = this.chemin('documents', fichier), hache = createHash('sha256')
+  /**
+   * Écrit un fichier chiffré, puis le relit : ce qui est dit rangé se rouvre. `morceaux` : son contenu, par bouts.
+   * `long` : s'arrête si on verrouille ; ce qui est court s'achève.
+   */
+  async deposer(description, taille, morceaux, long = true) {
+    const fichier = `${randomBytes(16).toString('hex')}.age`, c = this.chemin('documents', fichier), hache = createHash('sha256'), coffre = this
     const dit = Buffer.from(JSON.stringify(description, null, 1), 'utf8')
     const debut = Buffer.concat([tar.avant('etabli.json', dit.length), dit, tar.apres(dit.length), tar.avant(description.nom, taille, Date.parse(description.ajoute))])
     const utile = debut.length + taille + tar.apres(taille).length + 1024
     async function* archive() {
       yield new Uint8Array(debut)
       let vu = 0
-      for await (const m of morceaux) { hache.update(m); vu += m.length; yield new Uint8Array(m) }
+      for await (const m of morceaux) { if (long) coffre.poursuivre(); hache.update(m); vu += m.length; yield new Uint8Array(m) }
       if (vu !== taille) throw dire('Ce fichier a changé pendant la copie : recommencez.')
       yield new Uint8Array(tar.apres(taille))
       for (let reste = tar.arrondir(utile) - utile + 1024; reste > 0; reste -= 65536) yield new Uint8Array(Math.min(reste, 65536))
     }
-    await mkdir(dirname(c), { recursive: true, mode: 0o700 })
-    const provisoire = `${c}.tmp`, f = await open(provisoire, 'wx', 0o600)
+    await mkdir(dirname(c), { recursive: true, mode: 0o700 }).catch(enClair)
+    const provisoire = `${c}.tmp`, f = await open(provisoire, 'wx', 0o600).catch(enClair)
     try {
-      for await (const m of await chiffrer(ReadableStream.from(archive()), this.mots, TRAVAIL.cle)) await f.write(m)
+      for await (const m of await chiffrer(ReadableStream.from(archive()), this.mots, TRAVAIL.cle)) await f.appendFile(m)
       await f.sync()
       await f.close()
       await rename(provisoire, c)
+      const sha256 = hache.digest('hex')
+      if ((await this.parcourir(fichier, long ? () => this.poursuivre() : undefined)).sha256 !== sha256) throw dire('Ce document ne se relit pas une fois écrit : le disque a peut-être un problème. L’original n’a pas bougé.')
+      return { fichier, sha256 }
     } catch (e) {
       await f.close().catch(() => {})
-      await rm(provisoire, { force: true })
-      throw e
+      for (const x of [provisoire, c]) await rm(x, { force: true }).catch(() => {})
+      return enClair(e)
     }
-    return { fichier, sha256: hache.digest('hex') }
   }
 
-  async ouvrirFichier(fichier) {
-    const [description, document] = tar.lire(await dechiffrer(await lireBrut(this.chemin('documents', fichier)), this.mots))
-    if (description?.nom !== 'etabli.json' || !document) throw dire('Ce fichier du coffre est abîmé.')
-    return { description: JSON.parse(description.contenu.toString('utf8')), contenu: document.contenu }
+  /** Un fichier du coffre, déchiffré à mesure : { description, taille }, puis son contenu par morceaux. */
+  async* derouler(fichier, mots = this.mots) {
+    const f = await ouvrirBrut(this.chemin('documents', fichier), { taille: MAXIMUM * 1.2 }), dit = []
+    try {
+      let rang = 0
+      for await (const x of tar.derouler(await dechiffrer(Readable.toWeb(f.createReadStream({ start: 0, autoClose: false, highWaterMark: 1 << 20 })), mots))) {
+        if (Buffer.isBuffer(x)) { if (rang === 1) dit.push(x); else yield x; continue }
+        rang++
+        if (rang > 2 || (rang === 1 && (x.nom !== 'etabli.json' || x.taille > 1 << 20))) throw dire('Ce fichier du coffre est abîmé.', 'abime')
+        if (rang === 2) yield { description: JSON.parse(Buffer.concat(dit).toString('utf8')), taille: x.taille }
+      }
+      if (rang !== 2) throw dire('Ce fichier du coffre est abîmé.', 'abime')
+    } finally { await f.close().catch(() => {}) }
   }
-
-  /** Ajoute un fichier du disque, sans l'y toucher ; ou des octets. */
-  async ajouter({ chemin, octets, nom, ...champs }) {
-    this.exiger()
-    const taille = chemin ? (await stat(chemin)).size : octets.length
-    if (chemin && !(await stat(chemin)).isFile()) throw dire('Un dossier ne s’ajoute pas d’un coup : choisissez ses fichiers.')
-    if (taille > MAXIMUM) throw dire('Ce fichier fait plus de 512 Mo : le coffre est fait pour des documents.')
-    const f = fiche({ ...champs, id: randomBytes(8).toString('hex'), nom: nom ?? basename(chemin), ajoute: maintenant(), modifie: maintenant() })
-    const depose = await this.deposer(f, taille, chemin ? createReadStream(chemin, { highWaterMark: 65536 }) : [octets])
-    return this.changer((index) => {
-      const pareil = index.documents.find((d) => d.sha256 === depose.sha256 && d.taille === taille && !d.supprime)
-      if (pareil) { index.effaces.push(depose.fichier); return { id: pareil.id, nom: pareil.nom, deja: true } }
-      index.documents.push({ ...f, ...depose, taille })
-      this.noter('Ajouté', f.nom)
-      return { id: f.id, nom: f.nom, sha256: depose.sha256 }
-    }).finally(() => this.balayer())
+  /** Le lit en entier. `suivre` reçoit chaque morceau, et la taille du tout. */
+  async parcourir(fichier, suivre = () => {}, mots = this.mots) {
+    const hache = createHash('sha256')
+    let tete = null
+    for await (const x of this.derouler(fichier, mots)) { if (Buffer.isBuffer(x)) { hache.update(x); await suivre(x, tete.taille) } else tete = x }
+    return { ...tete, sha256: hache.digest('hex') }
   }
+  /** Le contenu d'un document de la liste, par morceaux, comparé à son empreinte : une erreur à la fin vaut pour tout ce qui précède. */
+  async* morceaux(d) {
+    const hache = createHash('sha256')
+    try { for await (const x of this.derouler(d.fichier)) if (Buffer.isBuffer(x)) { hache.update(x); yield x } } catch (e) {
+      if (e.code === 'arret') throw e
+      throw dire(e.code === 'ENOENT' ? 'Le fichier de ce document manque dans le coffre. Reprenez-le dans une sauvegarde.' : 'Le fichier de ce document est abîmé. Reprenez-le dans une sauvegarde.', e.code === 'ENOENT' ? 'manque' : 'abime')
+    }
+    if (hache.digest('hex') !== d.sha256) throw dire('Ce document n’est pas celui qui avait été rangé : son empreinte a changé.', 'abime')
+  }
+  /** Se relit-il ? null, ou ce qui ne va pas. */
+  async souci(d) { try { for await (const _ of this.morceaux(d)) this.poursuivre(); return null } catch (e) { if (e.code === 'arret') throw e; return e.message } }
 
-  /** Le contenu d'un document, vérifié contre son empreinte. */
+  /** Range un fichier du disque, sans l'y toucher ; ou des octets ; ou un flux. */
+  ajouter({ chemin, octets, flux, taille, nom, ...champs }) {
+    return this.chacun(async () => {
+      this.exiger()
+      this.exigerReconnu()
+      const s = chemin ? await stat(chemin) : null
+      if (s && !s.isFile()) throw dire('Un dossier ne s’ajoute pas d’un coup : choisissez ses fichiers.')
+      const n = s?.size ?? taille ?? octets.length
+      if (n > MAXIMUM) throw dire('Ce fichier fait plus de 2 Go : le coffre est fait pour des documents.')
+      const f = fiche({ ...champs, id: idNeuf(), nom: nom ?? basename(chemin), ajoute: maintenant(), modifie: maintenant() })
+      const depose = await this.deposer(f, n, chemin ? createReadStream(chemin, { highWaterMark: 1 << 16 }) : flux ?? [octets], !octets)
+      try {
+        return await this.appliquer(async (index) => {
+          const pareil = index.documents.find((d) => d.sha256 === depose.sha256 && d.taille === n && !d.supprime)
+          if (!pareil) { index.documents.push({ ...f, ...depose, taille: n }); this.noter('Ajouté', f.nom); return { id: f.id, nom: f.nom, sha256: depose.sha256 } }
+          // Déjà là ? Encore faut-il qu'il se relise : sinon, celui-ci prend sa place.
+          const souci = await this.souci(pareil)
+          index.effaces.push(souci ? pareil.fichier : depose.fichier)
+          if (!souci) return { id: pareil.id, nom: pareil.nom, deja: true }
+          pareil.fichier = depose.fichier
+          if (this.alertes.manquent) { this.alertes.manquent = this.alertes.manquent.filter((x) => x !== pareil.id); if (!this.alertes.manquent.length) delete this.alertes.manquent }
+          this.noter('Fichier abîmé remplacé', pareil.nom)
+          return { id: pareil.id, nom: pareil.nom, repare: true }
+        })
+      } catch (e) { if (chemin) await rm(this.chemin('documents', depose.fichier), { force: true }).catch(() => {}); throw e } finally { await this.balayer() }
+    })
+  }
+  /** Ce qu'on range dans un coffre qui n'est peut-être pas le sien serait lu par quelqu'un d'autre. */
+  exigerReconnu() { if (this.alertes.doute?.quoi === 'cle') throw dire('Ce coffre n’a pas la clé de celui qu’Établi connaît ici. Dites d’abord, en haut de la liste, si c’est voulu.', 'doute') }
+
+  /** Le contenu d'un document, vérifié contre son empreinte. Un fichier que le changement de clé vient de renommer est relu à sa nouvelle place. */
   async lire(id) {
     this.exiger()
-    const d = this.trouver(id)
-    let contenu
-    try { ({ contenu } = await this.ouvrirFichier(d.fichier)) } catch (e) { throw dire(e.code === 'ENOENT' ? 'Le fichier de ce document manque dans le coffre. Reprenez-le dans une sauvegarde.' : 'Le fichier de ce document est abîmé. Reprenez-le dans une sauvegarde.', 'abime') }
-    if (empreinte(contenu) !== d.sha256) throw dire('Ce document n’est pas celui qui avait été rangé : son empreinte a changé.', 'abime')
-    return { id, nom: d.nom, type: d.type, octets: contenu }
+    const relire = async () => {
+      const d = this.trouver(id)
+      if (d.taille > MONTRABLE) throw dire('Ce document est trop gros pour être montré ici : sortez-en une copie.', 'gros')
+      const octets = Buffer.allocUnsafeSlow(d.taille)
+      let n = 0
+      for await (const m of this.morceaux(d)) { m.copy(octets, n); n += m.length }
+      return { id, nom: d.nom, type: d.type, octets }
+    }
+    try { return await relire() } catch (e) { if (e.code !== 'manque') throw e; await this.tour.catch(() => {}); this.exiger(); return relire() }
   }
 
-  /** Sort une copie en clair. `chemin` n'existe pas encore, sauf si la personne a choisi de l'écraser. */
-  async exporter(id, chemin) {
-    const { octets, nom } = await this.lire(id)
-    await ecrireFichier(chemin, octets)
-    await this.changer(() => this.noter('Copie sortie', nom))
-    return { nom: basename(chemin) }
+  /** Sort une copie en clair, par morceaux. `chemin` n'existe pas encore, sauf si la personne a choisi de l'écraser. */
+  exporter(id, chemin) {
+    return this.chacun(async () => {
+      this.exiger()
+      const d = this.trouver(id), coffre = this
+      await sortir(chemin, (async function* () { for await (const m of coffre.morceaux(d)) { coffre.poursuivre(); yield m } }()))
+      await this.appliquer(() => this.noter('Copie sortie', d.nom)).catch(sansPlace)
+      return { nom: basename(chemin) }
+    })
+  }
+  /** De même, pour une copie faite par la fenêtre (marquée d'un filigrane) : elle seule sort, et c'est noté. */
+  exporterCopie(id, chemin, octets, note) {
+    return this.chacun(async () => {
+      this.exiger()
+      const { nom } = this.trouver(id)
+      await sortir(chemin, [octets])
+      await this.appliquer(() => this.noter(`Copie marquée sortie : ${texte(note, 200)}`, nom)).catch(sansPlace)
+    })
   }
 
   modifier(id, champs) {
@@ -346,15 +499,18 @@ export class Coffre {
   }
 
   /** Un nouveau contenu pour une note. Celui d'avant va dans la corbeille du coffre. */
-  async remplacer(id, octets, champs = {}) {
-    this.exiger()
-    const d = this.trouver(id), f = fiche({ ...d, ...champs, id, modifie: maintenant() }), depose = await this.deposer(f, octets.length, [octets])
-    return this.changer((index) => {
-      const la = this.trouver(id), avant = { ...la, id: randomBytes(8).toString('hex'), nom: `${la.nom} (avant)`, supprime: maintenant() }
-      Object.assign(la, f, depose, { taille: octets.length, texte: undefined })
-      index.documents.push(avant)
-      this.noter('Modifié', f.nom)
-      return { id }
+  remplacer(id, octets, champs = {}) {
+    return this.chacun(async () => {
+      this.exiger()
+      this.exigerReconnu()
+      const f = fiche({ ...this.trouver(id), ...champs, id, modifie: maintenant() }), depose = await this.deposer(f, octets.length, [octets], false)
+      return this.appliquer((index) => {
+        const la = this.trouver(id), vieux = { ...la, id: idNeuf(), nom: avant(la.nom), supprime: maintenant() }
+        Object.assign(la, f, depose, { taille: octets.length, texte: undefined })
+        index.documents.push(vieux)
+        this.noter('Modifié', f.nom)
+        return { id }
+      })
     })
   }
 
@@ -362,69 +518,99 @@ export class Coffre {
   reprendre(id) { return this.changer(() => { const d = this.trouver(id); delete d.supprime; this.noter('Sorti de la corbeille', d.nom); return { id } }) }
   /** Efface pour de bon : un document, ou toute la corbeille. */
   effacer(id = null) {
-    return this.changer((index) => {
-      const partent = index.documents.filter((d) => d.supprime && (id === null || d.id === id))
-      index.documents = index.documents.filter((d) => !partent.includes(d))
-      index.effaces.push(...partent.map((d) => d.fichier))
-      if (partent.length) this.noter('Effacé', partent.length > 1 ? `${partent.length} documents` : partent[0].nom)
-      return partent.length
-    }).finally(() => this.balayer())
+    return this.chacun(async () => {
+      try {
+        return await this.appliquer((index) => {
+          const partent = index.documents.filter((d) => d.supprime && (id === null || d.id === id))
+          this.oter(partent)
+          if (partent.length) this.noter('Effacé', partent.length > 1 ? `${partent.length} documents` : partent[0].nom)
+          return partent.length
+        })
+      } finally { await this.balayer() }
+    })
   }
-  async purger() {
+  purger() {
     const limite = Date.now() - CORBEILLE, vieux = this.index.documents.filter((d) => d.supprime && Date.parse(d.supprime) < limite)
     if (!vieux.length) return
-    this.index.documents = this.index.documents.filter((d) => !vieux.includes(d))
-    this.index.effaces.push(...vieux.map((d) => d.fichier))
+    this.oter(vieux)
+    this.noter('Effacé après trente jours de corbeille', vieux.length > 1 ? `${vieux.length} documents` : vieux[0].nom)
+  }
+  oter(partent) {
+    this.index.documents = this.index.documents.filter((d) => !partent.includes(d))
+    this.index.effaces.push(...partent.map((d) => d.fichier))
   }
   /** Les fichiers effacés de la liste quittent le disque, une fois la liste écrite. */
-  async balayer() { if (this.index) for (const f of this.index.effaces) await rm(this.chemin('documents', f), { force: true }).catch(() => {}) }
+  async balayer() {
+    if (!this.index) return
+    const cites = new Set(this.index.documents.map((d) => d.fichier))
+    for (const f of this.index.effaces) if (!cites.has(f)) await rm(this.chemin('documents', f), { force: true }).catch(() => {})
+  }
 
   // ---------- la phrase, la clé ----------
-  async changerPhrase(ancienne, neuve) {
-    this.exiger()
-    exigerSolide(neuve)
-    if (await this.motsAvec(ancienne) !== this.mots) throw new Error('La clé du disque n’est pas celle du coffre ouvert.')
-    await this.ecrireCle(neuve)
-    await this.changer(() => this.noter('Phrase changée'))
-  }
-  /** Les 24 mots, pour la feuille de secours. La phrase est redemandée : un coffre laissé ouvert ne les donne pas. */
-  async secours(phrase) { this.exiger(); const mots = await this.motsAvec(phrase); if (mots !== this.mots) throw new Error('La clé du disque n’est pas celle du coffre ouvert.'); return mots }
+  /** Les 24 mots, à qui redonne la phrase : un coffre laissé ouvert ne les donne pas. */
+  async exigerPhrase(phrase) { this.exiger(); const mots = await this.motsAvec(phrase); if (mots !== this.mots) throw new Error('La clé du disque n’est pas celle du coffre ouvert.'); return mots }
+  secours(phrase) { return this.chacun(() => this.exigerPhrase(phrase)) }
   feuilleFaite() { return this.changer((index) => { index.feuille = maintenant(); this.noter('Feuille de secours faite') }) }
 
-  /**
-   * Une nouvelle clé : tout est rechiffré dans un coffre neuf, relu, puis mis à la place de l'autre.
-   * L'ancienne feuille de secours n'ouvre plus rien ici (mais toujours les anciennes sauvegardes).
-   */
-  async renouveler(phrase, avance = () => {}) {
-    this.exiger()
-    await this.secours(phrase)
+  changerPhrase(ancienne, neuve) {
     return this.chacun(async () => {
-      const ici = `${this.racine}.nouveau`, avant = `${this.racine}.ancien`
-      await rm(ici, { recursive: true, force: true })
-      const neuf = new Coffre(ici, { travail: this.travail })
-      await mkdir(neuf.chemin('documents'), { recursive: true, mode: 0o700 })
-      neuf.mots = enMots(nouvelleCle())
-      neuf.index = { ...structuredClone(this.index), documents: [], effaces: [], feuille: null }
-      neuf.surDisque = null
-      const tous = this.index.documents
-      for (const [i, d] of tous.entries()) {
-        avance(`Document ${i + 1} sur ${tous.length}`)
-        const { octets } = await this.lire(d.id), depose = await neuf.deposer(fiche(d), octets.length, [octets])
-        if (depose.sha256 !== d.sha256) throw new Error('Un document ne s’est pas recopié à l’identique.')
-        neuf.index.documents.push({ ...structuredClone(d), fichier: depose.fichier })
-      }
-      neuf.noter('Clé changée, tout a été rechiffré')
-      await ecrireFichier(neuf.chemin('LISEZ-MOI.txt'), LISEZ_MOI)
-      await neuf.ecrireIndex()
-      await neuf.ecrireCle(phrase)
-      avance('Relecture')
-      for (const d of neuf.index.documents) await neuf.lire(d.id)
-      await rename(this.racine, avant)
-      await rename(ici, this.racine)
-      await rm(avant, { recursive: true, force: true })
-      Object.assign(this, { mots: neuf.mots, index: neuf.index, surDisque: neuf.surDisque, alertes: {} })
-      await this.comparerMemoire()
-      if (this.memoire) await ecrireJSON(this.memoire, { cree: this.index.cree, version: this.index.version, date: this.index.ecrit }).catch(() => {})
+      exigerTiree(neuve)
+      await this.exigerPhrase(ancienne)
+      await this.ecrireCle(neuve)
+      // La phrase est changée, et c'est cela qu'il faut dire, même si le journal n'a pas pu l'écrire.
+      await this.appliquer(() => this.noter('Phrase changée')).catch(sansPlace)
+    })
+  }
+
+  /**
+   * Une nouvelle clé : tout est rechiffré dans un coffre neuf, relu, puis mis à la place de l'autre. L'ancienne feuille
+   * de secours n'ouvre plus rien ici (mais toujours les anciennes sauvegardes). `neuve` : une autre phrase, si quelqu'un
+   * a pu voir celle d'aujourd'hui.
+   */
+  renouveler(phrase, neuve = null, avance = () => {}) {
+    return this.chacun(async () => {
+      if (neuve) exigerTiree(neuve)
+      await this.exigerPhrase(phrase)
+      if ((await lstat(this.racine)).isSymbolicLink()) throw dire('Le dossier « Coffre » est un lien vers un autre endroit : remettez le vrai dossier à sa place avant de changer la clé.')
+      const ici = aCote(this.racine, PREPARE), la = aCote(this.racine, REMPLACE), tous = this.index.documents
+      for (const x of [ici, la]) { await retirer(x); if (await existe(x)) throw dire(`Un dossier « ${basename(x)} » gêne, à côté du coffre : déplacez-le.`) }
+      const { bavail, bsize } = await statfs(dirname(this.racine)), besoin = tous.reduce((t, d) => t + d.taille, 0) * 1.15 + 50 * 1024 ** 2
+      if (bavail * bsize < besoin) throw dire(`Il faut ${Math.ceil(besoin / 1024 ** 3 * 10) / 10} Go libres pour tout rechiffrer à côté.`, 'place')
+      const neuf = new Coffre(ici, { travail: this.travail }), date = maintenant()
+      this.renouvelle = true
+      neuf.poursuivre = () => this.poursuivre()
+      try {
+        await mkdir(neuf.chemin('documents'), { recursive: true, mode: 0o700 })
+        await ecrireFichier(neuf.chemin(MARQUE), `${date}\n`)
+        await ecrireFichier(neuf.chemin('LISEZ-MOI.txt'), LISEZ_MOI)
+        Object.assign(neuf, { mots: enMots(nouvelleCle()), index: { ...structuredClone(this.index), documents: [], effaces: [], feuille: null }, surDisque: null })
+        for (const [i, d] of tous.entries()) {
+          avance(`Document ${i + 1} sur ${tous.length}`)
+          const depose = await neuf.deposer(fiche(d), d.taille, this.morceaux(d))
+          if (depose.sha256 !== d.sha256) throw new Error('Un document ne s’est pas recopié à l’identique.')
+          neuf.index.documents.push({ ...structuredClone(d), fichier: depose.fichier })
+        }
+        // Ce qui ne s'ouvre pas avec cette clé n'est pas à nous : il suit, tel quel.
+        for (const f of this.alertes.illisibles ?? []) if ((await lstat(this.chemin('documents', f)).catch(() => null))?.isFile()) await copyFile(this.chemin('documents', f), neuf.chemin('documents', f))
+        avance('Relecture')
+        neuf.noter('Clé changée, tout a été rechiffré')
+        await neuf.ecrireIndex()
+        await neuf.ecrireCle(neuve ?? phrase)
+        const relu = new Coffre(ici, { travail: this.travail })
+        if ((await relu.lireIndex(await relu.motsAvec(neuve ?? phrase), true)).index.documents.length !== tous.length) throw new Error('Le nouveau coffre ne se relit pas.')
+        this.poursuivre()
+        await ecrireFichier(this.chemin(MARQUE), `${date}\n`)
+        await rename(this.racine, la)
+        await rename(ici, this.racine).catch(async (e) => { await rename(la, this.racine); throw e })
+      } catch (e) {
+        for (const x of [ici, this.chemin(MARQUE)]) await rm(x, { recursive: true, force: true }).catch(() => {})
+        return enClair(e)
+      } finally { this.renouvelle = this.arrete = false }
+      const { illisibles } = this.alertes
+      Object.assign(this, { mots: neuf.mots, index: neuf.index, surDisque: neuf.surDisque, alertes: illisibles ? { illisibles } : {} })
+      await rm(this.chemin(MARQUE), { force: true }).catch(() => {})
+      await retirer(la).catch(() => {})
+      await this.retenir()
       return { mots: this.mots }
     })
   }
@@ -435,7 +621,7 @@ export class Coffre {
     this.exiger()
     if (!(await Coffre.existe(racine))) throw dire('Il n’y a pas de coffre dans ce dossier : choisissez celui qui s’appelle « Coffre ».')
     const autre = new Coffre(racine, { travail: this.travail }), mots = phrase === null ? this.mots : await autre.motsAvec(phrase)
-    const { index } = await autre.lireIndex(mots).catch((e) => { throw e.code === 'mots' && phrase === null ? dire('Ce coffre a une autre clé.', 'phrase') : e })
+    const { index } = await autre.lireIndex(mots, phrase !== null).catch((e) => { throw e.code === 'mots' && phrase === null ? dire('Ce coffre a une autre clé.', 'phrase') : e })
     return Object.assign(autre, { mots, index })
   }
   /** Ce qu'il contient et qui n'est plus ici : [{ id, nom, dossier, taille, ajoute }]. */
@@ -448,25 +634,34 @@ export class Coffre {
     const autre = await this.ancien(racine, phrase)
     let n = 0
     for (const id of ids) {
-      const d = autre.trouver(id), { octets } = await autre.lire(id)
-      if (!(await this.ajouter({ nom: d.nom, octets, type: d.type, dossier: d.dossier, note: d.note, expire: d.expire })).deja) n++
+      const d = autre.trouver(id)
+      if (!(await this.ajouter({ nom: d.nom, flux: autre.morceaux(d), taille: d.taille, type: d.type, dossier: d.dossier, note: d.note, expire: d.expire })).deja) n++
     }
     return n
   }
 
-  /** Relit tout, document par document. */
+  /** Relit tout, document par document : entre deux, le reste peut passer. */
   async verifier(avance = () => {}) {
     this.exiger()
-    const abimes = [], tous = this.index.documents
-    for (const [i, d] of tous.entries()) {
+    const abimes = [], tous = [...this.index.documents]
+    for (const [i, { id }] of tous.entries()) {
       avance(`Document ${i + 1} sur ${tous.length}`)
-      try { await this.lire(d.id) } catch (e) { abimes.push({ id: d.id, nom: d.nom, dit: e.message }) }
+      await this.chacun(async () => {
+        this.exiger()
+        const d = this.index.documents.find((x) => x.id === id), dit = d && await this.souci(d)
+        if (dit) abimes.push({ id, nom: d.nom, dit })
+      })
     }
     await this.changer((index) => { index.verifie = { date: maintenant(), abimes: abimes.length }; this.noter(abimes.length ? `Vérifié : ${abimes.length} abîmé(s)` : 'Vérifié : tout se relit') })
     return { documents: tous.length, abimes }
   }
 }
 
+const listeVide = () => ({ coffre: 1, version: 0, precedent: '', cree: maintenant(), documents: [], effaces: [], journal: [] })
+/** Ce qui vient d'être fait est fait, même si le journal n'a pas trouvé de place pour le dire. */
+const sansPlace = (e) => { if (!PANNES[e.code]) throw e }
+/** Le nom de la version d'avant : « Codes (avant).txt ». */
+const avant = (nom) => { const x = extname(nom); return `${nom.slice(0, nom.length - x.length)} (avant)${x}` }
 const simple = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 /** De quoi chercher dans un document, sans garder son texte deux fois : ses mots, chacun une seule fois. */
 const motsDistincts = (t) => [...new Set(simple(t).split(/\s+/).map((m) => m.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter((m) => m && m.length < 60))].join(' ').slice(0, 12000)
@@ -475,7 +670,5 @@ function fiche({ id, nom, type, dossier, note, expire, ajoute, modifie }) {
   const n = nomPropre(nom)
   return { id, nom: n, type: type === 'text/plain' ? type : typeDe(n), dossier: texte(dossier, 60).trim(), note: texte(note, 4000), expire: jourPropre(expire), ajoute, modifie: modifie ?? ajoute }
 }
-function exigerSolide(phrase) {
-  const bits = solidite(phrase)
-  if (bits < SOLIDE) throw dire(`Cette phrase n’est pas assez solide (environ ${bits} bits, il en faut ${SOLIDE}). Prenez celle qu’Établi propose, ou allongez-la : une douzaine de mots au moins, qui ne se suivent nulle part ailleurs.`, 'faible')
-}
+/** Une phrase se tire, elle ne s'invente pas : tout le reste ne vaut que ce qu'elle vaut. */
+function exigerTiree(phrase) { if (!estTiree(phrase)) throw dire('Il faut une phrase de huit mots tirés au hasard : prenez celle qu’Établi propose.', 'faible') }

@@ -4,17 +4,13 @@ import { confirmer, message, saisir, tenter } from '../commun/dialogue.js'
 import { $, $$, attendre, boutons, html, pluriel, poser } from '../commun/html.js'
 import { enregistrerTout, ouvrirDocument } from './document.js'
 import { demander, gardien, le, poids, visionneuse } from './liens.js'
+import { MONTRER, QUATRE, champ, retapee, tirage } from './phrase.js'
 import { securite } from './securite.js'
 import { feuilleDeSecours, mots24 } from './secours.js'
 
 const vue = $('#vue'), barre = $('#barre')
 let infos = { delai: 5, motif: '' }, etat = null, docs = [], filtre = { demande: '', dossier: null, corbeille: false }
 
-// ---------- la phrase ----------
-/** Un champ de phrase, qu'on peut montrer. */
-const champ = (nom, libelle, aide = '') => html`<label class="as-champ"><span class="as-champ__libelle">${libelle}</span><input class="as-champ__saisie" name="${nom}" type="password" required autocomplete="off" autocapitalize="off" spellcheck="false">${aide && html`<span class="as-champ__aide">${aide}</span>`}</label>`
-const MONTRER = html`<label class="as-case" style="font-size:14.5px"><input type="checkbox" data-montrer>Montrer ce que j’écris</label>`
-vue.addEventListener('change', (e) => { if (e.target.matches('[data-montrer]')) for (const c of $$('input[type=password], input[data-secret]', e.target.closest('form'))) { c.dataset.secret = ''; c.type = e.target.checked ? 'text' : 'password' } })
 /** Lance une opération lente depuis un formulaire : tout s'éteint, l'état dit ce qui se passe. */
 const lentement = (f, texte, action) => async (e) => {
   e.preventDefault()
@@ -36,7 +32,7 @@ function seuil() {
   poser(vue, html`<section class="co-seuil">
     <div><p class="as-surtitre as-surtitre--ecran">Verrouillé</p><h1 class="as-titre as-titre--ecran">Coffre</h1></div>
     ${infos.motif && html`<p>${infos.motif}</p>`}
-    <form autocomplete="off">${champ('phrase', 'Votre phrase', 'Les quatre premières lettres de chaque mot suffisent.')}${MONTRER}
+    <form autocomplete="off">${champ('phrase', 'Votre phrase', QUATRE)}${MONTRER}
       <div class="et-actions"><button class="as-bouton" type="submit">Ouvrir</button><button class="et-lien et-lien--doux" type="button" data-faire="secours">Phrase oubliée</button></div>
       <p class="co-etat" role="status"></p></form></section>`)
   const f = $('form', vue)
@@ -44,24 +40,25 @@ function seuil() {
   $('input', f).focus()
 }
 
-function avecLaFeuille() {
+async function avecLaFeuille() {
   poser(vue, html`<section class="co-seuil">
     <div><p class="as-surtitre as-surtitre--ecran">Verrouillé</p><h1 class="as-titre as-titre--ecran">Feuille de secours</h1></div>
-    <p>Tapez les 24 mots de la feuille, dans l’ordre, puis choisissez une nouvelle phrase. Si vous l’avez faite en deux moitiés, il faut les deux.</p>
     <form autocomplete="off">
-      <label class="as-champ"><span class="as-champ__libelle">Les 24 mots</span><textarea class="as-champ__saisie" name="mots" rows="4" required spellcheck="false"></textarea></label>
-      <details class="at-bloc" style="border:0"><summary class="et-lien">J’ai deux moitiés</summary><label class="as-champ" style="margin-top:var(--px-3)"><span class="as-champ__libelle">Les 24 mots de l’autre moitié</span><textarea class="as-champ__saisie" name="autre" rows="4" spellcheck="false"></textarea></label></details>
-      ${champ('phrase', 'Nouvelle phrase')}${champ('encore', 'La même, une seconde fois')}${MONTRER}
-      <p><button class="et-lien" type="button" data-faire="proposer">En proposer une</button> <code id="proposee"></code></p>
+      <p>Tapez les 24 mots de la feuille, dans l’ordre. Si vous l’avez faite en deux moitiés, il faut les deux.</p>
+      <label class="as-champ"><span class="as-champ__libelle">Les 24 mots</span><textarea class="as-champ__saisie" name="mots" rows="4" required autocomplete="off" spellcheck="false"></textarea></label>
+      <details class="at-bloc" style="border:0"><summary class="et-lien">J’ai deux moitiés</summary><label class="as-champ" style="margin-top:var(--px-3)"><span class="as-champ__libelle">Les 24 mots de l’autre moitié</span><textarea class="as-champ__saisie" name="autre" rows="4" autocomplete="off" spellcheck="false"></textarea></label></details>
+      <p>Voici votre nouvelle phrase : elle remplace celle qui est oubliée. Écrivez-la sur un papier, le temps de la retenir.</p>
+      ${await tirage()}
       <div class="et-actions"><button class="as-bouton" type="submit">Ouvrir</button><button class="et-lien et-lien--doux" type="button" data-faire="seuil">Revenir</button></div>
       <p class="co-etat" role="status"></p></form></section>`)
   const f = $('form', vue)
-  f.addEventListener('submit', lentement(f, 'Ouverture…', async ({ mots, autre, phrase, encore }) => {
-    if (phrase !== encore) throw new Error('Les deux phrases ne sont pas les mêmes.')
+  f.addEventListener('submit', lentement(f, 'Ouverture…', async ({ mots, autre }) => {
+    const phrase = await retapee(f)
     etat = await gardien('ouvrirAvecMots', autre.trim() ? await gardien('recoller', mots, autre) : mots, phrase)
     await bureau()
     message('Le coffre est ouvert, et votre phrase est changée')
   }))
+  $('[name=mots]', f).focus()
 }
 
 // ---------- créer ----------
@@ -76,25 +73,14 @@ function accueillir() {
       <li>Personne ne peut le rouvrir à votre place. Vous aurez une feuille de secours à garder en lieu sûr.</li></ul>
     <p><button class="as-bouton" type="button" data-faire="commencer">Créer le coffre</button></p></section>`)
 }
-const AIDE = 'Une douzaine de mots au moins, qui ne se suivent nulle part ailleurs : ni citation, ni chanson, ni proverbe.'
 async function choisirPhrase() {
-  const proposee = await gardien('proposer')
   poser(vue, html`<section class="co-seuil">
     <div><p class="as-surtitre as-surtitre--ecran">Étape 1 sur 2</p><h1 class="as-titre as-titre--ecran">Votre phrase</h1></div>
     <p>Huit mots tirés au hasard : même un très gros ordinateur ne les devinera pas. Écrivez-les sur un papier, le temps de les retenir.</p>
-    ${mots24(proposee)}
-    <p class="et-actions"><button class="et-lien" type="button" data-faire="commencer">D’autres mots</button><button class="et-lien et-lien--doux" type="button" data-faire="la-mienne">Écrire la mienne</button></p>
-    <form autocomplete="off"><div id="mienne" hidden><label class="as-champ"><span class="as-champ__libelle">Votre propre phrase</span><input class="as-champ__saisie" name="mienne" type="text" autocomplete="off" spellcheck="false"><span class="as-champ__aide co-jauge" id="jauge">${AIDE}</span></label></div>
-      ${champ('phrase', 'Retapez-la, pour vérifier que vous l’avez', 'Les quatre premières lettres de chaque mot suffisent.')}${MONTRER}
+    <form autocomplete="off">${await tirage()}
       <div class="et-actions"><button class="as-bouton" type="submit">Continuer</button></div><p class="co-etat" role="status"></p></form></section>`)
-  const f = $('form', vue), mienne = $('[name=mienne]', f)
-  mienne.addEventListener('input', attendre(async () => { const b = await gardien('solidite', mienne.value), jauge = $('#jauge'); if (jauge) jauge.textContent = !mienne.value.trim() ? AIDE : b >= 80 ? `Assez solide (environ ${b} bits).` : `Pas encore assez solide : environ ${b} bits, il en faut 80.` }, 250))
-  f.addEventListener('submit', lentement(f, 'Création du coffre…', async ({ phrase }) => {
-    const voulue = mienne.closest('[hidden]') ? proposee : mienne.value
-    if (!await gardien('memePhrase', phrase, voulue)) throw new Error('Ce n’est pas la même phrase.')
-    const { mots } = await gardien('creer', voulue)
-    await secourir(mots)
-  }))
+  const f = $('form', vue)
+  f.addEventListener('submit', lentement(f, 'Création du coffre…', async () => { const { mots } = await gardien('creer', await retapee(f)); await secourir(mots) }))
   $('[name=phrase]', f).focus()
 }
 /** La feuille de secours, tout de suite : sans elle, une phrase oubliée est un coffre perdu. */
@@ -102,7 +88,7 @@ async function secourir(mots) {
   const liste = mots.split('-'), rangs = [3, 11, 19].map((n) => n + Math.floor(Math.random() * 5))
   poser(vue, html`<section class="co-seuil">
     <div><p class="as-surtitre as-surtitre--ecran">Étape 2 sur 2</p><h1 class="as-titre as-titre--ecran">Feuille de secours</h1></div>
-    <p><b>Ces 24 mots ouvrent le coffre si vous oubliez votre phrase.</b> Imprimez-les, ou recopiez-les à la main. Gardez la feuille loin de l’ordinateur, là où vous gardez vos papiers importants. Pas de photo : elle partirait dans un nuage.</p>
+    <p><b>Ces 24 mots ouvrent le coffre si vous oubliez votre phrase.</b> Imprimez-les, ou recopiez-les à la main, ce qui ne laisse rien dans l’imprimante. Gardez la feuille loin de l’ordinateur, là où vous gardez vos papiers importants. Pas de photo : elle partirait dans un nuage.</p>
     ${mots24(mots)}
     <p class="et-actions"><button class="as-bouton as-bouton--ouvert" type="button" data-faire="imprimer">Imprimer la feuille</button></p>
     <form autocomplete="off"><p>Pour vérifier la feuille, tapez trois de ses mots.</p>
@@ -124,7 +110,7 @@ async function bureau() {
   etat = await gardien('etat')
   poser(barre, html`<button class="as-bouton as-bouton--petit" type="button" data-faire="ajouter">Ajouter des fichiers</button><button class="as-bouton as-bouton--ouvert as-bouton--petit" type="button" data-faire="note">Écrire une note</button><button class="et-lien" type="button" data-faire="securite">Sécurité</button><button class="et-lien" type="button" data-faire="verrouiller">Verrouiller</button>`)
   poser(vue, html`<h1 class="as-masque">Coffre</h1><div class="co-alertes" id="alertes"></div>
-    <div class="co-outils"><label class="as-masque" for="cq">Chercher dans le coffre</label><input class="as-champ__saisie" id="cq" type="search" placeholder="Un nom, un mot du document…" value="${filtre.demande}"><div class="et-choix" id="dossiers" role="group" aria-label="Dossiers"></div></div>
+    <div class="co-outils"><label class="as-masque" for="cq">Chercher dans le coffre</label><input class="as-champ__saisie" id="cq" type="search" autocomplete="off" placeholder="Un nom, un mot du document…" value="${filtre.demande}"><div class="et-choix" id="dossiers" role="group" aria-label="Dossiers"></div></div>
     <div id="liste"></div><div class="co-pied" id="pied"></div>`)
   $('#cq').addEventListener('input', attendre(() => { filtre.demande = $('#cq').value; rafraichir() }, 120))
   await rafraichir()
@@ -152,12 +138,19 @@ function ligne(d) {
   return html`<li class="et-ligne" data-id="${d.id}"><button class="et-ligne__texte" type="button" data-faire="${filtre.corbeille ? 'reprendre' : 'ouvrir'}"><b>${d.nom}</b><span>${d.dossier && html`<span class="et-genre" style="display:inline">${d.dossier}</span> · `}${poids(d.taille)}${d.note && ` · ${d.note.split('\n')[0].slice(0, 80)}`}${d.manque && html` · <span class="co-proche">fichier manquant</span>`}</span></button>
     <div class="et-ligne__actions"><span class="et-ligne__date">${reste !== null && reste < 90 ? html`<span class="co-proche">${reste < 0 ? 'expiré' : reste === 0 ? 'expire aujourd’hui' : `expire dans ${reste} j`}</span>` : le(filtre.corbeille ? d.supprime : d.modifie)}</span>${filtre.corbeille && html`<button class="et-lien" type="button" data-faire="reprendre">Remettre</button><button class="et-lien et-lien--doux" type="button" data-faire="effacer">Effacer</button>`}</div></li>`
 }
+/** Ce coffre n'est pas tout à fait celui qu'Établi avait vu ici : pourquoi, et quoi en penser. */
+const DOUTES = {
+  cle: () => html`<b>Ce coffre n’a pas la clé de celui d’avant.</b> C’est normal si vous l’avez changée ailleurs, ou si vous reprenez un vieux coffre. Sinon, quelqu’un a pu le remplacer\u00a0: n’y rangez rien, et reprenez le vôtre dans une sauvegarde.`,
+  version: (d) => html`<b>Ce coffre est plus ancien que celui d’avant.</b> Celui qu’Établi avait vu ici était plus récent (${le(d.vu, { heure: true })}). C’est normal si vous venez de reprendre une sauvegarde. Sinon, quelqu’un a remis une vieille copie : vérifiez ce qui manque.`,
+  nombre: (d) => html`<b>Il manque des documents.</b> Il y en avait ${d.avait} la dernière fois, corbeille comprise ; il en reste ${d.a}, et la liste a disparu avec les autres. Reprenez-les dans une sauvegarde.`,
+}
 function alertes() {
   const a = etat.alertes, bientot = docs.filter((d) => d.expire && Date.parse(d.expire) - Date.now() < 60 * 864e5).sort((x, y) => (x.expire < y.expire ? -1 : 1))
   poser($('#alertes'), html`
     ${!etat.feuille && html`<div class="et-note et-note--appui"><p><b>La feuille de secours n’est pas faite.</b> Sans elle, une phrase oubliée est un coffre perdu. <button class="et-lien" type="button" data-faire="securite">La faire maintenant</button></p></div>`}
     ${bientot.length > 0 && html`<div class="et-note"><p><b>À renouveler :</b> ${bientot.slice(0, 5).map((d, i) => html`${i > 0 && ', '}${d.nom} (${Date.parse(d.expire) < Date.now() ? 'expiré' : 'expire'} ${le(d.expire)})`)}${bientot.length > 5 && ` et ${bientot.length - 5} de plus`}.</p></div>`}
-    ${a.ancien && html`<div class="et-note et-note--appui"><p><b>Ce coffre est plus ancien que celui d’avant.</b> Celui qu’Établi avait vu ici était plus récent (${le(a.ancien.vu, { heure: true })}). C’est normal si vous venez de reprendre une sauvegarde. Sinon, quelqu’un a remis une vieille copie : vérifiez ce qui manque.</p></div>`}
+    ${a.ecriture && html`<div class="et-note et-note--appui"><p><b>${a.ecriture}</b> Vos documents se lisent et peuvent sortir, mais rien de nouveau ne se range.</p></div>`}
+    ${a.doute && html`<div class="et-note et-note--appui"><p>${DOUTES[a.doute.quoi](a.doute)}</p><button class="et-lien" type="button" data-faire="admettre">C’est voulu</button></div>`}
     ${a.index && html`<div class="et-note"><p>${a.index}</p></div>`}
     ${a.retrouves && html`<div class="et-note"><p>${pluriel(a.retrouves, 'document retrouvé', 'documents retrouvés')} : ils n’étaient plus dans la liste.</p></div>`}
     ${a.manquent && html`<div class="et-note et-note--appui"><p><b>Il manque ${pluriel(a.manquent.length, 'fichier')} dans le dossier du coffre.</b> Reprenez-les dans une sauvegarde.</p></div>`}
@@ -176,38 +169,44 @@ const ajouter = tenter(async (liste) => {
   await rafraichir()
   if (rates.length) message(rates.length > 1 ? `${rates[0]} (et ${rates.length - 1} de plus)` : rates[0])
   else {
-    const deja = faits.filter((x) => x.deja).length
-    message(deja === faits.length ? 'Déjà dans le coffre' : `${pluriel(faits.length - deja, 'document ajouté', 'documents ajoutés')}. ${faits.length > 1 ? 'Les originaux sont' : 'L’original est'} encore en clair sur le disque.`,
-      [faits.length > 1 ? 'Les mettre à la corbeille' : 'Le mettre à la corbeille', tenter(async () => { const n = await demander('jeterOriginaux', faits.map((x) => x.chemin)); message(`${pluriel(n, 'original', 'originaux')} à la corbeille du bureau. Videz-la pour ${n > 1 ? 'les' : 'l’'}effacer.`) })])
+    const combien = (x) => faits.filter((y) => y[x]).length, deja = combien('deja'), repares = combien('repare'), neufs = faits.length - deja - repares
+    const quoi = [neufs && pluriel(neufs, 'document ajouté', 'documents ajoutés'), repares && pluriel(repares, 'fichier abîmé remplacé', 'fichiers abîmés remplacés'), deja && (deja === faits.length ? 'Déjà dans le coffre' : `${deja} déjà là`)].filter(Boolean).join(', ')
+    message(`${quoi}. ${faits.length > 1 ? 'Les originaux sont' : 'L’original est'} encore en clair sur le disque.`, [faits.length > 1 ? 'Les mettre à la corbeille' : 'Le mettre à la corbeille', tenter(() => jeterOriginaux(faits.map((x) => x.chemin)))])
   }
   lireLesTextes()
 })
+async function jeterOriginaux(chemins) {
+  const { jetes, restent } = await demander('jeterOriginaux', chemins)
+  message([jetes && `${pluriel(jetes, 'original', 'originaux')} à la corbeille du bureau. Videz-la pour ${jetes > 1 ? 'les ' : 'l’'}effacer.`, restent && `${restent > 1 ? `${restent} originaux n’ont` : 'L’original n’a'} pas pu y aller, et ${restent > 1 ? 'sont restés où ils étaient : supprimez-les' : 'est resté où il était : supprimez-le'} vous-même.`].filter(Boolean).join(' '))
+}
 
-/** Les mots des PDF, pour la recherche : lus un par un, dans la visionneuse, et gardés dans la liste chiffrée. */
+/** Les mots des PDF, pour la recherche : lus un par un, chacun dans son propre cadre, et gardés dans la liste chiffrée. */
 let lecture = false
+const passes = new Set() // abîmés : la vérification les dira, la lecture passe
 async function lireLesTextes() {
   if (lecture) return
   lecture = true
-  let v = null
   try {
     for (;;) {
-      const d = docs.find((x) => !x.lu && !x.manque && x.type === 'application/pdf' && x.taille < 40 * 1024 * 1024)
+      const d = docs.find((x) => !x.lu && !x.manque && !passes.has(x.id) && x.type === 'application/pdf' && x.taille < 40 * 1024 * 1024)
       if (!d || !$('#liste')) break
-      v ??= visionneuse(document.body, { cache: true })
-      const { octets, nom, type } = await gardien('lire', d.id)
-      const { texte } = await v.demander({ sorte: 'lire', id: d.id, octets, nom, type }, 'lu')
-      await gardien('modifier', d.id, { texte })
+      let lu
+      try { lu = await gardien('lire', d.id) } catch (e) { if (e.code !== 'abime' && e.code !== 'manque') throw e; passes.add(d.id); continue }
+      const v = visionneuse(document.body, { cache: true }), rien = { texte: '' }
+      let r = rien
+      // Un PDF qui n'en finit pas est laissé au bout d'une minute : il ne retarde pas les autres.
+      try { r = await Promise.race([v.demander({ sorte: 'lire', id: d.id, ...lu }, 'lu'), new Promise((ok) => { setTimeout(ok, 60000, rien) })]) } finally { v.retirer() }
+      await gardien('modifier', d.id, { texte: r.texte })
       d.lu = true
     }
-  } catch { /* verrouillé entre-temps, ou un PDF qui résiste : la prochaine ouverture reprendra */ } finally { v?.retirer(); lecture = false }
+  } catch { /* verrouillé entre-temps : la prochaine ouverture reprendra */ } finally { lecture = false }
 }
 
 const idDe = (b) => b.closest('[data-id]').dataset.id
 boutons(document.body, {
   commencer: tenter(choisirPhrase),
-  seuil, secours: avecLaFeuille,
-  proposer: tenter(async () => { $('#proposee').textContent = await gardien('proposer') }),
-  'la-mienne': () => { $('#mienne').hidden = false; $('[name=mienne]').focus() },
+  seuil, secours: tenter(avecLaFeuille),
+  admettre: tenter(async () => { await gardien('admettre'); await rafraichir() }),
   imprimer: () => actionsSecours.imprimer(),
   'plus-tard': tenter(bureau),
   ajouter: tenter(async () => ajouter(await demander('choisir'))),
@@ -236,7 +235,7 @@ addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.class
 addEventListener('drop', tenter(async (e) => {
   e.preventDefault()
   document.body.classList.remove('co-survol')
-  if (etat && $('#liste')) await ajouter(await demander('deposes', window.coffre.chemins(e.dataTransfer.files)))
+  if (etat && $('#liste') && !$('dialog[open]')) await ajouter(await demander('deposes', window.coffre.chemins(e.dataTransfer.files)))
 }))
 window.coffre.surMessage((t) => message(t))
 window.coffre.avant(() => enregistrerTout())

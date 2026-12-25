@@ -57,7 +57,7 @@ export async function monter(vue, parametre) {
     const { docs, suivi, pages, sauvegardes } = donnees, l = places()
     return html`
       ${maj && html`<div class="et-note" style="margin-bottom:var(--px-6)"><p><b>Une nouvelle version d’Établi est disponible.</b> Dans un terminal : <code>${maj.commande}</code> <button class="et-lien" type="button" data-faire="copier" data-texte="${maj.commande}">Copier</button></p></div>`}
-      ${!edition && !sauvegardes.suspendues && sauvegardes.retard.length > 0 && html`<div class="et-note et-note--appui" style="margin-bottom:var(--px-6)"><p><b>${sauvegardes.retard.length > 1 ? `${sauvegardes.retard.length} sauvegardes à regarder.` : `Une sauvegarde à regarder : ${sauvegardes.retard[0].nom}.`}</b> ${sauvegardes.retard[0].dit} <a class="et-lien" href="#sauvegardes">Voir</a></p></div>`}
+      ${!edition && !sauvegardes.suspendues && sauvegardes.retard.length > 0 && html`<div class="et-note et-note--appui" style="margin-bottom:var(--px-6)"><p><b>${sauvegardes.retard[0].id === null ? 'Les sauvegardes ne se font plus.' : sauvegardes.retard.length > 1 ? `${sauvegardes.retard.length} sauvegardes à regarder.` : `Une sauvegarde à regarder : ${sauvegardes.retard[0].nom}.`}</b> ${sauvegardes.retard[0].dit} <a class="et-lien" href="#sauvegardes">Voir</a></p></div>`}
       ${!edition && !docs.length && !suivi.candidatures.length && !pages.length && html`<div class="et-note et-note--appui" style="margin-bottom:var(--px-8)">
         <h2 class="et-rubrique" style="margin:0">Commencez par reprendre ce que vous avez</h2>
         <p>Établi cherche vos anciens outils HTML, leurs exports et vos PDF dans Téléchargements, Documents et Bureau. Il vous montre ce qu’il a trouvé, et ne touche pas aux fichiers d’origine.</p>

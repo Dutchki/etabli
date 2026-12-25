@@ -32,7 +32,7 @@ Un changement poussé sur `main` est publié : essais, paquet, dépôt apt. La v
 | `interface/commun/` | `html.js` (gabarits protégés), `api.js`, `dialogue.js`, `atelier.js` (enregistrement et PDF d'un document), `fusion.js` (réunir deux changements faits en même temps), les styles |
 | `interface/outils/<outil>/` | Un outil. `resume.js` et `modele.js` n'affichent rien : le processus principal et les essais s'en servent aussi |
 | `interface/outils/pdf/` | L'atelier PDF. `donnees.js` et `objets.js` marchent sans écran ; `travail.js` est l'ouvrier, `moteur.js` parle à PDF.js, `fabrique.js` va du plan au fichier |
-| `interface/coffre/` | La fenêtre du coffre (`etabli://coffre/`) et sa visionneuse (`etabli://visionneuse/`), dans une session à part |
+| `interface/coffre/` | La fenêtre du coffre (`etabli://coffre/`) et sa visionneuse, une par document, à une adresse au hasard (`etabli://v…/`), dans une session à part |
 | `interface/sauvegardes/` | L'écran des sauvegardes |
 | `interface/moteur-pdf/` | PDF.js et pdf-lib, copiés par `npm run pdf` |
 | `interface/asalas/` | Copie du système ASALAS. Ne rien y modifier : le changer dans son dépôt, puis `npm run asalas` |
@@ -50,6 +50,8 @@ Un changement poussé sur `main` est publié : essais, paquet, dépôt apt. La v
 - **L'interface suit ASALAS** : jetons sémantiques, classes `as-`, préfixes `et-` (partagé), `at-` (atelier), `ca-`, `co-`, `cv-`, `im-`, `pa-`, `pd-`, `ou-`, `sa-`, `fe-` (feuille de secours). Ni dégradé, ni flou, ni icône ; ombre et arrondi par leurs jetons. Vouvoiement, impératif, pas de point d'exclamation. Vérifier le jour et la nuit : `essais/parcours/ecrans.test.mjs` mesure les contrastes.
 - **Un PDF est du papier** : `.pd-cadre` reste blanc la nuit. Ce qui se pose dessus se dessine une seule fois (`poses.js`), pour l'écran et pour le fichier. Comparer la sortie dans deux lecteurs, PDFium et Poppler.
 - **Le coffre ne parle qu'à sa fenêtre.** Aucune action d'`actions.js`, aucun outil du connecteur ne lit ce qu'il contient : le reste d'Établi sait s'il existe et s'il est ouvert, rien d'autre. Pas de nom de document dans une erreur, un titre de fenêtre ou un journal du système. Rien en clair sur le disque, même un instant. Le format est décrit dans `docs/coffre.md` : un coffre d'hier s'ouvre toujours, et l'outil `age` aussi doit l'ouvrir (essayé).
+- **Dans le coffre, une chose à la fois.** Ce qui change passe par `chacun` ; ce qui a déjà son tour passe par `appliquer`. Un document est relu avant d'être dit rangé, un fichier qui s'ouvre n'est jamais effacé sans qu'on l'ait demandé, et une ouverture qui échoue rend la clé.
+- **Une sauvegarde ne se dit à jour que si c'est prouvé.** L'empreinte du dossier est notée avant de commencer ; une faute reste jusqu'à une vérification réussie. Une erreur nouvelle a son code (`PATIENCE`, `SANS_VERDICT` dans `passage.js`), et une phrase qui peut citer un fichier ne va pas dans le journal du système.
 - **Une sauvegarde ne supprime rien, nulle part**, et rien n'est restauré par-dessus un fichier. La clé reste dans les réglages, jamais dans le dossier sauvegardé, un journal ou une erreur. Un endroit nouveau a sa restauration d'essai. `essais/sauvegardes-ailleurs.test.mjs` les essaie avec un vrai serveur SSH et un faux Proton Drive.
 - **Une page ajoutée est étrangère** : sa session, son adresse `page://<id>/`, aucun accès à Établi. Une demande nouvelle passe par `pont/page.cjs`, et par une vérification dans `fenetres.js`.
 

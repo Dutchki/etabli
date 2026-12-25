@@ -3,6 +3,7 @@
 
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { hostname } from 'node:os'
 import { join } from 'node:path'
 
 const dire = (message, code, plus = {}) => Object.assign(new Error(message), { code, ...plus })
@@ -17,7 +18,10 @@ const ERREURS = [
   [/Is there a repository at the following location|unable to open config file|repository does not exist/i, 'vide', 'Il n’y a pas de sauvegarde à cet endroit.'],
   [/already locked/i, 'occupe', 'Une autre sauvegarde est en cours à cet endroit.'],
   [/read-only file system/i, 'lecture', 'Cet endroit est en lecture seule.'],
+  [/repository contains errors|ciphertext verification failed|does not match (id|hash)|hash (mismatch|does not match)|invalid data returned/i, 'abime', 'Cette sauvegarde est abîmée : restic y trouve des erreurs.'],
 ]
+/** Aucun passage ne dure une journée : au-delà, c'est que quelque chose ne répond plus. */
+const LIMITE = 12 * 3600 * 1000
 export function traduire(sortie, code) {
   // rclone signale à chaque fois qu'il n'a pas de configuration : c'est voulu.
   // Depuis la 0.17, restic dit aussi ses erreurs en JSON : on n'en garde que la phrase.
@@ -41,33 +45,38 @@ export class Depot {
   constructor({ adresse, options = [], cle, cache }) { Object.assign(this, { adresse, options, cle, cache }) }
   get local() { return !this.adresse.startsWith('rclone:') }
 
-  /** Lance restic. Rend ses lignes JSON ; `avance` les reçoit à mesure. */
+  /** Lance restic. Rend ses lignes JSON (`avance` les reçoit à mesure), et tout ce qu'il a dit d'un bloc. */
   lancer(commande, args = [], { dossier, avance, codes = [0] } = {}) {
     return new Promise((ok, ko) => {
       const p = spawn(PROGRAMME, ['-r', this.adresse, ...this.options.flatMap((o) => ['-o', enCsv(o)]), '--cache-dir', join(this.cache, 'restic'), '--json', commande, ...args], {
         cwd: dossier, stdio: ['ignore', 'pipe', 'pipe'],
         env: { PATH: process.env.PATH, HOME: process.env.HOME, LANG: 'C.UTF-8', TMPDIR: process.env.TMPDIR ?? '/tmp', RESTIC_PASSWORD: this.cle, RESTIC_PROGRESS_FPS: '2' },
       })
-      const lignes = []
-      let reste = '', erreurs = ''
+      const lignes = [], trop = setTimeout(() => p.kill(), LIMITE)
+      let reste = '', erreurs = '', texte = ''
       p.stdout.setEncoding('utf8').on('data', (t) => {
+        if (texte.length < 1e5) texte += t
         const l = (reste + t).split('\n')
         reste = l.pop()
         for (const x of l) lire(x)
       })
       const lire = (x) => { if (!x.trim()) return; let v; try { v = JSON.parse(x) } catch { return }; if (v?.message_type === 'status') avance?.(v); else lignes.push(v) }
       p.stderr.setEncoding('utf8').on('data', (t) => { erreurs = (erreurs + t).slice(-20000) })
-      p.on('error', (e) => ko(e.code === 'ENOENT' ? dire('restic n’est pas installé : sudo apt install restic', 'restic') : e))
-      p.on('close', (code) => { lire(reste); if (codes.includes(code)) ok({ code, lignes }); else ko(traduire(`${erreurs}\n${lignes.map((x) => x?.message ?? '').join('\n')}`, code)) })
+      p.on('error', (e) => { clearTimeout(trop); ko(e.code === 'ENOENT' ? dire('restic n’est pas installé : sudo apt install restic', 'restic') : e) })
+      p.on('close', (code) => { clearTimeout(trop); lire(reste); if (codes.includes(code)) ok({ code, lignes, texte }); else if (code === null) ko(dire('Cet endroit ne répond plus.', 'absent')); else ko(traduire(`${erreurs}\n${lignes.map((x) => x?.message ?? '').join('\n')}`, code)) })
     })
   }
 
   // Lire ne pose pas de verrou : rien n'est jamais supprimé d'un dépôt, et un disque en lecture seule se relit ainsi.
 
-  /** L'identité du dépôt, s'il y en a un et que cette clé l'ouvre ; null s'il n'y en a pas. */
+  /** L'identité du dépôt, s'il y en a un et que cette clé l'ouvre ; null s'il n'y en a pas. Deux dépôts n'ont jamais la même. */
   async identite() {
     if (this.local && !existsSync(join(this.adresse, 'config'))) return null
-    try { return (await this.lancer('cat', ['config', '--no-lock'])).lignes.find((x) => x?.id)?.id ?? '?' } catch (e) { if (e.code === 'vide') return null; throw e }
+    let id
+    // restic écrit cette réponse-ci sur plusieurs lignes.
+    try { id = JSON.parse((await this.lancer('cat', ['config', '--no-lock'])).texte).id } catch (e) { if (e.code === 'vide') return null; throw e }
+    if (!/^[0-9a-f]{64}$/.test(id)) throw dire('restic n’a pas dit quelle est cette sauvegarde.', 'autre')
+    return id
   }
   async creer() { await this.lancer('init') }
   /** Un verrou laissé par un passage coupé net s'en va ; ceux des autres restent. */
@@ -75,23 +84,23 @@ export class Depot {
 
   /** Sauvegarde `nom`, un dossier de `dossier`. `incomplet` : des fichiers n'ont pas pu être lus. */
   async sauvegarder(dossier, nom, avance) {
-    const { code, lignes } = await this.lancer('backup', ['--ignore-ctime', '--host', 'etabli', nom], { dossier, avance, codes: [0, 3] })
+    const { code, lignes } = await this.lancer('backup', ['--ignore-ctime', '--host', hostname(), nom], { dossier, avance, codes: [0, 3] })
     const s = lignes.find((x) => x.message_type === 'summary')
     if (!s?.snapshot_id) throw dire('restic n’a pas dit ce qu’il a sauvegardé.', 'autre')
     return { version: s.snapshot_id, ajoute: s.data_added_packed ?? s.data_added ?? 0, fichiers: s.total_files_processed, incomplet: code === 3 }
   }
-  /** Les versions, de la plus récente à la plus ancienne. */
+  /** Les versions, de la plus récente à la plus ancienne, et l'ordinateur d'où chacune vient. */
   async versions() {
     const { lignes } = await this.lancer('snapshots', ['--no-lock'])
-    return (lignes.flat() ?? []).filter((x) => x?.id).map((x) => ({ id: x.id, date: x.time })).sort((a, b) => (a.date < b.date ? 1 : -1))
+    return (lignes.flat() ?? []).filter((x) => x?.id).map((x) => ({ id: x.id, date: x.time, machine: x.hostname ?? '' })).sort((a, b) => Date.parse(b.date) - Date.parse(a.date))
   }
   /** Les fichiers d'une version : [{ chemin, taille, date }], sans le dossier de tête. */
   async fichiers(version) {
     const { lignes } = await this.lancer('ls', ['--no-lock', version])
     return lignes.filter((x) => x.type === 'file' && x.path).map((x) => ({ chemin: x.path.split('/').slice(2).join('/'), taille: x.size ?? 0, date: x.mtime }))
   }
-  /** Relit la structure ; `tout` : les données aussi. */
-  async verifier({ tout = false } = {}) { await this.lancer('check', tout ? ['--read-data'] : []) }
+  /** Relit la structure, et un quart des données, chaque semaine le suivant (`quart` : de 1 à 4) ; `tout` : toutes. */
+  async verifier({ tout = false, quart = 1 } = {}) { await this.lancer('check', [tout ? '--read-data' : `--read-data-subset=${quart}/4`]) }
   /** Ressort une version, ou seulement certains fichiers, dans `vers`. Rend le dossier obtenu. */
   async restaurer(version, vers, { seulement = null, avance } = {}) {
     // Un nom peut contenir des caractères que restic lirait comme un motif.

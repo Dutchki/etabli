@@ -37,7 +37,7 @@ export function direSauvegardes(s) {
   if (!s.reglees) return 'Rien n’est sauvegardé pour l’instant'
   if (s.suspendues) return 'Suspendues'
   if (s.enCours) return 'En cours'
-  if (s.retard.length) return `À regarder : ${s.retard[0].nom}`
+  if (s.retard.length) return s.retard[0].id === null ? 'Arrêtées : à regarder' : `À regarder : ${s.retard[0].nom}`
   const la = s.endroits.filter((e) => e.dernier)
   return la.length ? `${pluriel(la.length, 'endroit')} · dernière ${quand(la.map((e) => e.dernier).sort().at(-1))}` : 'Pas encore faite'
 }

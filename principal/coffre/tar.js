@@ -40,19 +40,38 @@ export function arrondir(n) {
   return Math.ceil(n / Math.max(pas, BLOC)) * Math.max(pas, BLOC)
 }
 
-/** Lit une archive : [{ nom, contenu }]. Les zéros de la fin sont passés. */
-export function lire(b) {
-  const fichiers = []
-  let nom = null, i = 0
-  while (i + BLOC <= b.length && b[i] !== 0) {
-    const t = b.subarray(i, i + BLOC), texte = (a, z) => t.toString('utf8', a, z).replace(/\0.*$/s, ''), type = texte(156, 157), taille = parseInt(texte(124, 136).trim() || '0', 8)
-    if (texte(257, 262) !== 'ustar' || !Number.isSafeInteger(taille) || i + BLOC + taille > b.length) throw new Error('Cette archive est abîmée.')
-    const corps = b.subarray(i + BLOC, i + BLOC + taille)
-    if (type === 'x') nom = lignesPax(corps).get('path') ?? null
-    else { fichiers.push({ nom: nom ?? texte(0, 100), contenu: corps }); nom = null }
-    i += BLOC + taille + ((BLOC - (taille % BLOC)) % BLOC)
-  }
-  return fichiers
+/**
+ * Déroule une archive au fil de l'eau, sans la garder en mémoire : pour chaque fichier { nom, taille }, puis son contenu,
+ * par morceaux (des Buffer). Le flux est lu jusqu'au bout, zéros de la fin compris : c'est son dernier morceau qui prouve
+ * que rien n'en a été coupé.
+ */
+export async function* derouler(flux) {
+  const source = flux[Symbol.asyncIterator](), abimee = () => new Error('Cette archive est abîmée.')
+  let b = Buffer.alloc(0), nom = null
+  const suite = async () => { const { done, value } = await source.next(); return done ? null : Buffer.from(value.buffer, value.byteOffset, value.byteLength) }
+  const avoir = async (n) => { while (b.length < n) { const m = await suite(); if (!m) throw abimee(); b = b.length ? Buffer.concat([b, m]) : m } }
+  const prendre = async (n) => { await avoir(n); const x = b.subarray(0, n); b = b.subarray(n); return x }
+  try {
+    for (;;) {
+      await avoir(BLOC)
+      if (b[0] === 0) break
+      const e = await prendre(BLOC), texte = (a, z) => e.toString('utf8', a, z).replace(/\0.*$/s, ''), type = texte(156, 157), taille = parseInt(texte(124, 136).trim() || '0', 8)
+      if (texte(257, 262) !== 'ustar' || !Number.isSafeInteger(taille) || taille < 0 || (type === 'x' && taille > 65536)) throw abimee()
+      const reste = (BLOC - (taille % BLOC)) % BLOC
+      if (type === 'x') { nom = lignesPax(await prendre(taille)).get('path') ?? null; await prendre(reste); continue }
+      yield { nom: nom ?? texte(0, 100), taille }
+      nom = null
+      for (let n = taille; n > 0;) {
+        if (!b.length) await avoir(1)
+        const m = b.subarray(0, Math.min(n, b.length))
+        b = b.subarray(m.length)
+        n -= m.length
+        yield m
+      }
+      await prendre(reste)
+    }
+    while (await suite()) { /* des zéros */ }
+  } finally { await source.return?.() } // celui qui s'arrête en route referme le fichier
 }
 function lignesPax(b) {
   const r = new Map()

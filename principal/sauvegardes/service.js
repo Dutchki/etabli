@@ -23,12 +23,19 @@ if (a.includes('--etat')) {
   for (const e of resumer(r, await reglages.etat()).endroits) console.log(`${e.nom} : ${e.erreur ? e.erreur.dit : e.dernier ? `sauvegardé le ${new Date(e.dernier).toLocaleString('fr-FR')}` : 'pas encore'}`)
   process.exit(0)
 }
-const racine = process.env.ETABLI_DOSSIER || (await lireJSON(reglages.chemin('reglages.json')))?.dossier
-if (!racine || !(await existe(racine))) { console.error('Le dossier d’Établi est introuvable : rien n’a été sauvegardé.'); process.exit(1) }
+const racine = process.env.ETABLI_DOSSIER || (await lireJSON(reglages.chemin('reglages.json')))?.dossier, s = new Sauvegardes({ reglages, dossier: new Dossier(racine ?? '/') })
+if (!racine || !(await existe(racine))) {
+  await s.echouer(Object.assign(new Error('Le dossier d’Établi est introuvable : rien n’est sauvegardé.'), { code: 'dossier' }))
+  console.error('Le dossier d’Établi est introuvable : rien n’a été sauvegardé.')
+  process.exit(1)
+}
 
 let bilan
-try { bilan = await new Sauvegardes({ reglages, dossier: new Dossier(racine) }).passer({ essayer: a.includes('--essayer') }) } catch (e) { console.error(`Rien n’a été sauvegardé (${e.code ?? 'erreur'}). Établi en dit plus, dans Sauvegardes.`); process.exit(1) }
+try { bilan = await s.passer({ essayer: a.includes('--essayer') }) } catch (e) { console.error(`Rien n’a été sauvegardé (${e.code ?? 'erreur'}). Établi en dit plus, dans Sauvegardes.`); process.exit(1) }
 if (!bilan) { console.log('Une sauvegarde est déjà en cours.'); process.exit(0) }
 let rate = false
-for (const e of r.endroits) { const b = bilan[e.id]; if (!b) continue; console.log(`${e.nom} : ${b.erreur ?? b.fait}`); if (b.erreur && b.code !== 'absent') rate = true }
+// Le journal du système ne reçoit que des phrases connues d'avance. Une autre peut citer un fichier : elle se lit dans un terminal, et dans Établi.
+const CONNUES = new Set(['absent', 'cle', 'identite', 'refuse', 'outil', 'plein', 'vide', 'occupe', 'lecture', 'abime', 'connexion', 'trousseau', 'place', 'ici', 'restic'])
+const dit = (b) => b.fait ?? (process.stdout.isTTY || CONNUES.has(b.code) ? b.erreur : 'pas abouti. Établi dit pourquoi, dans Sauvegardes')
+for (const e of r.endroits) { const b = bilan[e.id]; if (!b) continue; console.log(`${e.nom} : ${dit(b)}`); if (b.erreur && b.code !== 'absent') rate = true }
 process.exit(rate ? 1 : 0)

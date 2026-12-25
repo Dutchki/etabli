@@ -15,11 +15,13 @@ C'est la règle « 3-2-1 », que recommande [l'ANSSI](https://cyber.gouv.fr/site
 
 ## Ce qui se passe
 
-- **Tout le dossier d'Établi** est sauvegardé, coffre compris. L'image en est prise d'un coup, en quelques millisecondes, sans gêner l'application.
+- **Tout le dossier d'Établi** est sauvegardé, coffre compris. L'image en est prise d'un coup, en quelques millisecondes, sans gêner l'application. Un lien que vous auriez posé vers un autre dossier est gardé tel quel : ce qu'il montre n'est pas sauvegardé, et l'écran le dit.
 - **Une fois par heure**, si quelque chose a changé. Le système s'en charge, Établi ouvert ou non ; une heure manquée se rattrape. `systemctl --user list-timers` montre la prochaine.
 - **Toutes les versions sont gardées.** [restic](https://restic.net) ne stocke que ce qui change : des années de courriers et de CV tiennent dans peu de place.
-- **Chaque semaine**, la structure de chaque dépôt est relue. **Chaque mois**, Établi en refait une vraie restauration et la compare fichier par fichier. Pour Proton, il redescend tout et vérifie chaque empreinte.
-- **L'accueil prévient** quand un endroit pose problème, ou n'a rien reçu depuis une semaine (un mois pour un disque).
+- **Chaque semaine**, Établi relit la structure de chaque dépôt et un quart de ses données : tout, en un mois. **Chaque mois**, il en refait une vraie restauration et la compare fichier par fichier.
+- **« À jour » veut dire que l'endroit a reçu votre dossier tel qu'il est**, et qu'aucune vérification n'y a échoué. Une sauvegarde abîmée se dit jusqu'à ce qu'un essai réussisse.
+- **Si le dossier se retrouve vide** alors qu'il ne l'était pas, rien n'est sauvegardé par-dessus : l'accueil vous demande si c'est voulu.
+- **L'accueil prévient** quand un endroit pose problème, n'a rien reçu depuis une semaine (un mois pour un disque, deux jours pour cet ordinateur), ou quand les sauvegardes ne vont pas au bout.
 
 ## Le chiffrement
 
@@ -29,7 +31,7 @@ Rien ne quitte l'ordinateur en clair.
 2. **Le coffre** est déjà chiffré par sa propre phrase : dans une sauvegarde, il l'est deux fois. Les 24 mots des sauvegardes ne l'ouvrent pas.
 3. **Proton** ajoute son propre chiffrement ; sur le trajet du serveur, c'est SSH.
 
-**Les 24 mots sont sur cet ordinateur**, dans `~/.config/etabli/sauvegardes.json`, lisible par votre compte seul : sans eux, rien ne se sauvegarderait tout seul. Ils n'ouvrent rien de plus que ce qui est déjà en clair dans vos documents. Ils sont aussi sur **votre feuille de secours**, la seule façon de rouvrir les sauvegardes si l'ordinateur est perdu.
+**Les 24 mots sont sur cet ordinateur**, dans `~/.config/etabli/sauvegardes.json`, lisible par votre compte seul : sans eux, rien ne se sauvegarderait tout seul. Ils n'ouvrent rien de plus que ce qui est déjà en clair dans vos documents. Ils sont aussi sur **votre feuille de secours**, la seule façon de rouvrir les sauvegardes si l'ordinateur est perdu. Ce n'est pas la feuille du coffre : si vous tapez l'une à la place de l'autre, Établi le voit et n'en garde rien.
 
 ## Le serveur
 
@@ -38,7 +40,8 @@ La ligne à taper sur le serveur télécharge [ce script](../paquet/serveur) et 
 - crée un compte `etabli-sauvegardes`, sans mot de passe possible ;
 - y dépose la clé SSH d'Établi, faite pour cela seul, avec une **commande forcée** : quoi qu'on lui demande, elle ne lance que `rclone serve restic --append-only`, sur un seul dossier. Ni terminal, ni redirection, ni suppression ;
 - installe `rclone` s'il manque ;
-- affiche l'identité du serveur, à coller dans Établi, qui refusera d'en joindre un autre.
+- affiche l'identité du serveur, à coller dans Établi, qui refusera d'en joindre un autre ;
+- s'arrête si SSH impose la même commande à tous les comptes (`ForceCommand`) : la limite de la clé ne vaudrait plus. N'ajoutez pas ce réglage ensuite.
 
 Les sauvegardes sont dans `/var/lib/etabli-sauvegardes/depots`. Pour retirer l'accès : la même ligne, avec `--retirer` à la place du reste.
 
@@ -46,7 +49,13 @@ Les sauvegardes sont dans `/var/lib/etabli-sauvegardes/depots`. Pour retirer l'a
 
 Établi se sert de [l'outil officiel de Proton pour Linux](https://proton.me/blog/proton-drive-cli). Il le télécharge sur leur site et refuse tout fichier dont l'empreinte n'est pas celle qu'ils ont publiée. La connexion se fait dans le navigateur ; l'outil la garde dans le trousseau du système.
 
-Le dépôt de cet ordinateur est recopié dans `Etabli/`, sur le Drive. Ses fichiers ne changent jamais et portent leur empreinte pour nom : Établi envoie ceux qui manquent, sans jamais rien remplacer ni supprimer. Une version n'est envoyée qu'après tout ce qu'elle contient.
+Le dépôt de cet ordinateur est recopié dans `Etabli/`, sur le Drive, dans un dossier à lui : deux ordinateurs ne se mélangent pas. Ses fichiers ne changent jamais et portent leur empreinte pour nom : Établi envoie ceux qui manquent, et une version seulement après tout ce qu'elle contient.
+
+C'est le Drive qui a raison, pas ce qu'Établi croit y avoir mis :
+
+- **chaque jour**, il regarde si la copie y est toujours. Supprimée, ou sur un autre compte, elle repart en entier ;
+- **chaque semaine**, il en compare la liste avec la sienne. Un fichier manquant est renvoyé ; un fichier différent est remplacé, et l'autre va dans la corbeille de Proton ;
+- **chaque mois**, il redescend tout, vérifie chaque empreinte, et restaure depuis cette copie. Si elle est abîmée, il en commence une neuve à côté, sans toucher à l'ancienne.
 
 ## Tout retrouver
 
@@ -81,15 +90,28 @@ etabli-sauvegarde --etat       # où on en est
 journalctl --user -u etabli-sauvegarde    # les derniers passages ; aucun nom de fichier n'y est écrit
 ```
 
+## Quand un endroit est à refaire
+
+« Recommencer ici » apparaît quand la sauvegarde d'un endroit a disparu ou s'est abîmée. Une neuve commence, et ce qui reste de l'ancienne est mis de côté : à côté d'elle, dans un dossier qui finit par `-avant-` et la date. Sur le serveur, Établi n'en a pas le droit : il donne la commande à y taper.
+
 ## Faire de la place
 
-Établi ne supprime jamais une version. Si un dépôt devient trop gros, restic sait n'en garder que certaines ; sur le serveur, il faut le faire depuis le serveur, en administrateur :
+Établi ne supprime jamais une version. Si un dépôt devient trop gros, regardez d'abord ce qu'il contient, puis effacez les versions que vous choisissez, par leur numéro :
 
 ```bash
-restic -r <dépôt> forget --keep-daily 30 --keep-monthly 24 --prune
+restic -r <dépôt> snapshots
+restic -r <dépôt> forget <numéro> <numéro> --prune
 ```
 
-`--keep-daily 30` garde une version par jour sur trente jours, `--keep-monthly 24` une par mois sur deux ans ; `--prune` efface le reste.
+`snapshots` affiche les versions, leur date et leur numéro ; `forget` oublie celles que vous nommez, et `--prune` rend leur place.
+
+Sur le serveur, faites-le depuis le serveur, avec le compte des sauvegardes (sinon Établi ne pourrait plus lire ce que restic y réécrit) :
+
+```bash
+sudo -u etabli-sauvegardes restic --no-cache -r /var/lib/etabli-sauvegardes/depots/<nom> snapshots
+```
+
+N'y employez pas une règle comme « une version par jour » (`--keep-daily`). Qui aurait pris la main sur votre ordinateur ne peut rien effacer là-bas, mais pourrait y ajouter de fausses versions, datées comme il veut : la règle garderait les siennes, et effacerait les vôtres.
 
 ## Une feuille perdue, ou vue par quelqu'un
 

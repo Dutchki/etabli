@@ -2,13 +2,17 @@
 // La fenêtre du coffre lui parle directement, sans passer par le reste d'Établi. Verrouiller, c'est l'arrêter :
 // le système reprend sa mémoire, clé comprise. JavaScript ne sait pas effacer une clé ; finir, si.
 
-import { chmod, mkdir, writeFile } from 'node:fs/promises'
+import { writeFileSync } from 'node:fs'
+import { chmod, mkdir, statfs } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
-import { Coffre } from './coffre.js'
-import { couper, normaliser, recoller, solidite, tirer } from './mots.js'
+import { Coffre, sortir } from './coffre.js'
+import { couper, normaliser, recoller, tirer } from './mots.js'
+
+// S'il plantait, rien de sa mémoire n'irait sur le disque : ni dans une image, ni chez qui les ramasse (apport, systemd-coredump).
+try { writeFileSync('/proc/self/coredump_filter', '0') } catch { /* un système qui n'en a pas */ }
 
 const { racine, memoire, voir, travail } = JSON.parse(process.argv[2])
 const coffre = new Coffre(racine, { memoire, ...(travail ? { travail } : {}) })
@@ -25,7 +29,6 @@ const ouvrir = (action) => avecPhrase(async () => { const r = await action(); pa
 const actions = {
   existe: () => Coffre.existe(racine),
   proposer: () => tirer(),
-  solidite: (phrase) => solidite(String(phrase)),
   memePhrase: (une, autre) => normaliser(une) === normaliser(autre),
   recoller: (une, autre) => recoller(une, autre),
 
@@ -40,17 +43,14 @@ const actions = {
   ecrire: (nom, octets, champs) => coffre.ajouter({ ...champs, nom: String(nom), octets: Buffer.from(octets) }),
   lire: (id) => coffre.lire(id),
   exporter: (id, chemin) => coffre.exporter(id, String(chemin)),
-  /** Une copie faite par la fenêtre (marquée d'un filigrane) : elle seule sort, et c'est noté. */
-  exporterCopie: async (id, chemin, octets, note) => {
-    await writeFile(String(chemin), Buffer.from(octets), { mode: 0o600 })
-    await coffre.changer(() => coffre.noter(`Copie marquée sortie : ${String(note).slice(0, 200)}`, coffre.trouver(id).nom))
-  },
+  exporterCopie: (id, chemin, octets, note) => coffre.exporterCopie(id, String(chemin), Buffer.from(octets), note),
   modifier: (id, champs) => coffre.modifier(id, champs),
   remplacer: (id, octets, champs) => coffre.remplacer(id, Buffer.from(octets), champs),
   jeter: (id) => coffre.jeter(id),
   reprendre: (id) => coffre.reprendre(id),
   effacer: (id) => coffre.effacer(id),
   verifier: (dire) => coffre.verifier(dire),
+  admettre: () => coffre.admettre(),
 
   manquants: (racine, phrase) => (phrase ? avecPhrase(() => coffre.manquants(String(racine), phrase)) : coffre.manquants(String(racine))),
   reprendreDe: (racine, ids, phrase) => (phrase ? avecPhrase(() => coffre.reprendreDe(String(racine), ids, phrase)) : coffre.reprendreDe(String(racine), ids)),
@@ -58,13 +58,16 @@ const actions = {
   changerPhrase: (ancienne, neuve) => avecPhrase(() => coffre.changerPhrase(ancienne, neuve)),
   secours: async (phrase, deux) => { const mots = await avecPhrase(() => coffre.secours(phrase)); return deux ? couper(mots) : [mots] },
   feuilleFaite: () => coffre.feuilleFaite(),
-  renouveler: (phrase, dire) => avecPhrase(async () => { await coffre.renouveler(phrase, dire) }),
+  renouveler: (phrase, neuve, dire) => avecPhrase(async () => { await coffre.renouveler(phrase, neuve, dire) }),
+  arreter: () => coffre.arreter(),
 
   /** Pour un format qu'Établi ne montre pas : une copie en mémoire vive, en lecture seule, qui part au verrouillage. */
   montrerAilleurs: async (id) => {
-    const { nom, octets } = await coffre.lire(id), d = join(voir, randomBytes(8).toString('hex')), c = join(d, nom)
-    await mkdir(d, { recursive: true, mode: 0o700 }).catch(() => { throw new Error('Cet ordinateur n’a pas de dossier en mémoire vive : sortez plutôt une copie.') })
-    await writeFile(c, octets, { mode: 0o600, flag: 'wx' })
+    const document = coffre.trouver(id), { nom } = document, d = join(voir, randomBytes(8).toString('hex')), c = join(d, nom)
+    // Un vrai dossier en mémoire (tmpfs, ramfs), et non sur un disque qui en porterait le nom.
+    if (![0x01021994, 0x858458f6].includes((await statfs(dirname(voir)).catch(() => null))?.type)) throw new Error('Cet ordinateur n’a pas de dossier en mémoire vive : sortez plutôt une copie.')
+    await mkdir(d, { recursive: true, mode: 0o700 })
+    await coffre.chacun(() => sortir(c, coffre.morceaux(document))).catch((e) => { throw e.code === 'ENOSPC' ? new Error('Ce document est trop gros pour la mémoire vive : sortez plutôt une copie.') : e })
     await chmod(c, 0o400)
     await coffre.changer(() => coffre.noter('Ouvert dans une autre application', nom))
     parent.postMessage({ montrer: c })
@@ -88,6 +91,6 @@ function brancher(port) {
 }
 parent.on('message', async ({ data, ports }) => {
   if (data === 'port') brancher(ports[0])
-  // Avant de finir : ce qui s'écrit s'achève.
-  if (data === 'finir') { await coffre.tour.catch(() => {}); coffre.fermer(); parent.postMessage('fini'); process.exit(0) }
+  // Avant de finir : une note qui s'écrit s'achève, ce qui est long s'arrête.
+  if (data === 'finir') { await coffre.finir(); process.exit(0) }
 })

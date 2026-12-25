@@ -56,17 +56,17 @@ export function ecrireFichier(chemin, contenu) {
   return chacunSonTour(chemin, async () => {
     await mkdir(dirname(chemin), { recursive: true })
     const provisoire = join(dirname(chemin), `.${basename(chemin).slice(0, 60)}.${randomBytes(4).toString('hex')}.tmp`)
-    const f = await open(provisoire, 'w', 0o600)
     try {
-      await f.writeFile(contenu)
-      await f.sync()
-    } finally {
-      await f.close()
-    }
-    try {
+      const f = await open(provisoire, 'w', 0o600)
+      try {
+        await f.writeFile(contenu)
+        await f.sync()
+      } finally {
+        await f.close()
+      }
       await rename(provisoire, chemin)
     } catch (e) {
-      await rm(provisoire, { force: true })
+      await rm(provisoire, { force: true }).catch(() => {}) // un disque plein ne garde pas un bout de fichier
       throw e
     }
   })

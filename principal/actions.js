@@ -174,6 +174,8 @@ export function brancherActions({ dossier, bibliotheque, candidatures, fiche, pa
     'sauvegardes.maintenant': (e, { seulement = null, essayer = false } = {}) => sauvegardes.maintenant({ seulement, essayer }),
     'sauvegardes.suspendre': (e, oui) => sauvegardes.suspendre(oui),
     'sauvegardes.retirer': (e, id) => sauvegardes.retirer(String(id)),
+    'sauvegardes.recommencer': (e, id) => sauvegardes.recommencer(String(id)),
+    'sauvegardes.admettreVide': () => sauvegardes.admettreVide(),
     'sauvegardes.disque': async (e) => {
       const branches = [`/run/media/${userInfo().username}`, `/media/${userInfo().username}`].find((d) => existsSync(d))
       const [chemin] = await choisir(e, { title: 'Où sauvegarder', buttonLabel: 'Sauvegarder ici', defaultPath: branches ?? '/', properties: ['openDirectory', 'createDirectory'] })
@@ -192,7 +194,8 @@ export function brancherActions({ dossier, bibliotheque, candidatures, fiche, pa
     'sauvegardes.mots': () => sauvegardes.mots(),
     'sauvegardes.imprimer': (e) => imprimer(e.sender),
     'sauvegardes.feuilleFaite': () => sauvegardes.feuilleFaite(),
-    'sauvegardes.versions': (e, id) => sauvegardes.retrouver.versions(id),
+    'sauvegardes.copies': () => sauvegardes.retrouver.copies(),
+    'sauvegardes.versions': (e, id, copie = null) => sauvegardes.retrouver.versions(id, copie && String(copie)),
     'sauvegardes.fichiers': (e, id, version) => sauvegardes.retrouver.fichiers(id, versionSure(version)),
     'sauvegardes.ressortir': async (e, id, version, chemins) => { const chemin = await sauvegardes.retrouver.ressortir(id, versionSure(version), chemins?.map(String) ?? null, app.getPath('downloads')); return { chemin, nom: basename(chemin) } },
     'sauvegardes.montrer': (e, chemin) => { if (dirname(String(chemin)) === app.getPath('downloads')) montrer(chemin) },

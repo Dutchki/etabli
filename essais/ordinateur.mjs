@@ -21,7 +21,8 @@ export async function ordinateur({ vide = false, mots = null } = {}) {
   const reglages = new Reglages(lieux), s = new Sauvegardes({ reglages, dossier })
   if (!vide) {
     for (const [c, t] of [['Courriers/Fabrique [stage] *1.json', '{"a":1}'], ['Courriers/Été à Lyon ?.pdf', 'pdf'], ['CV/Stage.json', '{}'], ['.historique/abc/auto-1.json', 'avant'], ['fiche.json', '{"nom":"Exemple"}']]) { mkdirSync(join(racine, c, '..'), { recursive: true }); writeFileSync(join(racine, c), t) }
-    writeFileSync(join(racine, 'CV', '.a-moitie.tmp'), 'x')
+    writeFileSync(join(racine, 'CV', '.Stage.json.0123abcd.tmp'), 'à moitié écrit par Établi')
+    writeFileSync(join(racine, 'CV', 'à moi.tmp'), 'à garder')
   }
   await reglages.creer(mots)
   return { d, racine, dossier, reglages, s, lieux, ecrire: (n, t) => writeFileSync(join(racine, n), t), endroit: async (e) => { const r = await reglages.lire(); r.endroits.push(e); await reglages.ecrire(r) } }

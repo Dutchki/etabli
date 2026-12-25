@@ -10,18 +10,28 @@ Ce qui a été choisi, et pourquoi. Une décision qui change se corrige ici.
 - **L'identité du serveur se colle à la main**, elle ne s'apprend pas à la première connexion : c'est là qu'on se ferait avoir.
 - **L'outil officiel de Proton, pas rclone.** Le module Proton de rclone est reconstitué, et a [abîmé des dépôts restic](https://github.com/rclone/rclone/issues/9722). Le dépôt de l'ordinateur est recopié tel quel : ses fichiers ne changent jamais, et portent leur empreinte.
 - **L'outil de Proton est téléchargé à la demande**, à une version choisie et vérifiée : le livrer dans le paquet obligerait tout le monde à le recevoir.
-- **Rien n'est jamais supprimé d'un dépôt.** Quelques documents par jour ne prennent pas de place ; une règle d'effacement mal réglée, si.
+- **Rien n'est jamais supprimé d'un dépôt.** Quelques documents par jour ne prennent pas de place ; une règle d'effacement mal réglée, si. Et une règle se trompe : un ordinateur piraté peut ajouter de fausses versions pour faire partir les vraies.
 - **Une restauration d'essai chaque mois** : c'est la seule preuve qu'une sauvegarde en est une.
 - **Une image du dossier, faite de liens**, avant chaque passage : le coffre et sa liste sont toujours du même instant.
+- **« À jour » se prouve, il ne se suppose pas.** L'empreinte du dossier est notée avant de commencer, et un endroit n'est à jour que s'il a reçu celle-là. Une erreur trouvée ne s'efface que par une vérification réussie.
+- **Un dossier vidé d'un coup ne se sauvegarde pas sans demander.** La dernière version est celle qu'on reprend le jour où tout va mal : elle ne doit pas être vide.
+- **Le Drive a raison contre nos notes.** Se souvenir de ce qu'on a envoyé ne dit rien de ce qui y est encore : on y regarde.
+- **Une copie abîmée sur Proton se refait à côté**, elle ne se répare pas : le reste de l'ancienne peut servir.
+- **Les deux feuilles de secours ne se confondent pas** : leurs 24 mots n'ont pas le même contrôle. La clé du coffre, tapée au mauvais endroit, finirait sinon en clair dans les réglages.
+- **Chaque demande a son propre passage.** Celle qui arrive pendant qu'un autre tourne attend : la réponse de l'un ne vaut pas pour l'autre.
 
 ## 24 décembre 2026, le coffre
 
 - **Le format age, écrit par la bibliothèque de son auteur.** Aucune cryptographie maison, et l'outil `age` des distributions ouvre le coffre sans Établi. La version est figée au numéro près.
 - **Un secret partagé, pas une clé publique.** age sait faire les deux. Avec une clé publique, n'importe qui pourrait déposer un faux document, et un ordinateur quantique pourrait un jour la casser. Avec la phrase et 24 mots, ni l'un ni l'autre.
-- **La phrase est tirée au hasard, et une phrase faible est refusée.** Tout le reste ne vaut que ce qu'elle vaut : 88 bits pour huit mots, 80 au moins. Un gigaoctet de mémoire par essai.
+- **La phrase est tirée au hasard, et c'est la seule acceptée.** Tout le reste ne vaut que ce qu'elle vaut : 88 bits pour huit mots, un gigaoctet de mémoire par essai. Une phrase inventée devrait être bien plus longue pour valoir autant, et aucun calcul ne dit vraiment ce qu'elle vaut : « janvier février mars… » passait notre première jauge.
 - **Une feuille de secours plutôt qu'une question secrète.** Rien n'est gardé ailleurs, et il n'y a pas de porte de derrière. En deux moitiés pour qui craint qu'on trouve la feuille.
 - **La clé vit dans un programme à part, et verrouiller, c'est le tuer.** JavaScript ne sait pas effacer une clé de la mémoire ; finir, si.
-- **Les documents s'ouvrent dans un cadre isolé**, à une autre adresse et dans un autre programme : un PDF vient de n'importe où.
+- **Chaque document s'ouvre dans un cadre à lui**, à une adresse au hasard et dans un autre programme : un PDF vient de n'importe où, et n'a pas à voir les autres.
+- **Une seule chose à la fois, et relire avant de dire que c'est fait.** Un ajout pendant un changement de clé se perdait ; il attend maintenant.
+- **Un fichier qui s'ouvre n'est jamais effacé sans qu'on l'ait demandé.** Deux versions du même document : la plus récente reste, l'autre va à la corbeille du coffre.
+- **Un disque plein n'empêche pas de lire**, et une ouverture qui échoue ne laisse pas la clé en mémoire.
+- **Sans corbeille, l'original reste où il est.** Le mettre ailleurs « en attendant », ce serait une copie en clair de plus.
 - **Fermé à Claude, et sans réglage pour l'ouvrir.** Ce qu'il lit entre dans la conversation : une pièce d'identité n'a rien à y faire.
 - **Rien n'est effacé tout de suite** : trente jours de corbeille, vingt listes gardées, et une nouvelle clé n'est en place qu'une fois tout relu.
 - **Pas de clé matérielle** (YubiKey) pour l'instant : elle peut s'ajouter à la phrase sans changer le format.

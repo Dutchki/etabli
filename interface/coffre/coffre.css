@@ -15,7 +15,7 @@
 .co-mots { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 2px var(--px-4); padding: var(--px-4) var(--px-5); border: 1px solid var(--bordure-champ); background: var(--surface-page); font-family: var(--font-mono); font-size: 16px; list-style: none; user-select: none; }
 .co-mots li { display: flex; gap: var(--px-2); padding: 3px 0; }
 .co-mots li::before { content: attr(data-n); min-width: 1.6em; color: var(--text-muted); font-size: 13px; line-height: 1.85; text-align: right; }
-.co-jauge { font-variant-numeric: tabular-nums; }
+.co-tirage > * + * { margin-top: var(--px-3); }
 
 /* ---------- la liste ---------- */
 .co-outils { display: flex; align-items: center; gap: var(--px-3) var(--px-4); flex-wrap: wrap; margin-bottom: var(--px-5); }

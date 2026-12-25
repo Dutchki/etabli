@@ -1,5 +1,7 @@
 // Les deux lignes de la fenêtre : au gardien, qui a la clé, et au processus principal, qui a les fichiers et l'imprimante.
 
+import { $ } from '../commun/html.js'
+
 const rendre = (r) => { if (r.erreur) throw Object.assign(new Error(r.erreur), { code: r.code }); return r.valeur }
 /** Au gardien. Certaines demandes sont longues : `dire` reçoit où elles en sont. */
 export const gardien = async (action, ...donnees) => rendre(await window.coffre.gardien(action, donnees))
@@ -19,24 +21,26 @@ export function le(date, { heure = false } = {}) {
 }
 
 // ---------- la visionneuse ----------
-const VISIONNEUSE = 'etabli://visionneuse'
-/** Un cadre isolé où s'ouvrent les documents. Rend de quoi lui parler ; `retirer` l'arrête. */
+/**
+ * Un cadre isolé où s'ouvre un document, un seul : son adresse, tirée au hasard, en fait un autre site aux yeux de Chromium,
+ * dans un autre programme. Rend de quoi lui parler ; `retirer` l'arrête.
+ */
 export function visionneuse(ou, { cache = false } = {}) {
-  const c = document.createElement('iframe')
+  const c = document.createElement('iframe'), adresse = `etabli://v${crypto.randomUUID().replaceAll('-', '')}`
   c.title = 'Le document'
   c.setAttribute('sandbox', 'allow-scripts allow-same-origin')
   if (cache) { c.hidden = true; c.setAttribute('aria-hidden', 'true') }
   let pret
   const prete = new Promise((ok) => { pret = ok }), ecoutes = new Map()
   const recevoir = ({ origin, source, data }) => {
-    if (origin !== VISIONNEUSE || source !== c.contentWindow) return
+    if (origin !== adresse || source !== c.contentWindow) return
     if (data.sorte === 'pret') pret()
     if (data.sorte === 'activite') demander('activite').catch(() => {})
-    if (data.sorte === 'echap') c.closest('dialog')?.close()
+    if (data.sorte === 'echap') $('[data-faire=fermer]', c.closest('dialog') ?? document.createElement('i'))?.click()
     ecoutes.get(data.sorte)?.(data)
   }
   addEventListener('message', recevoir)
-  c.src = `${VISIONNEUSE}/coffre/visionneuse.html`
+  c.src = `${adresse}/coffre/visionneuse.html`
   ou.append(c)
   return {
     /** Envoie une demande, et attend l'une des réponses nommées. */
@@ -46,7 +50,7 @@ export function visionneuse(ou, { cache = false } = {}) {
         ecoutes.set(reponse, ok)
         ecoutes.set('erreur', (d) => ko(new Error(d.texte)))
         ecoutes.set('avance', (d) => avance(d.texte))
-        c.contentWindow.postMessage(message, VISIONNEUSE)
+        c.contentWindow.postMessage(message, adresse)
       })
     },
     retirer: () => { removeEventListener('message', recevoir); c.remove() },

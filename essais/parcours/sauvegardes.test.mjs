@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { after, before, test } from 'node:test'
 import { dessiner } from '../../interface/outils/cv/qr.js'
+import { enMots, nouvelleCle } from '../../principal/coffre/mots.js'
 import { FICHES, courrier, dossierJetable } from '../exemples.mjs'
 import { coffreDe, creer } from './coffre.mjs'
 import { lancer, lirePdf } from './lancer.mjs'
@@ -93,6 +94,7 @@ test('un document effacé du coffre revient d’une sauvegarde', { skip, timeout
   const c = await coffreDe(e)
   await creer(c)
   await c.cliquer('[data-faire=plus-tard]')
+  await c.dit('Déposez ici vos papiers')
   const d = join(dossierJetable('originaux'), 'Diplôme.txt')
   writeFileSync(d, 'Licence')
   await choisir(d)
@@ -106,8 +108,7 @@ test('un document effacé du coffre revient d’une sauvegarde', { skip, timeout
   await e.accueil.evaluate(() => { location.hash = 'sauvegardes/retrouver/ici' })
   await e.accueil.click('.sa-fichiers label:has-text("Le coffre, en entier")', { timeout: 60000 })
   await e.accueil.click('[data-faire=ressortir]')
-  await dit('C’est dans')
-  const revenu = readdirSync(telechargements).map((n) => join(telechargements, n)).find((x) => existsSync(join(x, 'Coffre')))
+  const revenu = await e.quand(() => readdirSync(telechargements).filter((n) => !n.startsWith('.')).map((n) => join(telechargements, n)).find((x) => existsSync(join(x, 'Coffre'))), 'le coffre ressorti', 60000)
   await choisir(revenu)
   await c.cliquer('[data-faire=securite]')
   await c.quand('document.querySelector(".co-securite[open]")')
@@ -130,6 +131,26 @@ test('une sauvegarde qui échoue se voit dès l’accueil', { skip, timeout: 120
   renameSync(join(depot, 'perdues'), join(depot, 'keys'))
   await e.accueil.click('[data-element=sauvegardes] [data-faire=sauvegarder]')
   await e.accueil.waitForFunction(() => !document.body.innerText.includes('sauvegarde à regarder') && /endroits/.test(document.querySelector('[data-element=sauvegardes]').innerText), null, { timeout: 90000 })
+
+  // Le disque a été effacé : dit tout de suite, et « Recommencer ici » y refait une sauvegarde.
+  rmSync(join(disque, 'Sauvegardes Etabli'), { recursive: true })
+  await e.accueil.click('[data-element=sauvegardes] [data-faire=sauvegarder]')
+  await e.accueil.click('.et-note:has-text("n’y sont plus") a:has-text("Voir")', { timeout: 90000 })
+  await e.accueil.click('[data-id^=disque] [data-faire=recommencer]')
+  await e.accueil.click('.et-question button:has-text("Recommencer")')
+  await dit('C’est sauvegardé')
+  assert.equal(readdirSync(join(disque, 'Sauvegardes Etabli')).filter((n) => /^[0-9a-f]{12}$/.test(n)).length, 1)
+
+  // Le dossier d'Établi se vide d'un coup : rien ne remplace la bonne version, et l'accueil le dit.
+  const ailleurs = dossierJetable('ailleurs'), partis = ['Courriers', 'Candidatures', 'CV', 'PDF', 'Pages', 'Fichiers', 'Coffre'].filter((n) => existsSync(e.chemin(n)))
+  for (const n of partis) renameSync(e.chemin(n), join(ailleurs, n))
+  await e.appeler('sauvegardes.maintenant').catch(() => {})
+  await e.aller('accueil')
+  await e.accueil.click('.et-note:has-text("Les sauvegardes ne se font plus") a:has-text("Voir")')
+  await e.accueil.waitForSelector('.et-note:has-text("Les versions d’avant sont toujours là") a:has-text("Retrouver")')
+  for (const n of partis) { rmSync(e.chemin(n), { recursive: true, force: true }); renameSync(join(ailleurs, n), e.chemin(n)) }
+  await e.appeler('sauvegardes.maintenant')
+  assert.equal((await e.appeler('sauvegardes.bref')).souci, null)
   assert.deepEqual(e.erreurs, [])
 })
 
@@ -138,11 +159,16 @@ test('sur un ordinateur neuf : les 24 mots, le disque, et tout reprend sa place'
   try {
     await n.aller('sauvegardes')
     await p.click('[data-faire=reprendre]')
+    // La feuille du coffre à la place de celle des sauvegardes : dit, et rien n'en est gardé.
+    await p.fill('dialog [name=mots]', enMots(nouvelleCle()).replaceAll('-', ' '))
+    await p.click('dialog [type=submit]')
+    await p.waitForSelector('.et-message--ouvert:has-text("feuille du coffre")')
     await p.fill('dialog [name=mots]', mots.replaceAll('-', ' '))
     await p.click('dialog [type=submit]')
     await p.waitForSelector('.et-note:has-text("Établi est vide")')
+    assert.equal(existsSync(join(n.config, 'sauvegardes.json')), false, 'tapés, mais pas encore vérifiés')
     await n.app.evaluate(({ dialog }, x) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [x] }) }, disque)
-    const avant = (await e.appeler('sauvegardes.versions', (await e.appeler('sauvegardes.bref')).endroits.find((x) => x.genre === 'disque').id)).length
+    const avant = (await e.appeler('sauvegardes.versions', (await e.appeler('sauvegardes.bref')).endroits.find((x) => x.genre === 'disque').id)).versions.length
     await p.click('[data-faire=disque]')
     await p.waitForSelector('.et-message--ouvert:has-text("Ajouté")')
     await n.appeler('sauvegardes.maintenant')
@@ -153,6 +179,6 @@ test('sur un ordinateur neuf : les 24 mots, le disque, et tout reprend sa place'
     await p.waitForSelector('#vue[data-rubrique=accueil] .et-ligne:has-text("Fabrique")', { timeout: 90000 })
     assert.ok(existsSync(n.chemin('Courriers', 'Fabrique.json')) && existsSync(n.chemin('Candidatures', 'candidatures.json')))
     assert.equal((await n.appeler('sauvegardes.bref')).suspendues, false)
-    assert.deepEqual(n.erreurs, [])
+    assert.deepEqual(n.erreurs.filter((x) => !/feuille du coffre/.test(x)), [])
   } finally { await n.fermer() }
 })

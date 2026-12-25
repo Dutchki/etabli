@@ -40,14 +40,15 @@ export async function servirInterface(requete) {
   }
 }
 
-// Le coffre a deux adresses à lui, dans une session à part. La visionneuse ouvre les documents, qui peuvent être piégés :
-// elle ne voit ni la liste, ni la clé, ni le pont. Aucune des deux ne sort d'ici.
+// Le coffre a ses adresses, dans une session à part. La visionneuse ouvre les documents, qui peuvent être piégés : elle ne
+// voit ni la liste, ni la clé, ni le pont. Il y en a une par document, chacune à une adresse au hasard (« v » et 32
+// chiffres) : pour Chromium, ce sont des sites différents, et ils ne se voient pas entre eux. Rien ne sort d'ici.
 const ADRESSES = {
-  coffre: { dossiers: ['coffre', 'commun', 'asalas', 'polices', 'outils/cv/qr.js'], regles: ["default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "font-src 'self'", "img-src 'self' data: blob:", 'frame-src etabli://visionneuse', "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"].join('; ') },
+  coffre: { dossiers: ['coffre', 'commun', 'asalas', 'polices', 'outils/cv/qr.js'], regles: ["default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "font-src 'self'", "img-src 'self' data: blob:", 'frame-src etabli:', "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"].join('; ') },
   visionneuse: { dossiers: ['coffre', 'moteur-pdf', 'outils/pdf', 'commun/html.js'], regles: ["default-src 'none'", "script-src 'self' 'wasm-unsafe-eval'", "worker-src 'self'", "style-src 'self' 'unsafe-inline'", "font-src 'self'", 'img-src blob: data:', "connect-src 'self'", "base-uri 'none'", "form-action 'none'", 'frame-ancestors etabli://coffre'].join('; ') },
 }
 export async function servirCoffre(requete) {
-  const url = new URL(requete.url), adresse = ADRESSES[url.host]
+  const url = new URL(requete.url), adresse = url.host === 'coffre' ? ADRESSES.coffre : /^v[0-9a-f]{32}$/.test(url.host) ? ADRESSES.visionneuse : null
   if (!adresse) return introuvable()
   let chemin
   try { chemin = normalize(resolve(INTERFACE, `.${decodeURIComponent(url.pathname)}`)) } catch { return introuvable() }

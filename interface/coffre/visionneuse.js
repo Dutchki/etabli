@@ -1,5 +1,5 @@
-// La visionneuse : elle ouvre des documents qui viennent de n'importe où. Elle est à une autre adresse que le coffre,
-// dans un autre programme, sans pont ni réseau : un PDF piégé n'y trouverait que lui-même.
+// La visionneuse : elle ouvre un document, qui vient de n'importe où. Elle est à une autre adresse que le coffre, et que
+// les autres documents, dans un autre programme, sans pont ni réseau : un PDF piégé n'y trouverait que lui-même.
 // Elle ne parle qu'à la fenêtre du coffre, par messages.
 
 import { dessiner, estPdf, fermer, mesure, ouvrir, preparer, travailler } from '../outils/pdf/moteur.js'
@@ -59,7 +59,7 @@ function demander(texte) {
 }
 
 /** Une copie pour quelqu'un : chaque page devient une image, le texte du filigrane fondu dedans. Rien d'autre ne sort. */
-async function marquer({ octets, type, nom, texte }) {
+async function marquer({ octets, type, nom, texte, titre }) {
   const r = await preparer({ nom, octets, type })
   if (!r) throw new Error('Ce PDF a son propre mot de passe : ouvrez-le d’abord dans l’atelier PDF, qui en fait une copie sans.')
   const { doc } = r, images = []
@@ -71,7 +71,7 @@ async function marquer({ octets, type, nom, texte }) {
     images.push({ octets: new Uint8Array(await (await toile.convertToBlob({ type: 'image/jpeg', quality: 0.85 })).arrayBuffer()), l, h })
   }
   fermer(doc)
-  return travailler('titrer', { octets: await travailler('pagesImages', { images }), titre: nom.replace(/\.[^.]+$/, '') })
+  return travailler('titrer', { octets: await travailler('pagesImages', { images }), titre })
 }
 function filigrane(d, l, h, texte, k) {
   const taille = 13 * k, pas = 46 * k, cote = Math.hypot(l, h)

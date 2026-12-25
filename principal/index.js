@@ -29,6 +29,8 @@ app.setName('Établi')
 app.setPath('userData', process.env.ETABLI_CONFIG ? resolve(process.env.ETABLI_CONFIG) : join(app.getPath('appData'), 'etabli'))
 // L'interface est en français, quel que soit le réglage du système : les dates aussi.
 app.commandLine.appendSwitch('lang', 'fr')
+// Aucun nom n'est cherché d'avance sur le réseau : un document piégé, dans le coffre, pourrait en faire sortir un mot.
+app.commandLine.appendSwitch('blink-settings', 'dnsPrefetchingEnabled=false')
 protocol.registerSchemesAsPrivileged(SCHEMAS)
 
 /** Les fichiers donnés au lancement : « Ouvrir avec Établi ». */
@@ -109,7 +111,7 @@ async function demarrer() {
     surFermeture: (outil) => { if (outil === 'pdf') rangement = bibliotheque.rangerSources({ age: 2 * 60 * 1000 }).catch(() => {}) },
   })
 
-  const coffre = new FenetreCoffre({ dossier, fenetres, reglages, jeter, prevenir: (quoi) => fenetres.diffuser(quoi) })
+  const coffre = new FenetreCoffre({ dossier, fenetres, reglages, prevenir: (quoi) => fenetres.diffuser(quoi) })
   const sauvegardes = new AtelierSauvegardes({ dossier, config: app.getPath('userData'), prevenir: () => fenetres.diffuser('sauvegardes'), ouvrirAdresse: ouvrirDehors, chercher: (...x) => net.fetch(...x) })
   protocol.handle('etabli', servirInterface)
   corriger(session.defaultSession)

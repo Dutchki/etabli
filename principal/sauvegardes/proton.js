@@ -2,7 +2,8 @@
 // trousseau du système : Établi ne voit ni le mot de passe, ni les clés.
 //
 // Un dépôt restic est fait de fichiers qui ne changent jamais, nommés par leur empreinte. Le recopier, c'est envoyer
-// ceux qui n'y sont pas encore. Rien n'est jamais remplacé ni supprimé là-bas.
+// ceux qui n'y sont pas encore. Ce qui est déjà parti est noté ici, mais c'est le Drive qui a raison : on y regarde chaque
+// jour, on le compare en entier chaque semaine, et on le redescend chaque mois.
 
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -18,14 +19,19 @@ export const OUTIL = {
   adresse: 'https://proton.me/download/drive/cli/0.9.0/linux-x64/proton-drive',
   sha512: '3533025ba69ae112b64e3e01fbcc1ad0688136a4043f6cf6a72886967d85fdcd9ec235479c2e113171614be5225bfba93427509a05ca5aa6071d924fa7e91ca8',
 }
-const PARENT = '/my-files/Etabli', LOT = 64, MINUTE = 60 * 1000
-/** Le dossier d'une copie : la clé et le dépôt y sont nommés. Deux dépôts ne se mélangent donc jamais, même faits avec la même clé. */
-export const nomCopie = (cle, identite) => `${nomDepot(cle)}-${identite.slice(0, 8)}`
+const PARENT = '/my-files/Etabli', LOT = 64, MINUTE = 60 * 1000, LONG = 6 * 60 * MINUTE
+/**
+ * Le dossier d'une copie : la clé et le dépôt y sont nommés, et son rang s'il a fallu en refaire une. Deux dépôts ne se
+ * mélangent donc jamais, même faits avec la même clé.
+ */
+export const nomCopie = (cle, identite, copie = 1) => `${nomDepot(cle)}-${identite.slice(0, 16)}${copie > 1 ? `-${copie}` : ''}`
 // Une version n'arrive qu'après tout ce qu'elle cite : coupée en route, la copie reste juste.
 const VAGUES = [['config', 'keys', 'data'], ['index'], ['snapshots']]
 
 const dire = (message, code) => Object.assign(new Error(message), { code })
-export async function empreinteDe(chemin, algo = 'sha256') { const h = createHash(algo); for await (const m of createReadStream(chemin)) h.update(m); return h.digest('hex') }
+/** Les empreintes d'un fichier, en une lecture : celle qui le nomme, et celle que Proton en retient. */
+export async function empreintesDe(chemin, ...algos) { const l = algos.map((a) => createHash(a)); for await (const m of createReadStream(chemin)) for (const h of l) h.update(m); return l.map((h) => h.digest('hex')) }
+export const empreinteDe = async (chemin) => (await empreintesDe(chemin, 'sha256'))[0]
 
 export class Proton {
   /**
@@ -81,6 +87,7 @@ export class Proton {
         if (/need to login first|session.*(expired|invalid)|invalid.*session/i.test(t)) return ko(dire('La connexion à Proton est à refaire.', 'connexion'))
         if (/not enough|quota|storage (is )?full|insufficient/i.test(t)) return ko(dire('Il n’y a plus de place sur Proton Drive.', 'plein'))
         if (/fetch failed|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|network|offline|unable to connect|socket/i.test(t)) return ko(dire('Proton Drive ne répond pas.', 'absent'))
+        if (/node not found/i.test(t)) return ko(dire('Ce dossier n’est pas sur Proton Drive.', 'introuvable'))
         if (/secret|keychain|keyring|kwallet|org\.freedesktop\.secrets/i.test(t)) return ko(dire('Le trousseau du système est fermé, ou il manque le paquet libsecret-1-0 : Proton n’y trouve pas sa session.', 'trousseau'))
         ko(dire(`Proton Drive : ${(erreurs.trim().split('\n').at(-1) || `l’outil s’est arrêté (${code})`).slice(0, 300)}`, 'autre'))
       })
@@ -90,6 +97,7 @@ export class Proton {
   /** Ouvre la page de connexion de Proton dans le navigateur, et attend. `surAdresse` : pour l'ouvrir soi-même si rien ne s'ouvre. */
   async connecter(surAdresse) {
     let dite = false
+    await this.toutOublier() // peut-être un autre compte
     await this.lancer(['auth', 'login', '--json'], { surSortie: (t) => { const a = /"signInUrl":"(https:\/\/[^"]+)"/.exec(t)?.[1]; if (a && !dite) { dite = true; surAdresse?.(a) } } })
   }
   async deconnecter() { await this.lancer(['auth', 'logout']).catch(() => {}) }
@@ -97,6 +105,13 @@ export class Proton {
 
   // ---------- envoyer ----------
   get memoire() { return join(this.dossier, `proton-${this.nom}.json`) }
+  /** Ce qu'on croit là-bas, avec son empreinte SHA-1 ; `remplacer` : ce qui y est, mais différent ; `rates` : ce qu'un essai n'a pas pu relire. */
+  async retenu() { return { envoyes: {}, remplacer: [], rates: [], ...await lireJSON(this.memoire).catch(() => null) } }
+  async retenir(m) { await ecrireJSON(this.memoire, m) }
+  /** Le prochain envoi repasse sur tout, sans renvoyer ce qui est déjà là-bas. */
+  async oublier() { await rm(this.memoire, { force: true }) }
+  async toutOublier() { for (const n of await readdir(this.dossier).catch(() => [])) if (/^proton-.*\.json$/.test(n)) await rm(join(this.dossier, n), { force: true }) }
+
   /** Les fichiers du dépôt, par leur place : « data/ab/ab12… ». Les verrous n'en sont pas. */
   async fichiers() {
     const l = []
@@ -107,79 +122,126 @@ export class Proton {
 
   /** Envoie ce qui manque là-bas. Rend le nombre de fichiers et d'octets partis. */
   async envoyer(avance = () => {}) {
-    const deja = new Set((await lireJSON(this.memoire).catch(() => null))?.envoyes ?? []), tous = (await this.fichiers()).filter((c) => !deja.has(c))
+    const m = await this.retenu(), tous = (await this.fichiers()).filter((c) => !(c in m.envoyes))
     if (!tous.length) return { fichiers: 0, octets: 0 }
     await this.parent()
     let fichiers = 0, octets = 0
     for (const vague of VAGUES) {
-      const l = tous.filter((c) => vague.includes(c.split('/')[0]))
-      for (let i = 0; i < l.length; i += LOT) {
-        const lot = l.slice(i, i + LOT)
-        avance({ fait: fichiers, total: tous.length })
-        octets += await this.pousser(lot)
-        fichiers += lot.length
-        for (const c of lot) deja.add(c)
-        await ecrireJSON(this.memoire, { envoyes: [...deja].sort() })
+      for (const remplacer of [true, false]) {
+        const l = tous.filter((c) => vague.includes(c.split('/')[0]) && m.remplacer.includes(c) === remplacer)
+        for (let i = 0; i < l.length; i += LOT) {
+          const lot = l.slice(i, i + LOT)
+          avance({ fait: fichiers, total: tous.length })
+          const r = await this.pousser(lot, remplacer)
+          octets += r.octets
+          fichiers += lot.length
+          Object.assign(m.envoyes, r.sommes)
+          m.remplacer = m.remplacer.filter((c) => !lot.includes(c))
+          await this.retenir(m)
+        }
       }
     }
     return { fichiers, octets }
   }
   async parent() {
     try { await this.lancer(['filesystem', 'info', '--json', PARENT], { delai: 2 * MINUTE }) } catch (e) {
-      if (e.code !== 'autre') throw e
-      await this.lancer(['filesystem', 'create-folder', '--json', '/my-files', PARENT.split('/').at(-1)])
+      if (e.code !== 'introuvable') throw e
+      await this.lancer(['filesystem', 'create-folder', '--json', '/my-files', PARENT.split('/').at(-1)], { delai: 2 * MINUTE })
     }
   }
-  /** Un lot, dans une arborescence de liens que l'outil envoie d'un coup, en la réunissant avec ce qui est déjà là-bas. */
-  async pousser(lot) {
-    const scene = join(this.depot, '..', '.vers-proton'), racine = join(scene, this.nom)
+  /**
+   * Un lot, dans une arborescence de liens que l'outil envoie d'un coup, en la réunissant avec ce qui est déjà là-bas.
+   * `remplacer` : ce que le Drive a sous ce nom n'est pas le bon ; il va dans la corbeille de Proton.
+   */
+  async pousser(lot, remplacer) {
+    const scene = join(this.depot, '..', '.vers-proton'), racine = join(scene, this.nom), sommes = {}
     await rm(scene, { recursive: true, force: true })
     let octets = 0
     try {
       for (const c of lot) {
-        const de = join(this.depot, c), nom = c.split('/').at(-1)
+        const de = join(this.depot, c), [sha256, sha1] = await empreintesDe(de, 'sha256', 'sha1')
         // Un fichier abîmé ici n'ira pas remplacer l'espoir qu'il soit bon ailleurs.
-        if (c !== 'config' && await empreinteDe(de) !== nom) throw dire('Un fichier de la sauvegarde de cet ordinateur est abîmé : il n’a pas été envoyé.', 'abime')
+        if (c !== 'config' && sha256 !== c.split('/').at(-1)) throw dire('Un fichier de la sauvegarde de cet ordinateur est abîmé : il n’a pas été envoyé.', 'abime')
         await mkdir(dirname(join(racine, c)), { recursive: true })
         await link(de, join(racine, c))
+        sommes[c] = sha1
         octets += (await stat(de)).size
       }
-      const { code, sortie, erreurs } = await this.lancer(['filesystem', 'upload', '--json', '--skip-thumbnails', '--file-conflict-strategy', 'skip', '--folder-conflict-strategy', 'merge', racine, PARENT], { codes: [0, 1] })
+      const { code, sortie, erreurs } = await this.lancer(['filesystem', 'upload', '--json', '--skip-thumbnails', '--file-conflict-strategy', remplacer ? 'replace' : 'skip', '--folder-conflict-strategy', 'merge', racine, PARENT], { codes: [0, 1], delai: LONG })
       const r = resume(sortie)
-      if (code === 0 && r && !r.failedItems) return octets
+      if (code === 0 && r && !r.failedItems) return { octets, sommes }
       const pourquoi = r?.failures?.[0]?.error ?? erreurs.trim().split('\n').at(-1) ?? ''
       if (/need to login first/i.test(erreurs)) throw dire('La connexion à Proton est à refaire.', 'connexion')
       throw dire(/quota|storage|space/i.test(pourquoi) ? 'Il n’y a plus de place sur Proton Drive.' : `Proton Drive n’a pas tout reçu : ${pourquoi.slice(0, 200)}`, /quota|storage|space/i.test(pourquoi) ? 'plein' : 'absent')
     } finally { await rm(scene, { recursive: true, force: true }) }
   }
 
+  // ---------- comparer ----------
+  /** Un dossier là-bas : Map nom → { dossier, sha1 }. `ou` : dans notre copie. */
+  async lister(ou = '') {
+    const { sortie } = await this.lancer(['filesystem', 'list', '--json', [PARENT, this.nom, ou].filter(Boolean).join('/')], { delai: 5 * MINUTE })
+    return new Map(tableau(sortie).filter((x) => x?.name?.ok).map((x) => [x.name.value, { dossier: x.type === 'folder', sha1: x.activeRevision?.claimedDigests?.sha1 ?? null }]))
+  }
+  /** Notre copie est-elle toujours sur ce compte ? Supprimée, ou sur un autre : tout repartira. */
+  async reconnaitre() {
+    const attendus = new Set(Object.keys((await this.retenu()).envoyes).map((c) => c.split('/')[0]))
+    if (!attendus.size) return
+    const la = await this.lister().catch((e) => { if (e.code !== 'introuvable') throw e; return new Map() })
+    if (![...attendus].every((n) => la.has(n))) await this.oublier()
+  }
+  /** Compare toute la copie avec ce qu'on croit y avoir mis, sans rien télécharger. Ce qui manque ou diffère repart au prochain envoi. */
+  async controler(avance = () => {}) {
+    const m = await this.retenu(), dossiers = [...new Set(Object.keys(m.envoyes).map((c) => c.split('/').slice(0, -1).join('/')))]
+    let change = false
+    for (const [i, d] of dossiers.entries()) {
+      avance(i / dossiers.length)
+      const la = await this.lister(d).catch((e) => { if (e.code !== 'introuvable') throw e; return new Map() })
+      for (const c of Object.keys(m.envoyes).filter((x) => x.split('/').slice(0, -1).join('/') === d)) {
+        const x = la.get(c.split('/').at(-1))
+        if (x && !x.dossier && (!x.sha1 || x.sha1 === m.envoyes[c])) continue
+        if (x) m.remplacer.push(c)
+        delete m.envoyes[c]
+        change = true
+      }
+    }
+    if (change) await this.retenir(m)
+  }
+
   // ---------- reprendre ----------
   /** Les copies que cette clé a faites, la plus récente d'abord : [{ nom, date }]. */
   async copies(cle) {
-    let sortie
-    try { ({ sortie } = await this.lancer(['filesystem', 'list', '--json', PARENT], { delai: 2 * MINUTE })) } catch (e) { if (e.code === 'autre') return []; throw e }
-    const l = JSON.parse(sortie.slice(sortie.indexOf('['), sortie.lastIndexOf(']') + 1) || '[]')
-    return l.filter((x) => x?.type === 'folder' && x.name?.ok && x.name.value.startsWith(`${nomDepot(cle)}-`)).map((x) => ({ nom: x.name.value, date: x.modificationTime ?? x.creationTime ?? '' })).sort((a, b) => (a.date < b.date ? 1 : -1))
+    const { sortie } = await this.lancer(['filesystem', 'list', '--json', PARENT], { delai: 2 * MINUTE }).catch((e) => { if (e.code !== 'introuvable') throw e; return { sortie: '[]' } })
+    return tableau(sortie).filter((x) => x?.type === 'folder' && x.name?.ok && x.name.value.startsWith(`${nomDepot(cle)}-`)).map((x) => ({ nom: x.name.value, date: x.modificationTime ?? x.creationTime ?? '' })).sort((a, b) => Date.parse(b.date) - Date.parse(a.date))
   }
-  /** Télécharge toute la copie dans `vers`. Rend le dossier du dépôt obtenu. */
+  /** Télécharge toute la copie dans `vers`. Rend le dossier du dépôt obtenu, et combien de fichiers ne sont pas venus. */
   async telecharger(vers, nom = this.nom) {
     await mkdir(vers, { recursive: true, mode: 0o700 })
-    const { sortie } = await this.lancer(['filesystem', 'download', '--json', '--file-conflict-strategy', 'skip', '--folder-conflict-strategy', 'merge', `${PARENT}/${nom}`, vers])
+    const { sortie, erreurs } = await this.lancer(['filesystem', 'download', '--json', '--file-conflict-strategy', 'skip', '--folder-conflict-strategy', 'merge', `${PARENT}/${nom}`, vers], { codes: [0, 1], delai: LONG })
     const r = resume(sortie)
-    if (!r || r.failedItems) throw dire('Proton Drive n’a pas tout rendu : réessayez.', 'absent')
-    return join(vers, nom)
+    if (!r) throw dire(/need to login first/i.test(erreurs) ? 'La connexion à Proton est à refaire.' : 'Proton Drive n’a pas rendu la sauvegarde : réessayez.', /need to login first/i.test(erreurs) ? 'connexion' : 'absent')
+    return { copie: join(vers, nom), rates: r.failedItems ?? 0 }
   }
-  /** Chaque fichier a pour nom l'empreinte de son contenu : la copie reçue se vérifie sans rien demander à personne. */
-  async verifier(copie) {
-    const ici = await this.fichiers(), attendus = new Set((await lireJSON(this.memoire).catch(() => null))?.envoyes ?? [])
-    for (const c of ici.filter((x) => attendus.has(x))) {
-      const recu = join(copie, c)
-      if (!(await stat(recu).catch(() => null))) return `il manque ${c.split('/')[0]}/${c.split('/').at(-1).slice(0, 8)}`
-      if (c === 'config' ? !(await readFile(recu)).equals(await readFile(join(this.depot, c))) : await empreinteDe(recu) !== c.split('/').at(-1)) return `${c.split('/')[0]}/${c.split('/').at(-1).slice(0, 8)} est abîmé`
+  /** Chaque fichier a pour nom l'empreinte de son contenu : la copie reçue se vérifie sans rien demander à personne. Rend ce qui manque ou diffère. */
+  async mauvais(copie) {
+    const { envoyes } = await this.retenu(), l = []
+    for (const c of (await this.fichiers()).filter((x) => x in envoyes)) {
+      const recu = join(copie, c), la = await stat(recu).catch(() => null)
+      if (!la || (c === 'config' ? !(await readFile(recu)).equals(await readFile(join(this.depot, c))) : await empreinteDe(recu) !== c.split('/').at(-1))) l.push(c)
     }
-    return null
+    return l
   }
-  /** Oublie ce qui est parti : le prochain envoi repasse sur tout, sans renvoyer ce qui est déjà là-bas. */
-  async oublier() { await rm(this.memoire, { force: true }) }
+  /**
+   * La copie reçue est-elle bonne ? null, ou pourquoi elle est à refaire. Un fichier que Proton n'a pas rendu, une fois,
+   * c'est peut-être le réseau : `rates` (combien) laisse alors une seconde chance, à l'essai suivant.
+   */
+  async verifier(copie, rates = 0) {
+    const m = await this.retenu(), l = await this.mauvais(copie), encore = l.filter((c) => m.rates.includes(c))
+    if (l.length || m.rates.length) await this.retenir({ ...m, rates: l })
+    if (!l.length) return null
+    if (rates && !encore.length) throw dire('Proton Drive n’a pas tout rendu. L’essai sera refait demain.', 'absent')
+    return l.length > 1 ? `${l.length} fichiers` : 'un fichier'
+  }
 }
+/** Le tableau JSON que l'outil écrit ligne après ligne. */
+const tableau = (sortie) => JSON.parse(sortie.slice(sortie.indexOf('['), sortie.lastIndexOf(']') + 1) || '[]')
 function resume(sortie) { for (const l of sortie.trim().split('\n').reverse()) { try { const v = JSON.parse(l); if ('transferredItems' in v) return v } catch { /* pas cette ligne */ } } return null }
