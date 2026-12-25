@@ -2,7 +2,7 @@
 
 import { appeler, quand } from '../commun/api.js'
 import { message, tenter } from '../commun/dialogue.js'
-import { $, attendre, boutons, html, poser } from '../commun/html.js'
+import { $, attendre, boutons, fin, html, poser } from '../commun/html.js'
 import { dessinSignature } from '../outils/pdf/poses.js'
 
 const CHAMPS = [
@@ -39,7 +39,7 @@ export async function monter(vue) {
     poser($('#claude', vue), html`
       <p>Depuis vos conversations, Claude peut chercher dans vos documents, écrire un courrier ou un CV, et tenir le suivi des candidatures. Il ne peut rien supprimer ni envoyer, et Établi garde une copie avant chaque modification.</p>
       <p style="margin-top:var(--px-3)">Ce que Claude lit entre dans la conversation, comme si vous l’aviez collé.</p>
-      ${c.vu && html`<p style="margin-top:var(--px-3)"><b>Dernier contact avec Claude :</b> ${quand(c.vu)}.</p>`}
+      ${c.vu && html`<p style="margin-top:var(--px-3)"><b>Dernier contact avec Claude :</b> ${fin(quand(c.vu))}</p>`}
       ${!c.extension ? html`<p class="ca-doux" style="margin-top:var(--px-3)">Le connecteur est livré avec le paquet Debian.</p>`
         : !c.application ? html`<p style="margin-top:var(--px-3)">Il faut l’application Claude sur cet ordinateur. <button class="et-lien" type="button" data-faire="installer-claude">Comment l’installer</button></p>`
           : c.vu ? html`<p style="margin-top:var(--px-3)"><button class="et-lien et-lien--doux" type="button" data-faire="ajouter-claude">Ajouter de nouveau Établi à Claude</button></p>`

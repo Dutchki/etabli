@@ -3,7 +3,7 @@
 import { appeler, quand, sur, taille } from '../commun/api.js'
 import { confirmer, message, tenter } from '../commun/dialogue.js'
 import { aujourdhui, imprimer, listeMots, page } from '../commun/feuille-secours.js'
-import { $, $$, attendre, boutons, html, pluriel, poser } from '../commun/html.js'
+import { $, $$, attendre, boutons, fin, html, pluriel, poser } from '../commun/html.js'
 
 const GENRES = { ici: 'Pour revenir en arrière : un fichier effacé, une version d’avant', disque: 'Un disque ou une clé', serveur: 'Un serveur à la maison', proton: 'Dans le nuage, chez Proton' }
 
@@ -46,19 +46,19 @@ export async function monter(vue, parametre) {
       <section class="sa-bloc"><h2 class="et-rubrique">Comment ça se passe</h2><div class="sa-presentation">
         <p>${etat.suspendues ? 'Les sauvegardes reprendront quand vous le direz.' : etat.minuterie === 'active' ? 'Toutes les heures, même quand Établi est fermé. Une heure manquée se rattrape au démarrage.' : 'Toutes les heures, tant qu’Établi est ouvert.'} Rien ne part si rien n’a changé.</p>
         <p>Chaque mois, Établi refait une vraie restauration de chaque endroit et la compare, fichier par fichier : une sauvegarde qu’on n’a jamais relue n’en est pas une.</p>
-        <p>Les 24 mots qui les chiffrent sont sur cet ordinateur et sur votre feuille de secours${etat.feuille ? `, faite ${quand(etat.feuille, { heure: false })}` : ''}. <button class="et-lien" type="button" data-faire="feuille">${etat.feuille ? 'La refaire' : 'La faire'}</button></p></div></section>`
+        <p>Les 24 mots qui les chiffrent sont sur cet ordinateur et sur votre feuille de secours${etat.feuille ? fin(`, faite ${quand(etat.feuille, { heure: false })}`) : '.'} <button class="et-lien" type="button" data-faire="feuille">${etat.feuille ? 'La refaire' : 'La faire'}</button></p></div></section>`
   }
   const suivi = () => { const x = etat.enCours, e = etat.endroits.find((y) => y.id === x.endroit); return html`<div class="et-note sa-suivi" role="status"><p><b>${x.etape}</b>${e && ` · ${e.nom}`}${x.part > 0 && ` · ${Math.round(x.part * 100)} %`}</p>${x.part != null && html`<progress max="1" value="${x.part}"></progress>`}</div>` }
 
   function lieu(e) {
     const ou = e.genre === 'disque' ? e.chemin : e.genre === 'serveur' ? `${e.hote}${e.port === 22 ? '' : `, port ${e.port}`}` : GENRES[e.genre]
     return html`<li data-id="${e.id}"><div><h3>${e.genre === 'serveur' ? 'Votre serveur' : e.nom}</h3><p>${ou}</p>
-        ${e.erreur ? html`<p class="${e.enRetard ? 'sa-souci' : ''}">${e.erreur.dit}${e.dernier ? ` Dernière sauvegarde ${quand(e.dernier)}.` : ''}</p>`
-          : e.dernier ? html`<p class="${e.traine ? 'sa-souci' : ''}">${e.aJour ? 'À jour' : e.traine ? 'Rien n’y est arrivé depuis longtemps' : 'À compléter au prochain passage'}. Dernière sauvegarde ${quand(e.dernier)}${e.versions && `, ${pluriel(e.versions, 'version')}`}${e.genre === 'ici' && etat.place > 0 && `, ${taille(etat.place)}`}.</p>` : html`<p>Pas encore de sauvegarde.</p>`}
+        ${e.erreur ? html`<p class="${e.enRetard ? 'sa-souci' : ''}">${e.erreur.dit}${e.dernier ? fin(` Dernière sauvegarde ${quand(e.dernier)}`) : ''}</p>`
+          : e.dernier ? html`<p class="${e.traine ? 'sa-souci' : ''}">${e.aJour ? 'À jour' : e.traine ? 'Rien n’y est arrivé depuis longtemps' : 'À compléter au prochain passage'}. ${fin([`Dernière sauvegarde ${quand(e.dernier)}`, e.versions && pluriel(e.versions, 'version'), e.genre === 'ici' && etat.place > 0 && taille(etat.place)].filter(Boolean).join(', '))}</p>` : html`<p>Pas encore de sauvegarde.</p>`}
         ${e.essai && html`<p>Restauration d’essai réussie ${quand(e.essai.date, { heure: false })} : ${pluriel(e.essai.fichiers, 'fichier')}, tous identiques.</p>`}</div>
       <div class="et-actions">${(e.dernier || etat.vide) && html`<a class="et-lien" href="#sauvegardes/retrouver/${e.id}">Retrouver</a>`}
         ${e.erreur?.code === 'connexion' && html`<button class="et-lien" type="button" data-faire="proton">Se reconnecter</button>`}
-        ${['vide', 'controle', 'cle'].includes(e.erreur?.code) && e.genre !== 'proton' && html`<button class="et-lien" type="button" data-faire="recommencer" ${etat.enCours ? 'disabled' : ''}>Recommencer ici</button>`}
+        ${e.aRefaire && html`<button class="et-lien" type="button" data-faire="recommencer" ${etat.enCours ? 'disabled' : ''}>Recommencer ici</button>`}
         ${['identite', 'refuse', 'outil', 'vide'].includes(e.erreur?.code) && e.genre === 'serveur' && html`<button class="et-lien" type="button" data-faire="serveur">Relier de nouveau</button>`}
         ${e.dernier && html`<button class="et-lien et-lien--doux" type="button" data-faire="verifier" ${etat.enCours ? 'disabled' : ''}>Vérifier</button>`}
         ${e.genre !== 'ici' && html`<button class="et-lien et-lien--doux" type="button" data-faire="retirer">Retirer</button>`}</div></li>`
@@ -134,7 +134,7 @@ restic -r DOSSIER restore latest --target retour</pre><p>Il demande un mot de pa
       : !p.outil ? html`<p>Établi se sert de l’outil officiel de Proton pour Linux. Il le télécharge sur leur site, et vérifie que c’est bien le fichier qu’ils ont publié avant de s’en servir.</p>
           <p class="et-actions"><button class="as-bouton" type="button" data-faire="installer">Télécharger l’outil</button></p>`
         : p.connecte ? html`<p>L’outil de Proton est déjà connecté à votre compte.</p><p><button class="as-bouton" type="button" data-faire="ajouter">Sauvegarder sur Proton Drive</button></p>`
-          : html`<p>Vos sauvegardes iront dans le dossier « Etabli » de votre Drive. Établi n’y remplace et n’y supprime jamais rien.</p>${p.souci && html`<p class="sa-doux">${p.souci}</p>`}
+          : html`<p>Vos sauvegardes iront dans le dossier « Etabli » de votre Drive. Établi n’y supprime jamais rien.</p>${p.souci && html`<p class="sa-doux">${p.souci}</p>`}
             <p><button class="as-bouton" type="button" data-faire="connecter">Se connecter à Proton</button></p>`)
     const voir = async () => { p = await appeler('sauvegardes.proton.etat'); montrer() }
     const fini = async () => { d.close(); await relire(); message('Proton Drive est relié'); await passer(['proton']) }
@@ -225,7 +225,7 @@ async function retrouver(vue, id) {
   poser(vue, html`<div class="et-tete"><div><p class="as-surtitre as-surtitre--ecran"><a class="et-lien" href="#sauvegardes">Sauvegardes</a> · ${lieu.nom}</p><h1 class="as-titre as-titre--ecran">Retrouver</h1><p>Rien n’est remplacé : ce qui revient va dans un nouveau dossier de Téléchargements.</p></div></div>
     <div id="sa-zone"><p class="sa-doux" role="status">${lieu.genre === 'proton' ? 'Téléchargement de la sauvegarde depuis Proton Drive. Cela peut prendre quelques minutes…' : 'Lecture de la sauvegarde…'}</p></div>`)
   const zone = $('#sa-zone', vue)
-  let versions = [], souci = null, copies = [], copie = null, fichiers = [], version = null, choisis = new Set()
+  let versions = [], souci = null, copies = [], copie = null, fichiers = [], version = null, choisis = new Set(), parti = false, tour = 0 // `tour` : une réponse qui arrive après qu'on a choisi autre chose ne s'affiche pas
   const jour = (d) => new Date(d).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
   const simple = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
@@ -234,25 +234,46 @@ async function retrouver(vue, id) {
     poser($('.sa-fichiers', zone), l.length ? html`${l.slice(0, 300).map((f) => html`<label><input type="checkbox" value="${f.chemin}" ${choisis.has(f.chemin) ? 'checked' : ''}><b>${f.coffre ? 'Le coffre, en entier' : f.chemin}</b><small>${taille(f.taille)}</small><small>${quand(f.date, { heure: false })}</small></label>`)}${l.length > 300 && html`<p class="et-vide">${l.length - 300} de plus : précisez la recherche.</p>`}` : html`<p class="et-vide">Rien ne correspond dans cette version.</p>`)
   }
   const compter = () => { const b = $('[data-faire=ressortir]', zone); b.disabled = !choisis.size; b.textContent = choisis.size ? `Ressortir ${pluriel(choisis.size, 'fichier')}` : 'Ressortir les fichiers cochés' }
-  const lire = async () => { version = $('#sa-version', zone).value; choisis = new Set(); poser($('.sa-fichiers', zone), html`<p class="et-vide">Lecture…</p>`); fichiers = await appeler('sauvegardes.fichiers', id, version); liste(); compter() }
+  const lire = async () => {
+    const moi = ++tour
+    version = $('#sa-version', zone).value
+    choisis = new Set()
+    poser($('.sa-fichiers', zone), html`<p class="et-vide">Lecture…</p>`)
+    let lus
+    try { lus = await appeler('sauvegardes.fichiers', id, version) } catch (e) { if (moi === tour) throw e; return }
+    if (moi !== tour) return
+    fichiers = lus
+    liste()
+    compter()
+  }
 
+  // Plusieurs copies sur Proton, une par ordinateur ou par recommencement : le choix se montre même quand l'une ne s'ouvre pas.
+  const choix = () => copies.length > 1 && html`<label class="as-champ" style="margin-bottom:var(--px-5)"><span class="as-champ__libelle">Sauvegarde <small>${copies.length} sur ce Drive</small></span><select class="as-champ__saisie" id="sa-copie">${!copie && html`<option value="">Choisir</option>`}${copies.map((c) => html`<option value="${c.nom}" ${c.nom === copie ? 'selected' : ''}>${jour(c.date)}${c.versions ? `, ${pluriel(c.versions, 'version')}` : ', envoi jamais fini'}</option>`)}</select></label>`
+  const brancher = () => $('#sa-copie', zone)?.addEventListener('change', (e) => { copie = e.target.value; poser(zone, html`<p class="sa-doux" role="status">Téléchargement de cette sauvegarde…</p>`); preparer() })
   const preparer = tenter(async () => {
+    const moi = ++tour
     try {
-      if (lieu.genre === 'proton') copies = await appeler('sauvegardes.copies');
-      ({ versions, souci } = await appeler('sauvegardes.versions', id, copie))
-    } catch (e) { poser(zone, html`<div class="et-note et-note--appui"><p>${e.message}</p></div>`); return }
-    if (!versions.length) return poser(zone, html`<p class="et-vide">Il n’y a pas encore de sauvegarde ici.</p>`)
+      if (lieu.genre === 'proton') copies = await appeler('sauvegardes.copies')
+      const r = await appeler('sauvegardes.versions', id, copie)
+      if (moi !== tour) return;
+      ({ versions, souci, copie } = r)
+    } catch (e) {
+      if (moi !== tour) return
+      poser(zone, html`${choix()}<div class="et-note et-note--appui"><p>${e.message}</p></div>`)
+      return brancher()
+    }
+    if (!versions.length) { poser(zone, html`${choix()}<p class="et-vide">Il n’y a pas encore de sauvegarde ici.</p>`); return brancher() }
     // Deux ordinateurs peuvent sauvegarder au même endroit avec la même clé : on dit alors de qui vient chaque version.
     const plusieurs = new Set(versions.map((v) => v.machine)).size > 1
     poser(zone, html`${souci && html`<div class="et-note et-note--appui" style="margin-bottom:var(--px-6)"><p>${souci}</p></div>`}
-      ${copies.length > 1 && html`<label class="as-champ" style="margin-bottom:var(--px-5)"><span class="as-champ__libelle">Sauvegarde <small>${copies.length} sur ce Drive</small></span><select class="as-champ__saisie" id="sa-copie">${copies.map((c) => html`<option value="${c.nom}" ${c.nom === copie ? 'selected' : ''}>${jour(c.date)}</option>`)}</select></label>`}
+      ${choix()}
       ${etat.vide && html`<div class="et-note et-note--appui" style="margin-bottom:var(--px-6)"><p><b>Établi est vide sur cet ordinateur.</b> Tout peut reprendre sa place, comme au moment de la version choisie.</p><p style="margin-top:var(--px-3)"><button class="as-bouton" type="button" data-faire="remettre">Tout remettre en place</button></p></div>`}
       <div class="et-grille"><label class="as-champ et-3"><span class="as-champ__libelle">Version <small>${pluriel(versions.length, 'version')}</small></span><select class="as-champ__saisie" id="sa-version">${versions.map((v) => html`<option value="${v.id}">${jour(v.date)}${plusieurs && `, ${v.machine}`}</option>`)}</select></label>
         <label class="as-champ et-3"><span class="as-champ__libelle">Chercher un fichier</span><input class="as-champ__saisie" id="sa-q" type="search" placeholder="Un nom, un dossier…"></label></div>
       <div class="sa-fichiers"></div>
       <div class="et-actions"><button class="as-bouton" type="button" data-faire="ressortir" disabled>Ressortir les fichiers cochés</button><button class="et-lien" type="button" data-faire="tout">Ressortir toute cette version</button><span class="sa-doux" role="status" id="sa-dit"></span></div>`)
     $('#sa-version', zone).addEventListener('change', tenter(lire))
-    $('#sa-copie', zone)?.addEventListener('change', (e) => { copie = e.target.value; poser(zone, html`<p class="sa-doux" role="status">Téléchargement de cette sauvegarde…</p>`); preparer() })
+    brancher()
     $('#sa-q', zone).addEventListener('input', attendre(liste, 120))
     $('.sa-fichiers', zone).addEventListener('change', (e) => { choisis[e.target.checked ? 'add' : 'delete'](e.target.value); compter() })
     await lire()
@@ -266,8 +287,8 @@ async function retrouver(vue, id) {
   boutons(zone, {
     ressortir: tenter(() => sortir([...choisis])),
     tout: tenter(() => sortir(null)),
-    remettre: tenter(async (b) => { b.disabled = true; b.textContent = 'Restauration…'; try { await appeler('sauvegardes.remettre', id, version) } finally { b.disabled = false; b.textContent = 'Tout remettre en place' } location.hash = 'accueil'; message('Tout est revenu. Les sauvegardes reprennent.') }),
+    remettre: tenter(async (b) => { b.disabled = true; b.textContent = 'Restauration…'; try { await appeler('sauvegardes.remettre', id, version) } finally { b.disabled = false; b.textContent = 'Tout remettre en place' } if (!parti) location.hash = 'accueil'; message('Tout est revenu. Les sauvegardes reprennent.') }),
   })
   preparer()
-  return { quitter: () => { appeler('sauvegardes.fini') } }
+  return { quitter: () => { parti = true; appeler('sauvegardes.fini') } }
 }

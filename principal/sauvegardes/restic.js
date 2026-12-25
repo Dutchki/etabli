@@ -18,7 +18,7 @@ const ERREURS = [
   [/Is there a repository at the following location|unable to open config file|repository does not exist/i, 'vide', 'Il n’y a pas de sauvegarde à cet endroit.'],
   [/already locked/i, 'occupe', 'Une autre sauvegarde est en cours à cet endroit.'],
   [/read-only file system/i, 'lecture', 'Cet endroit est en lecture seule.'],
-  [/repository contains errors|ciphertext verification failed|does not match (id|hash)|hash (mismatch|does not match)|invalid data returned/i, 'abime', 'Cette sauvegarde est abîmée : restic y trouve des erreurs.'],
+  [/repository contains errors|ciphertext verification failed|does not match (id|hash)|hash (mismatch|does not match)|invalid data returned|zero size, invalid repository/i, 'abime', 'Cette sauvegarde est abîmée : restic y trouve des erreurs.'],
 ]
 /** Aucun passage ne dure une journée : au-delà, c'est que quelque chose ne répond plus. */
 const LIMITE = 12 * 3600 * 1000
@@ -26,7 +26,8 @@ export function traduire(sortie, code) {
   // rclone signale à chaque fois qu'il n'a pas de configuration : c'est voulu.
   // Depuis la 0.17, restic dit aussi ses erreurs en JSON : on n'en garde que la phrase.
   const phrase = (x) => { try { const v = JSON.parse(x); return v.message ?? v.error?.message ?? '' } catch { return x } }
-  const l = sortie.split('\n').flatMap((x) => phrase(x.trim()).split('\n')).map((x) => x.trim()).filter((x) => x && !/NOTICE: Config file/.test(x)), propre = l.join('\n')
+  // Quand il s'arrête net, il écrit aussi où il en était dans son code : cela ne dit rien à personne.
+  const l = sortie.split('\n').flatMap((x) => phrase(x.trim()).split('\n')).map((x) => x.trim()).filter((x) => x && !/NOTICE: Config file|^(main|runtime|github\.com)[./]|\.(go|s):\d+$/.test(x)), propre = l.join('\n')
   for (const [motif, c, texte] of ERREURS) if (motif.test(propre)) return dire(texte, c)
   return dire(`La sauvegarde n’a pas abouti : ${(l.find((x) => /^Fatal/.test(x)) ?? l.at(-1) ?? `restic s’est arrêté (${code})`).slice(0, 300)}`, 'autre')
 }
@@ -45,8 +46,8 @@ export class Depot {
   constructor({ adresse, options = [], cle, cache }) { Object.assign(this, { adresse, options, cle, cache }) }
   get local() { return !this.adresse.startsWith('rclone:') }
 
-  /** Lance restic. Rend ses lignes JSON (`avance` les reçoit à mesure), et tout ce qu'il a dit d'un bloc. */
-  lancer(commande, args = [], { dossier, avance, codes = [0] } = {}) {
+  /** Lance restic. Rend ses lignes JSON (`avance` les reçoit à mesure ; `brut` : telles quelles), et tout ce qu'il a dit d'un bloc. */
+  lancer(commande, args = [], { dossier, avance, brut = false, codes = [0] } = {}) {
     return new Promise((ok, ko) => {
       const p = spawn(PROGRAMME, ['-r', this.adresse, ...this.options.flatMap((o) => ['-o', enCsv(o)]), '--cache-dir', join(this.cache, 'restic'), '--json', commande, ...args], {
         cwd: dossier, stdio: ['ignore', 'pipe', 'pipe'],
@@ -60,7 +61,7 @@ export class Depot {
         reste = l.pop()
         for (const x of l) lire(x)
       })
-      const lire = (x) => { if (!x.trim()) return; let v; try { v = JSON.parse(x) } catch { return }; if (v?.message_type === 'status') avance?.(v); else lignes.push(v) }
+      const lire = (x) => { if (!x.trim()) return; if (brut) return lignes.push(x.trim()); let v; try { v = JSON.parse(x) } catch { return }; if (v?.message_type === 'status') avance?.(v); else lignes.push(v) }
       p.stderr.setEncoding('utf8').on('data', (t) => { erreurs = (erreurs + t).slice(-20000) })
       p.on('error', (e) => { clearTimeout(trop); ko(e.code === 'ENOENT' ? dire('restic n’est pas installé : sudo apt install restic', 'restic') : e) })
       p.on('close', (code) => { clearTimeout(trop); lire(reste); if (codes.includes(code)) ok({ code, lignes, texte }); else if (code === null) ko(dire('Cet endroit ne répond plus.', 'absent')); else ko(traduire(`${erreurs}\n${lignes.map((x) => x?.message ?? '').join('\n')}`, code)) })
@@ -77,6 +78,12 @@ export class Depot {
     try { id = JSON.parse((await this.lancer('cat', ['config', '--no-lock'])).texte).id } catch (e) { if (e.code === 'vide') return null; throw e }
     if (!/^[0-9a-f]{64}$/.test(id)) throw dire('restic n’a pas dit quelle est cette sauvegarde.', 'autre')
     return id
+  }
+  /** Cette version y est-elle encore ? La liste vient de l'endroit même ; demandée seule, une version viendrait du cache de cet ordinateur. */
+  async contient(version) {
+    if (!version) return false
+    if (this.local) return existsSync(join(this.adresse, 'config')) && existsSync(join(this.adresse, 'snapshots', version))
+    return (await this.lancer('list', ['snapshots', '--no-lock'], { brut: true })).lignes.some((x) => x.includes(version))
   }
   async creer() { await this.lancer('init') }
   /** Un verrou laissé par un passage coupé net s'en va ; ceux des autres restent. */
@@ -101,11 +108,11 @@ export class Depot {
   }
   /** Relit la structure, et un quart des données, chaque semaine le suivant (`quart` : de 1 à 4) ; `tout` : toutes. */
   async verifier({ tout = false, quart = 1 } = {}) { await this.lancer('check', [tout ? '--read-data' : `--read-data-subset=${quart}/4`]) }
-  /** Ressort une version, ou seulement certains fichiers, dans `vers`. Rend le dossier obtenu. */
-  async restaurer(version, vers, { seulement = null, avance } = {}) {
+  /** Ressort une version, ou seulement certains fichiers, dans `vers`. Rend le dossier obtenu. `neuf` : sans rien prendre au cache, comme un ordinateur neuf. */
+  async restaurer(version, vers, { seulement = null, neuf = false, avance } = {}) {
     // Un nom peut contenir des caractères que restic lirait comme un motif.
     const motif = (c) => `/*/${c.replace(/[\\*?[\]]/g, '\\$&')}`
-    await this.lancer('restore', ['--no-lock', version, '--target', vers, ...(seulement ?? []).flatMap((c) => ['--include', motif(c)])], { avance })
+    await this.lancer('restore', ['--no-lock', ...(neuf ? ['--no-cache'] : []), version, '--target', vers, ...(seulement ?? []).flatMap((c) => ['--include', motif(c)])], { avance })
     return vers
   }
 }

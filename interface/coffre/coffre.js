@@ -142,7 +142,7 @@ function ligne(d) {
 const DOUTES = {
   cle: () => html`<b>Ce coffre n’a pas la clé de celui d’avant.</b> C’est normal si vous l’avez changée ailleurs, ou si vous reprenez un vieux coffre. Sinon, quelqu’un a pu le remplacer\u00a0: n’y rangez rien, et reprenez le vôtre dans une sauvegarde.`,
   version: (d) => html`<b>Ce coffre est plus ancien que celui d’avant.</b> Celui qu’Établi avait vu ici était plus récent (${le(d.vu, { heure: true })}). C’est normal si vous venez de reprendre une sauvegarde. Sinon, quelqu’un a remis une vieille copie : vérifiez ce qui manque.`,
-  nombre: (d) => html`<b>Il manque ${pluriel(Math.max(d.manquent, d.avait - d.a), 'document')}.</b> Ce qu’Établi avait vu ici ${le(d.vu, { heure: true })} n’est plus là en entier, et la liste non plus. Reprenez ce qui manque dans une sauvegarde : Sécurité, « Un coffre d’avant ».`,
+  nombre: (d) => html`<b>Il manque ${pluriel(Math.max(d.manquent, d.avait - d.a), 'document')}.</b> Ce qu’Établi avait vu ici ${le(d.vu, { heure: true })} n’est plus là en entier, et la liste non plus. Reprenez ce qui manque dans une sauvegarde\u00a0: Sécurité, « Un coffre d’avant ».`,
 }
 function alertes() {
   const a = etat.alertes, bientot = docs.filter((d) => d.expire && Date.parse(d.expire) - Date.now() < 60 * 864e5).sort((x, y) => (x.expire < y.expire ? -1 : 1))

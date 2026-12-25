@@ -3,6 +3,8 @@
 // officiel 0.9.0 (d'après sa source, https://github.com/ProtonDriveApps/sdk, dossier cli/), sur un dossier au lieu d'un compte.
 //   FAUX_PROTON : le dossier qui tient lieu de compte ; « .connecte » y dit si l'on est connecté, « .sommes » ce que
 //   l'envoi a déclaré de chaque fichier : comme l'outil, un téléchargement refuse un fichier qui ne correspond plus
+//   Pour les pannes : FAUX_PROTON_PANNE (hors ligne), _PLACE (combien de fichiers entrent), _COUPE (ce qui ne descend pas :
+//   un motif), _AVEUGLE (l'outil ne compare plus rien)
 
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
@@ -28,6 +30,7 @@ function copier(de, vers, limite = Infinity) {
   if (statSync(de).isDirectory()) { mkdirSync(vers, { recursive: true }); for (const n of readdirSync(de)) copier(join(de, n), join(vers, n), limite); return }
   if (existsSync(vers) && (!envoi || choix === 'skip' || declare(vers) === sha1(de))) { r.skippedItems++; return }
   if (r.transferredItems >= limite) { r.failedItems++; r.failures.push({ name: basename(de), error: 'APIHTTPError: Storage quota exceeded' }); return }
+  if (!envoi && process.env.FAUX_PROTON_COUPE && new RegExp(process.env.FAUX_PROTON_COUPE).test(de)) { r.failedItems++; r.failures.push({ name: basename(de), error: 'ConnectionError: Connection lost' }); return }
   if (!envoi && !process.env.FAUX_PROTON_AVEUGLE && declare(de) !== sha1(de)) { r.failedItems++; r.failures.push({ name: basename(de), error: 'IntegrityError: Data integrity check failed' }); return }
   if (envoi && existsSync(vers)) { mkdirSync(join(COMPTE, '.corbeille'), { recursive: true }); renameSync(vers, join(COMPTE, '.corbeille', `${Date.now()}-${basename(vers)}`)) }
   cpSync(de, vers)

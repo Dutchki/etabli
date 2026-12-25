@@ -7,11 +7,11 @@
 // Elle n'ouvre que les sauvegardes. Le coffre, dedans, garde sa propre phrase.
 
 import { createHash, randomBytes } from 'node:crypto'
-import { readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { enMots, nouvelleCle, verifierMots } from '../coffre/mots.js'
-import { ecrireJSON, lireJSON } from '../dossier.js'
+import { ecrireJSON, horodatage, lireJSON } from '../dossier.js'
 
 /** L'instant où un programme a démarré, tel que le système le note ; null s'il n'existe plus. Deux programmes n'ont jamais le même. */
 const naissance = async (pid) => { try { const t = await readFile(`/proc/${pid}/stat`, 'latin1'); return `${(await readFile('/proc/sys/kernel/random/boot_id', 'latin1')).trim()}/${t.slice(t.lastIndexOf(')') + 2).split(' ')[19]}` } catch { return null } }
@@ -42,6 +42,8 @@ export class Reglages {
     if (!this.essai && await this.lire()) throw new Error('Les sauvegardes sont déjà réglées.')
     const cle = mots ? verifierMots(mots, 'sauvegardes') : enMots(nouvelleCle(), 'sauvegardes')
     this.essai = mots ? {} : null
+    // Ce qu'on savait d'une autre clé ne vaut rien pour celle-ci.
+    await rename(this.chemin('sauvegardes-etat.json'), this.chemin(`sauvegardes-etat-avant-${horodatage()}.json`)).catch(() => {})
     return this.ecrire({ sauvegardes: 1, cree: new Date().toISOString(), cle, feuille: null, endroits: [{ id: 'ici', genre: 'ici', nom: 'Cet ordinateur' }] })
   }
 

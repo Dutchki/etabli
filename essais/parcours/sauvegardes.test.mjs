@@ -182,3 +182,35 @@ test('sur un ordinateur neuf : les 24 mots, le disque, et tout reprend sa place'
     assert.deepEqual(n.erreurs.filter((x) => !/feuille du coffre/.test(x)), [])
   } finally { await n.fermer() }
 })
+
+test('sur un ordinateur neuf, par Proton Drive : l’envoi jamais fini ne barre pas la route', { skip, timeout: 240000 }, async () => {
+  // L'ancien ordinateur est mort en commençant une seconde copie.
+  const la = join(process.env.FAUX_PROTON, 'my-files', 'Etabli'), [nom] = readdirSync(la)
+  mkdirSync(join(la, `${nom}-2`))
+  writeFileSync(join(la, `${nom}-2`, 'config'), readFileSync(join(la, nom, 'config')))
+  const n = await lancer(), p = n.accueil, copies = () => p.$$eval('#sa-copie option', (l) => l.map((o) => [o.value, o.selected, /envoi jamais fini/.test(o.textContent)]))
+  try {
+    await n.aller('sauvegardes')
+    await p.click('[data-faire=reprendre]')
+    await p.fill('dialog [name=mots]', mots.replaceAll('-', ' '))
+    await p.click('dialog [type=submit]')
+    await p.waitForSelector('.et-note:has-text("Établi est vide")')
+    await p.click('[data-faire=proton]')
+    await p.click('dialog [data-faire=ajouter]')
+    await p.click('[data-id=proton] a:has-text("Retrouver")')
+    await p.waitForSelector('#sa-version', { timeout: 60000 })
+    assert.deepEqual(await copies(), [[nom, true, false], [`${nom}-2`, false, true]])
+    // L'autre ne s'ouvre pas : c'est dit, et on revient à la bonne.
+    await p.selectOption('#sa-copie', `${nom}-2`)
+    await p.waitForSelector('#sa-zone .et-note--appui, #sa-zone .et-vide', { timeout: 60000 })
+    assert.equal((await copies()).length, 2)
+    await p.selectOption('#sa-copie', nom)
+    await p.click('[data-faire=remettre]', { timeout: 60000 })
+    await p.waitForSelector('#vue[data-rubrique=accueil] .et-ligne:has-text("Fabrique")', { timeout: 90000 })
+    assert.equal((await n.appeler('sauvegardes.bref')).suspendues, false)
+    // Suspendues et oubliées, plus rien ne serait sauvegardé : l'accueil le dit.
+    await n.appeler('sauvegardes.suspendre', true)
+    await p.waitForSelector('.et-note:has-text("Les sauvegardes sont suspendues")')
+    assert.deepEqual(n.erreurs, [])
+  } finally { await n.fermer() }
+})

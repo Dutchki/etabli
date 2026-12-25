@@ -16,7 +16,10 @@ Ce qui a été choisi, et pourquoi. Une décision qui change se corrige ici.
 - **« À jour » se prouve, il ne se suppose pas.** L'empreinte du dossier est notée avant de commencer, et un endroit n'est à jour que s'il a reçu celle-là. Une erreur trouvée ne s'efface que par une vérification réussie.
 - **Un dossier vidé d'un coup ne se sauvegarde pas sans demander.** La dernière version est celle qu'on reprend le jour où tout va mal : elle ne doit pas être vide.
 - **Le Drive a raison contre nos notes.** Se souvenir de ce qu'on a envoyé ne dit rien de ce qui y est encore : on y regarde.
-- **Une copie abîmée sur Proton se refait à côté**, elle ne se répare pas : le reste de l'ancienne peut servir.
+- **Une copie abîmée sur Proton se refait à côté**, elle ne se répare pas : le reste de l'ancienne peut servir. Mais seulement si elle est abîmée : une coupure du réseau n'est pas un verdict, et tout renvoyer coûte cher.
+- **On demande à l'endroit, pas au cache.** restic garde ici une copie de ce qui est là-bas, et répond avec elle : il dirait qu'une version y est encore quand elle n'y est plus. La liste des versions vient donc de l'endroit, et la restauration d'essai se fait sans le cache.
+- **Un long envoi s'arrête toutes les quarante-cinq minutes.** Il ne doit pas empêcher ce qui vient d'être écrit d'être sauvegardé ailleurs.
+- **Suspendues, l'accueil le dit.** Des sauvegardes arrêtées et oubliées, c'est comme ne pas en avoir.
 - **Les deux feuilles de secours ne se confondent pas** : leurs 24 mots n'ont pas le même contrôle. La clé du coffre, tapée au mauvais endroit, finirait sinon en clair dans les réglages.
 - **Chaque demande a son propre passage.** Celle qui arrive pendant qu'un autre tourne attend : la réponse de l'un ne vaut pas pour l'autre.
 

@@ -18,13 +18,18 @@ const HEURE = 3600 * 1000, JOUR = 24 * HEURE
 const VERIFIER = 7 * JOUR, ESSAYER = 30 * JOUR
 /** Au-delà de ce retard, l'accueil le dit. Un disque n'est pas branché tous les jours. */
 export const RETARD = { ici: 2 * JOUR, disque: 30 * JOUR, serveur: 7 * JOUR, proton: 7 * JOUR }
+/** Un envoi vers Proton ne retient pas les autres endroits plus longtemps : le passage suivant le continue. */
+const ENVOI = 45 * 60 * 1000
 export const DOSSIER_DISQUE = 'Sauvegardes Etabli'
 // Ces ennuis-là passent souvent tout seuls : on n'en parle qu'après le délai.
-const PATIENCE = new Set(['absent', 'trousseau', 'occupe', 'place', 'ici'])
+const PATIENCE = new Set(['absent', 'trousseau', 'occupe', 'place', 'ici', 'envoi'])
 // Ceux-ci ne disent rien de l'état d'une sauvegarde : l'endroit n'a pas pu être joint, ou lu jusqu'au bout.
 const SANS_VERDICT = new Set([...PATIENCE, 'plein', 'lecture', 'connexion', 'refuse', 'identite', 'outil', 'restic', 'arret'])
+/** La sauvegarde de cet endroit ne marchera plus d'elle-même : « Recommencer ici ». Le reste vient d'ailleurs, ou du dossier. */
+const PERDUE = (code) => !SANS_VERDICT.has(code) && code !== 'incomplet'
 
 const dire = (message, code) => Object.assign(new Error(message), { code })
+const absent = ({ absents: [x] }) => dire(x.pourquoi === 'disque' ? `« ${x.nom} » est rangé sur un disque qui n’est pas branché : il manque dans cette sauvegarde.` : `« ${x.nom} » est rangé sur un autre disque, et celui-ci n’a pas la place de le recopier le temps d’une sauvegarde : il y manque.`, 'incomplet')
 const maintenant = () => new Date().toISOString()
 /** Jamais fait, ou il y a trop longtemps. Une date à venir compte aussi : l'horloge s'était trompée. */
 const vieux = (date, delai) => { const age = Date.now() - Date.parse(date ?? ''); return !(age >= -HEURE && age <= delai) }
@@ -60,11 +65,11 @@ export class Sauvegardes {
 
   /**
    * Sauvegarde partout, ou aux endroits demandés.
-   * @param {{ seulement?: string[] | null, essayer?: boolean, avance?: (e: { endroit: string, etape: string, part?: number }) => void }} o
-   *   `essayer` : refaire tout de suite la vérification et la restauration d'essai
+   * @param {{ seulement?: string[] | null, essayer?: boolean, avance?: (e: { endroit: string, etape: string, part?: number }) => void, presse?: () => boolean }} o
+   *   `essayer` : refaire tout de suite la vérification et la restauration d'essai ; `presse` : quelqu'un attend, un long envoi laisse la place
    * @returns {Promise<{ [endroit: string]: { fait?: string, erreur?: string } } | null>}  null : un autre passage est en cours
    */
-  async passer({ seulement = null, essayer = false, avance = () => {} } = {}) {
+  async passer({ seulement = null, essayer = false, avance = () => {}, presse = () => false } = {}) {
     const r = await this.reglages.lire()
     if (!r) return {}
     const rendre = await this.reglages.verrou()
@@ -87,7 +92,7 @@ export class Sauvegardes {
       // Proton après cet ordinateur, dont il recopie le dépôt.
       for (const endroit of [...r.endroits].sort((a, b) => ordre(a) - ordre(b))) {
         if (seulement && !seulement.includes(endroit.id) && !(endroit.genre === 'ici' && seulement.some((x) => r.endroits.find((y) => y.id === x)?.genre === 'proton'))) continue
-        bilan[endroit.id] = await this.un(r, endroit, image, essayer, (etape, part) => avance({ endroit: endroit.id, etape, part }))
+        bilan[endroit.id] = await this.un(r, endroit, image, { tout: essayer, presse }, (etape, part) => avance({ endroit: endroit.id, etape, part }))
       }
       await this.reglages.noter((e) => { e.passage = maintenant(); e.rempli = !image.vide })
       return bilan
@@ -100,25 +105,30 @@ export class Sauvegardes {
   async echouer(e) { await this.reglages.noter((s) => { s.souci = { code: e.code, dit: e.message, date: maintenant(), depuis: s.souci?.depuis ?? maintenant() } }) }
 
   /** Un endroit : sauvegarder si quelque chose a changé, puis vérifier et essayer quand c'est l'heure. */
-  async un(r, endroit, image, essayer, avance) {
+  async un(r, endroit, image, { tout, presse }, avance) {
     const avant = (await this.reglages.etat()).endroits[endroit.id] ?? {}, suite = {}
-    const change = avant.empreinte !== image.empreinte
+    let change = avant.empreinte !== image.empreinte
+    // Un dossier n'avait pas pu être recopié, faute de place : y en a-t-il maintenant ?
+    if (!change && avant.incomplet) { await image.completer(); change = !image.absents.some((x) => x.pourquoi === 'place') }
     // Une vérification qui a échoué (`rate` : quand, `faute` : pourquoi) se refait chaque jour, et se dit tant qu'elle n'a pas
     // réussi. Celle qui n'a pas pu se faire (`report` : quand) attend aussi le lendemain : elle peut tout retélécharger.
-    const heure = (date, delai) => essayer || (vieux(avant.report, JOUR) && (avant.rate ? vieux(avant.rate, JOUR) : vieux(date, delai)))
-    const o = { change, tout: essayer, verifier: heure(avant.verifie, VERIFIER), essayer: heure(avant.essai?.date, ESSAYER) }
+    const heure = (date, delai) => tout || (vieux(avant.report, JOUR) && (avant.rate ? vieux(avant.rate, JOUR) : vieux(date, delai)))
+    const o = { change, tout, presse, verifier: heure(avant.verifie, VERIFIER), essayer: heure(avant.essai?.date, ESSAYER) }
     try {
       if (endroit.genre === 'proton') await this.versProton(r, image, avant, suite, o, avance)
       else await this.versDepot(r, endroit, image, avant, suite, o, avance)
       if (suite.essai && suite.verifie) Object.assign(suite, { rate: null, faute: null })
+      if (image.absents.length) throw absent(image)
       if (image.illisibles.length) throw dire(`${image.illisibles.length > 1 ? `${image.illisibles.length} fichiers n’ont pas pu être lus, et manquent` : 'Un fichier n’a pas pu être lu, et manque'} dans cette sauvegarde : ${image.illisibles.slice(0, 3).join(', ')}${image.illisibles.length > 3 ? '…' : ''}`, 'incomplet')
-      if (o.essayer) suite.report = null
+      if (o.verifier || o.essayer) suite.report = null
       const faute = (suite.faute === undefined ? avant.faute : null) ?? (avant.report && suite.report === undefined ? avant.erreur : null) ?? null
       await this.reglages.noter((x) => { x.endroits[endroit.id] = { ...x.endroits[endroit.id], ...suite, erreur: faute } })
-      return faute ? { erreur: faute.dit, code: faute.code } : { fait: change ? 'sauvegardé' : suite.essai ? 'vérifié' : 'rien de nouveau' }
-    } catch (e) {
-      const verdict = e.controle && !SANS_VERDICT.has(e.code)
-      const erreur = { code: verdict ? 'controle' : e.code ?? 'autre', dit: e.message, date: maintenant(), depuis: avant.erreur?.depuis ?? maintenant() }
+      return faute ? { erreur: faute.dit, code: faute.code } : { fait: suite.dernier ? 'sauvegardé' : suite.essai ? 'vérifié' : 'rien de nouveau' }
+    } catch (x) {
+      // Un dossier qui manque dans la sauvegarde compte plus qu'un essai qui n'a pas pu se faire.
+      const e = image.absents.length && SANS_VERDICT.has(x.code) && x.controle ? Object.assign(absent(image), { controle: true }) : x
+      const verdict = e.controle && !SANS_VERDICT.has(e.code) && e.code !== 'incomplet'
+      const erreur = { code: verdict && e.code !== 'rendu' ? 'controle' : e.code ?? 'autre', dit: e.message, date: maintenant(), depuis: avant.erreur?.depuis ?? maintenant() }
       if (verdict) Object.assign(suite, { verifie: null, essai: null, rate: maintenant(), faute: erreur })
       else if (e.controle) suite.report = maintenant()
       await this.reglages.noter((x) => { x.endroits[endroit.id] = { ...x.endroits[endroit.id], ...suite, erreur } })
@@ -136,45 +146,53 @@ export class Sauvegardes {
       if (!change && !verifier && !essayer) return
       throw dire('Ce disque n’est pas branché.', 'absent')
     }
-    // Rien à faire ? Encore faut-il que la sauvegarde soit toujours là.
-    if (!change && !verifier && !essayer && (d.local ? await existe(join(d.adresse, 'config')) : !vieux(avant.vu, JOUR))) return
+    // Rien à faire ? Encore faut-il que la dernière version soit toujours là : une autre clé USB du même nom, un serveur
+    // remis à son état d'hier n'ont que les précédentes.
+    if (!change && !verifier && !essayer && (d.local ? await d.contient(avant.version) : !vieux(avant.vu, JOUR))) return
     const identite = await d.identite()
     suite.vu = maintenant()
     if (!identite) {
       if (avant.dernier) throw parti()
       avance('Préparation')
-      if (d.local) await mkdir(d.adresse, { recursive: true, mode: 0o700 })
+      if (d.local) {
+        // Un dépôt commencé et jamais fini (coupé entre sa clé et le reste) ne s'ouvrira jamais : il est mis de côté.
+        if ((await readdir(d.adresse).catch(() => [])).length) await rename(d.adresse, `${d.adresse}-avant-${horodatage()}`)
+        await mkdir(d.adresse, { recursive: true, mode: 0o700 })
+      }
       await d.creer()
     }
-    if (!change && !verifier && !essayer) return
+    const sauver = change || !(await d.contient(avant.version))
+    if (!sauver && !verifier && !essayer) return
     await d.liberer()
-    if (change) {
+    if (sauver) {
       avance('Sauvegarde', 0)
+      await image.completer()
       const s = await d.sauvegarder(join(image.base, '..'), 'Etabli', (x) => avance('Sauvegarde', x.percent_done))
       // restic a-t-il vu chaque fichier de l'image ? Une sauvegarde à laquelle il en manque ne passe pas pour une bonne.
       if (s.incomplet || s.fichiers < image.fichiers.size) throw dire('Des fichiers n’ont pas pu être lus : la sauvegarde n’est pas complète.', 'incomplet')
-      Object.assign(suite, { dernier: maintenant(), empreinte: image.empreinte, attend: null, ajoute: s.ajoute, version: s.version, versions: (await d.versions()).length })
+      Object.assign(suite, { dernier: maintenant(), empreinte: image.empreinte, attend: null, ajoute: s.ajoute, version: s.version, versions: (await d.versions()).length, incomplet: image.absents.some((x) => x.pourquoi === 'place') })
     }
-    if (verifier) { avance('Vérification'); await this.controler(() => d.verifier({ tout, quart: (Math.floor(Date.now() / VERIFIER) % 4) + 1 })); suite.verifie = maintenant() }
+    if (verifier) { avance('Vérification'); const quart = ((avant.quart ?? 0) % 4) + 1; await this.controler(() => d.verifier({ tout, quart })); Object.assign(suite, { verifie: maintenant(), quart }) }
     if (essayer) { avance('Restauration d’essai'); suite.essai = await this.controler(() => this.essayer(d, image, suite.version ?? avant.version)) }
   }
 
-  async versProton(r, image, avant, suite, { change, verifier, essayer }, avance) {
-    const p = await this.proton(r), ici = (await this.reglages.etat()).endroits[r.endroits.find((e) => e.genre === 'ici').id] ?? {}
+  async versProton(r, image, avant, suite, { change, verifier, essayer, presse }, avance) {
+    const fin = Date.now() + ENVOI, p = await this.proton(r), ici = (await this.reglages.etat()).endroits[r.endroits.find((e) => e.genre === 'ici').id] ?? {}
     if (!p.nom) throw dire('La sauvegarde de cet ordinateur, que Proton recopie, n’est pas faite.', 'ici')
     // Ce que nous croyons là-bas y est-il encore ? Un dossier supprimé, un autre compte : tout est à renvoyer.
     if (change || verifier || vieux(avant.vu, JOUR)) { await p.reconnaitre(); suite.vu = maintenant() }
-    if (verifier) { avance('Vérification'); await this.controler(() => p.controler((part) => avance('Vérification', part))) }
+    if (verifier && avant.dernier) { avance('Vérification'); await this.controler(() => p.controler((part) => avance('Vérification', part))) }
     // L'envoi reprend toujours ce qui manquerait, même si rien n'a changé depuis.
-    const { octets } = await p.envoyer(({ fait, total }) => avance('Envoi', fait / total))
+    const { octets, reste } = await p.envoyer(({ fait, total }) => avance('Envoi', fait / total), () => Date.now() > fin || presse())
+    if (reste) throw dire(`L’envoi vers Proton Drive continue au prochain passage : il reste ${reste} fichier${reste > 1 ? 's' : ''}.`, 'envoi')
     if (verifier) suite.verifie = maintenant()
     // Proton n'a la dernière version que si cet ordinateur l'a, lui, bien sauvegardée.
     if (ici.empreinte !== image.empreinte) throw dire('Proton recopie la sauvegarde de cet ordinateur, et la dernière a échoué : il lui manque ce qui a changé depuis.', 'ici')
-    if (change) Object.assign(suite, { dernier: maintenant(), empreinte: image.empreinte, attend: null, ajoute: octets })
+    if (change) Object.assign(suite, { dernier: maintenant(), empreinte: image.empreinte, attend: null, ajoute: octets, incomplet: ici.incomplet ?? false })
     if (essayer) {
       avance('Restauration d’essai')
       try { suite.essai = await this.controler(() => this.essayerProton(p, r, image)) } catch (e) {
-        // Un fichier abîmé là-bas ne se remplace pas : une copie neuve commence à côté, au prochain passage.
+        // Une copie dont un fichier est abîmé ne se répare pas : une neuve commence à côté, au prochain passage.
         if (e.code === 'copie') Object.assign(suite, { copie: (avant.copie ?? 1) + 1, empreinte: null, attend: maintenant() })
         throw e
       }
@@ -184,9 +202,10 @@ export class Sauvegardes {
   // ---------- la restauration d'essai ----------
   /** Ressort vraiment la dernière version, et la compare fichier par fichier avec ce qui vient d'être sauvegardé. */
   async essayer(depot, image, version = 'latest') {
+    await image.completer()
     const place = await this.placePour(image.octets)
     try {
-      await depot.restaurer(version, place)
+      await depot.restaurer(version, place, { neuf: true })
       let octets = 0
       for (const [rel, taille] of image.fichiers) {
         const c = dans(join(place, 'Etabli'), enOctets(rel)), s = await stat(c).catch(() => null)
@@ -201,7 +220,7 @@ export class Sauvegardes {
   async essayerProton(proton, r, image) {
     const place = await this.placePour(await tailleDe(this.ici))
     try {
-      const { copie, rates } = await proton.telecharger(place), souci = await proton.verifier(copie, rates)
+      const { copie, ...recu } = await proton.telecharger(place), souci = await proton.verifier(copie, recu)
       if (souci) throw dire(`La copie sur Proton Drive est abîmée (${souci}). Établi en commence une neuve à côté, et ne touche pas à l’ancienne.`, 'copie')
       return await this.essayer(new Depot({ adresse: copie, cle: r.cle, cache: this.cache }), image, (await this.reglages.etat()).endroits.ici?.version)
     } finally { await rm(place, { recursive: true, force: true }) }
@@ -249,10 +268,15 @@ export async function tailleDe(dossier) {
 /** Ce que l'écran et l'accueil en disent, sans rien lire d'autre que les réglages et l'état. */
 export function resumer(r, etat, maintenantMs = Date.now()) {
   if (!r) return { reglees: false, endroits: [], retard: [] }
-  const depuis = (date) => (date ? maintenantMs - Date.parse(date) : 0)
+  // Une date à venir vient d'une horloge qui s'était trompée : on ne sait pas depuis quand, donc depuis longtemps.
+  const depuis = (date) => { const age = date ? maintenantMs - Date.parse(date) : 0; return age < -HEURE ? Infinity : age }
   const endroits = r.endroits.map((e) => {
-    const x = etat.endroits[e.id] ?? {}, traine = depuis(x.attend) > RETARD[e.genre]
-    return { ...e, identite: undefined, ...x, empreinte: undefined, version: undefined, aJour: !!x.empreinte && x.empreinte === etat.empreinte && !x.erreur && !etat.souci, traine, enRetard: traine || (!!x.erreur && (depuis(x.erreur.depuis) > RETARD[e.genre] || !PATIENCE.has(x.erreur.code))) }
+    // Une sauvegarde trouvée abîmée l'est encore quand son disque est débranché : c'est cela qu'il faut dire.
+    const x = etat.endroits[e.id] ?? {}, traine = depuis(x.attend) > RETARD[e.genre], souci = x.faute ?? x.erreur ?? null
+    return {
+      ...e, identite: undefined, ...x, empreinte: undefined, version: undefined, erreur: souci, traine, aJour: !!x.empreinte && x.empreinte === etat.empreinte && !souci && !etat.souci,
+      enRetard: traine || !!x.faute || (!!souci && (depuis(souci.depuis) > RETARD[e.genre] || !PATIENCE.has(souci.code))), aRefaire: !!souci && (e.genre === 'proton' ? souci.code === 'rendu' : PERDUE(souci.code)),
+    }
   })
   // Des passages qui commencent, et aucun fini depuis trois jours : quelque chose les arrête en route.
   const bloque = !!etat.debut && !(Date.parse(etat.passage ?? '') >= Date.parse(etat.debut)) && depuis(etat.passage ?? etat.premier ?? etat.debut) > 3 * JOUR

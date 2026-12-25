@@ -204,7 +204,7 @@ export function brancherActions({ dossier, bibliotheque, candidatures, fiche, pa
       await sauvegardes.suspendre(false)
       for (const quoi of ['documents', 'candidatures', 'pages', 'fichiers', 'fiche', 'coffre']) change(quoi)
     },
-    'sauvegardes.fini': () => sauvegardes.retrouver.oublier(),
+    'sauvegardes.fini': () => sauvegardes.retrouver.fini(),
 
     // ---------- la fiche ----------
     'fiche.lire': () => fiche.lire(),

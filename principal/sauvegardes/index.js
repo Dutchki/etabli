@@ -23,7 +23,7 @@ export class AtelierSauvegardes {
 
   async etat() {
     const r = await this.reglages.lire()
-    return { ...await this.bref(r), restic: await present(), minuterie: await etatMinuterie(), vide: await this.retrouver.vide(), place: r ? await tailleDe(this.s.ici) : 0 }
+    return { ...await this.bref(r), restic: await present(), minuterie: await etatMinuterie(), place: r ? await tailleDe(this.s.ici) : 0 }
   }
   /** Le minimum, pour l'accueil : lu à chaque affichage. */
   async bref(lus = null) {
@@ -31,7 +31,7 @@ export class AtelierSauvegardes {
     // Sur un disque plein, même l'erreur ne pourrait pas s'écrire : c'est ici qu'elle se voit.
     const { bavail, bsize } = await statfs(this.reglages.lieux.config).catch(() => ({ bavail: 1, bsize: 1e12 })), plein = !!r && bavail * bsize < 50 * 1024 ** 2
     if (plein) x.retard.unshift({ id: null, dit: 'Il n’y a presque plus de place sur cet ordinateur : elles ne peuvent plus se faire.' })
-    return { ...x, plein, suspendues: !!r?.suspendues, aConfirmer: !!this.reglages.essai, enCours: this.enCours }
+    return { ...x, plein, suspendues: !!r?.suspendues, vide: await this.retrouver.vide(), aConfirmer: !!this.reglages.essai, enCours: this.enCours }
   }
   suivre = (x) => { this.enCours = x; const d = Date.now(); if (!x || d - (this.dit ?? 0) > 300) { this.dit = d; this.prevenir() } }
 
@@ -69,9 +69,13 @@ export class AtelierSauvegardes {
         try {
           this.suivre({ endroit: '', etape: 'Préparation' })
           // La minuterie du système est peut-être en train d'en faire une : on attend qu'elle ait fini.
-          for (let i = 0; i < 600; i++) {
-            const b = await this.s.passer({ seulement, essayer, avance: this.suivre })
-            if (b) return b
+          let bilan = null
+          for (let i = 0; i < 1200; i++) {
+            const presse = () => this.attendus.size > 0, b = await this.s.passer({ ...(bilan ? {} : { seulement, essayer }), avance: this.suivre, presse })
+            if (b) bilan = { ...bilan, ...b }
+            // Un long envoi vers Proton s'arrête en route, pour les autres endroits ou pour une autre demande. Il continue ici tant qu'Établi est ouvert.
+            if (bilan && (presse() || (b ?? bilan).proton?.code !== 'envoi')) return bilan
+            if (b) continue
             this.suivre({ endroit: '', etape: 'Une autre sauvegarde se termine' })
             await new Promise((ok) => { setTimeout(ok, 3000) })
           }

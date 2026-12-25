@@ -39,3 +39,5 @@ export const attendre = (action, ms) => {
   return f
 }
 export const pluriel = (n, mot, plusieurs = `${mot}s`) => `${n} ${n > 1 ? plusieurs : mot}`
+/** Une phrase finit par un seul point, même après « déc. ». */
+export const fin = (phrase) => (phrase.endsWith('.') ? phrase : `${phrase}.`)

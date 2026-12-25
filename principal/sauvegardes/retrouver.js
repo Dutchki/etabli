@@ -11,12 +11,14 @@ import { Depot } from './restic.js'
 const COFFRE = 'Coffre'
 
 export class Retrouver {
-  constructor(sauvegardes) { this.s = sauvegardes; this.copie = null }
+  constructor(sauvegardes) { Object.assign(this, { s: sauvegardes, copie: null, travaux: new Set(), ecran: 0 }) }
+  /** Ce qui a été descendu de Proton sert encore : on ne l'efface qu'après. */
+  async pendant(action) { const p = action(); this.travaux.add(p); try { return await p } finally { this.travaux.delete(p) } }
 
-  /** Les copies que Proton Drive a pour cette clé, la plus récente d'abord. Il y en a plusieurs si l'on a changé d'ordinateur, ou recommencé. */
+  /** Les copies que Proton Drive a pour cette clé, la meilleure d'abord. Il y en a plusieurs si l'on a changé d'ordinateur, ou recommencé. */
   async copies() { const r = await this.s.reglages.lire(); return (await this.s.proton(r, '0')).copies(r.cle) }
 
-  /** Où lire. Une copie de Proton (`nom`, ou la dernière) descend une fois sur cet ordinateur, puis sert tant que l'écran est ouvert. */
+  /** Où lire. Une copie de Proton (`nom`, ou celle qui est déjà là) descend une fois sur cet ordinateur, puis sert tant que l'écran est ouvert. */
   async source(id, avance = () => {}, nom = null) {
     const r = await this.s.reglages.lire(), endroit = r?.endroits.find((e) => e.id === id)
     if (!endroit) throw new Error('Cet endroit n’est plus réglé.')
@@ -31,31 +33,48 @@ export class Retrouver {
       await mkdir(this.s.cache, { recursive: true, mode: 0o700 })
       const place = await mkdtemp(join(this.s.cache, 'proton-'))
       try {
-        // Ce qui n'est pas venu est redemandé une fois. S'il en manque encore, on fait avec le reste, et on le dit.
-        let { copie, rates } = await p.telecharger(place, voulue.nom)
-        if (rates) ({ copie, rates } = await p.telecharger(place, voulue.nom))
+        // S'il manque des morceaux, on fait avec le reste, et on le dit.
+        const { copie, rates } = await p.telecharger(place, voulue.nom)
         this.copie = { place, nom: voulue.nom, chemin: copie, rates }
       } catch (e) { await rm(place, { recursive: true, force: true }); throw e }
     }
     return new Depot({ adresse: this.copie.chemin, cle: r.cle, cache: this.s.cache })
   }
-  /** Ce qui a été descendu de Proton ne reste pas. */
+  /** L'écran se ferme : ce qui a été descendu de Proton ne reste pas, une fois fini ce qui s'en sert, et si on ne l'a pas rouvert. */
+  async fini() { const n = this.ecran; while (this.travaux.size) await Promise.allSettled(this.travaux); if (this.ecran === n) await this.oublier() }
   async oublier() { const c = this.copie; this.copie = null; if (c) await rm(c.place, { recursive: true, force: true }) }
 
-  /** Les versions qu'on y trouve. `souci` : ce qui manque à la copie de Proton. */
-  async versions(id, nom = null, avance) {
-    const versions = await (await this.source(id, avance, nom)).versions(), n = this.copie?.rates
-    return { versions, souci: n ? `Proton Drive n’a pas rendu ${n > 1 ? `${n} morceaux` : 'un morceau'} de cette sauvegarde : certains fichiers ne reviendront peut-être pas.` : null }
+  /**
+   * Les versions qu'on y trouve. `souci` : ce qui manque à la copie de Proton. Sans `nom`, la première copie de Proton qui
+   * s'ouvre et a une version : la dernière commencée n'est peut-être pas arrivée au bout, ou s'est abîmée.
+   */
+  versions(id, nom = null, avance) {
+    this.ecran++
+    return this.pendant(async () => {
+      const r = await this.s.reglages.lire(), proton = r?.endroits.find((e) => e.id === id)?.genre === 'proton'
+      let rate = null, vide = null
+      for (const x of proton && !nom ? (await this.copies()).map((c) => c.nom) : [nom]) {
+        try {
+          const versions = await (await this.source(id, avance, x)).versions(), n = proton && this.copie.rates
+          const dit = { versions, copie: proton ? this.copie.nom : null, souci: n ? `Proton Drive n’a pas rendu ${n > 1 ? `${n} morceaux` : 'un morceau'} de cette sauvegarde : certains fichiers ne reviendront peut-être pas.` : null }
+          if (versions.length || !proton || nom) return dit
+          vide ??= dit
+        } catch (e) { if (!proton || nom || ['absent', 'connexion', 'trousseau', 'outil', 'ENOSPC'].includes(e.code)) throw e; rate ??= e }
+      }
+      if (rate) throw rate
+      return vide ?? { versions: [], copie: null, souci: null }
+    })
   }
 
   /** Les fichiers d'une version. Le coffre compte pour un : ses fichiers n'ont de sens qu'ensemble. */
   async fichiers(id, version) {
-    const tous = await (await this.source(id)).fichiers(version), coffre = tous.filter((f) => f.chemin.startsWith(`${COFFRE}/`))
+    const tous = await this.pendant(async () => (await this.source(id)).fichiers(version)), coffre = tous.filter((f) => f.chemin.startsWith(`${COFFRE}/`))
     return [...(coffre.length ? [{ chemin: COFFRE, taille: coffre.reduce((t, f) => t + f.taille, 0), date: coffre.map((f) => f.date).sort().at(-1), coffre: true }] : []), ...tous.filter((f) => !f.chemin.startsWith(`${COFFRE}/`))]
   }
 
   /** Ressort des fichiers, ou tout (`chemins` : null), dans un dossier neuf de `ou`. Rend son chemin. */
-  async ressortir(id, version, chemins, ou, avance) {
+  ressortir(...demande) { return this.pendant(() => this.sortir(...demande)) }
+  async sortir(id, version, chemins, ou, avance) {
     const depot = await this.source(id, avance), date = new Date((await depot.versions()).find((v) => v.id === version)?.date ?? Date.now())
     const place = await mkdtemp(join(ou, '.etabli-retour-'))
     try {
@@ -74,10 +93,11 @@ export class Retrouver {
     return true
   }
   /** Tout remettre à sa place, dans un Établi encore vide. Ce qui s'y trouvait déjà part dans l'historique. */
-  async remettreEnPlace(id, version, avance) {
+  remettreEnPlace(...demande) { return this.pendant(() => this.remettre(...demande)) }
+  async remettre(id, version, avance) {
     if (!(await this.vide())) throw new Error('Établi a déjà des documents ici : ressortez plutôt la sauvegarde dans un dossier à côté.')
     // À côté du vrai dossier, même si « Etabli » est un lien vers un autre disque : ce qui revient change alors de place d'un coup.
-    const racine = await realpath(this.s.dossier.racine), retour = await this.ressortir(id, version, null, dirname(racine), avance)
+    const racine = await realpath(this.s.dossier.racine), retour = await this.sortir(id, version, null, dirname(racine), avance)
     const avant = join(racine, HISTORIQUE, `avant-retour-${horodatage()}`)
     await this.s.dossier.seul(async () => {
       for (const n of await readdir(retour)) {
@@ -88,8 +108,9 @@ export class Retrouver {
         await rename(join(retour, n), la)
       }
     })
-    await rm(retour, { recursive: true, force: true })
-    await this.adopter()
+    // Tout est revenu : ce qui suit peut échouer sans rien y changer. Cet ordinateur commencerait seulement son propre dépôt.
+    await rm(retour, { recursive: true, force: true }).catch(() => {})
+    await this.adopter().catch(() => {})
     return basename(this.s.dossier.racine)
   }
   /** Venue de Proton, la copie devient le dépôt de cet ordinateur : la suite s'y ajoute, au lieu d'en commencer une autre à côté. */
@@ -100,7 +121,11 @@ export class Retrouver {
     if (this.copie.rates || (rang === undefined && this.copie.nom !== nom)) return // incomplète, ou d'un autre dépôt : cet ordinateur commence le sien
     if (rang) await this.s.reglages.noter((e) => { e.endroits.proton = { ...e.endroits.proton, copie: +rang } })
     await mkdir(dirname(this.s.ici), { recursive: true, mode: 0o700 })
-    await cp(this.copie.chemin, this.s.ici, { recursive: true })
-    await mkdir(join(this.s.ici, 'locks'), { recursive: true })
+    const place = await mkdtemp(join(dirname(this.s.ici), '.retour-'))
+    try {
+      await cp(this.copie.chemin, place, { recursive: true })
+      await mkdir(join(place, 'locks'), { recursive: true })
+      await rename(place, this.s.ici) // d'un coup : jamais un dépôt à moitié
+    } catch (e) { await rm(place, { recursive: true, force: true }); throw e }
   }
 }

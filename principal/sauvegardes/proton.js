@@ -19,7 +19,11 @@ export const OUTIL = {
   adresse: 'https://proton.me/download/drive/cli/0.9.0/linux-x64/proton-drive',
   sha512: '3533025ba69ae112b64e3e01fbcc1ad0688136a4043f6cf6a72886967d85fdcd9ec235479c2e113171614be5225bfba93427509a05ca5aa6071d924fa7e91ca8',
 }
-const PARENT = '/my-files/Etabli', LOT = 64, MINUTE = 60 * 1000, LONG = 6 * 60 * MINUTE
+const PARENT = '/my-files/Etabli', MINUTE = 60 * 1000, LONG = 6 * 60 * MINUTE
+/** Un lot : soixante-quatre fichiers, ou cent mégaoctets. Coupé en route, un envoi ne perd que le dernier. */
+const LOT = 64, POIDS = 100 * 1024 ** 2
+/** Ce que l'outil dit d'un fichier abîmé ; ses autres refus viennent du réseau, ou du service. */
+const ABIME = /^(Integrity|Decryption)Error\b/
 /**
  * Le dossier d'une copie : la clé et le dépôt y sont nommés, et son rang s'il a fallu en refaire une. Deux dépôts ne se
  * mélangent donc jamais, même faits avec la même clé.
@@ -105,8 +109,8 @@ export class Proton {
 
   // ---------- envoyer ----------
   get memoire() { return join(this.dossier, `proton-${this.nom}.json`) }
-  /** Ce qu'on croit là-bas, avec son empreinte SHA-1 ; `remplacer` : ce qui y est, mais différent ; `rates` : ce qu'un essai n'a pas pu relire. */
-  async retenu() { return { envoyes: {}, remplacer: [], rates: [], ...await lireJSON(this.memoire).catch(() => null) } }
+  /** Ce qu'on croit là-bas, avec son empreinte SHA-1 ; `remplacer` : ce qui y est, mais différent ; `rates` : ce que Proton n'a pas rendu, et combien d'essais de suite. */
+  async retenu() { return { envoyes: {}, remplacer: [], rates: {}, ...await lireJSON(this.memoire).catch(() => null) } }
   async retenir(m) { await ecrireJSON(this.memoire, m) }
   /** Le prochain envoi repasse sur tout, sans renvoyer ce qui est déjà là-bas. */
   async oublier() { await rm(this.memoire, { force: true }) }
@@ -120,18 +124,21 @@ export class Proton {
     return ['config', ...l]
   }
 
-  /** Envoie ce qui manque là-bas. Rend le nombre de fichiers et d'octets partis. */
-  async envoyer(avance = () => {}) {
-    const m = await this.retenu(), tous = (await this.fichiers()).filter((c) => !(c in m.envoyes))
-    if (!tous.length) return { fichiers: 0, octets: 0 }
+  /**
+   * Envoie ce qui manque là-bas, un lot après l'autre, jusqu'à ce que `assez` le dise : le reste attend le passage suivant,
+   * et ne retient pas les autres endroits. Rend le nombre de fichiers et d'octets partis, et combien il en reste.
+   */
+  async envoyer(avance = () => {}, assez = () => false) {
+    const m = await this.retenu(), depot = await this.fichiers(), tous = depot.filter((c) => !(c in m.envoyes))
+    if (!tous.length) return { fichiers: 0, octets: 0, reste: 0 }
     await this.parent()
     let fichiers = 0, octets = 0
     for (const vague of VAGUES) {
       for (const remplacer of [true, false]) {
         const l = tous.filter((c) => vague.includes(c.split('/')[0]) && m.remplacer.includes(c) === remplacer)
-        for (let i = 0; i < l.length; i += LOT) {
-          const lot = l.slice(i, i + LOT)
-          avance({ fait: fichiers, total: tous.length })
+        for (const lot of await this.lots(l)) {
+          if (fichiers && assez()) return { fichiers, octets, reste: tous.length - fichiers }
+          avance({ fait: depot.length - tous.length + fichiers, total: depot.length })
           const r = await this.pousser(lot, remplacer)
           octets += r.octets
           fichiers += lot.length
@@ -141,7 +148,18 @@ export class Proton {
         }
       }
     }
-    return { fichiers, octets }
+    return { fichiers, octets, reste: 0 }
+  }
+  async lots(fichiers) {
+    const r = []
+    let lot = [], poids = 0
+    for (const c of fichiers) {
+      const { size } = await stat(join(this.depot, c))
+      if (lot.length === LOT || (lot.length && poids + size > POIDS)) { r.push(lot); lot = []; poids = 0 }
+      lot.push(c)
+      poids += size
+    }
+    return lot.length ? [...r, lot] : r
   }
   async parent() {
     try { await this.lancer(['filesystem', 'info', '--json', PARENT], { delai: 2 * MINUTE }) } catch (e) {
@@ -177,16 +195,16 @@ export class Proton {
   }
 
   // ---------- comparer ----------
-  /** Un dossier là-bas : Map nom → { dossier, sha1 }. `ou` : dans notre copie. */
-  async lister(ou = '') {
-    const { sortie } = await this.lancer(['filesystem', 'list', '--json', [PARENT, this.nom, ou].filter(Boolean).join('/')], { delai: 5 * MINUTE })
-    return new Map(tableau(sortie).filter((x) => x?.name?.ok).map((x) => [x.name.value, { dossier: x.type === 'folder', sha1: x.activeRevision?.claimedDigests?.sha1 ?? null }]))
+  /** Un dossier là-bas : Map nom → { dossier, sha1, date } ; vide s'il n'existe pas. `ou` : dans une copie, la nôtre par défaut. */
+  async lister(ou = '', copie = this.nom) {
+    const { sortie } = await this.lancer(['filesystem', 'list', '--json', [PARENT, copie, ou].filter(Boolean).join('/')], { delai: 5 * MINUTE }).catch((e) => { if (e.code !== 'introuvable') throw e; return { sortie: '[]' } })
+    return new Map(tableau(sortie).filter((x) => x?.name?.ok).map((x) => [x.name.value, { dossier: x.type === 'folder', sha1: x.activeRevision?.claimedDigests?.sha1 ?? null, date: x.modificationTime ?? x.creationTime ?? '' }]))
   }
   /** Notre copie est-elle toujours sur ce compte ? Supprimée, ou sur un autre : tout repartira. */
   async reconnaitre() {
     const attendus = new Set(Object.keys((await this.retenu()).envoyes).map((c) => c.split('/')[0]))
     if (!attendus.size) return
-    const la = await this.lister().catch((e) => { if (e.code !== 'introuvable') throw e; return new Map() })
+    const la = await this.lister()
     if (![...attendus].every((n) => la.has(n))) await this.oublier()
   }
   /** Compare toute la copie avec ce qu'on croit y avoir mis, sans rien télécharger. Ce qui manque ou diffère repart au prochain envoi. */
@@ -195,7 +213,7 @@ export class Proton {
     let change = false
     for (const [i, d] of dossiers.entries()) {
       avance(i / dossiers.length)
-      const la = await this.lister(d).catch((e) => { if (e.code !== 'introuvable') throw e; return new Map() })
+      const la = await this.lister(d)
       for (const c of Object.keys(m.envoyes).filter((x) => x.split('/').slice(0, -1).join('/') === d)) {
         const x = la.get(c.split('/').at(-1))
         if (x && !x.dossier && (!x.sha1 || x.sha1 === m.envoyes[c])) continue
@@ -208,38 +226,54 @@ export class Proton {
   }
 
   // ---------- reprendre ----------
-  /** Les copies que cette clé a faites, la plus récente d'abord : [{ nom, date }]. */
+  /**
+   * Les copies que cette clé a faites : [{ nom, date, versions }], celles qui ont au moins une version d'abord, la dernière
+   * servie en tête. Une copie sans version est un envoi qui n'est pas arrivé au bout.
+   */
   async copies(cle) {
-    const { sortie } = await this.lancer(['filesystem', 'list', '--json', PARENT], { delai: 2 * MINUTE }).catch((e) => { if (e.code !== 'introuvable') throw e; return { sortie: '[]' } })
-    return tableau(sortie).filter((x) => x?.type === 'folder' && x.name?.ok && x.name.value.startsWith(`${nomDepot(cle)}-`)).map((x) => ({ nom: x.name.value, date: x.modificationTime ?? x.creationTime ?? '' })).sort((a, b) => Date.parse(b.date) - Date.parse(a.date))
-  }
-  /** Télécharge toute la copie dans `vers`. Rend le dossier du dépôt obtenu, et combien de fichiers ne sont pas venus. */
-  async telecharger(vers, nom = this.nom) {
-    await mkdir(vers, { recursive: true, mode: 0o700 })
-    const { sortie, erreurs } = await this.lancer(['filesystem', 'download', '--json', '--file-conflict-strategy', 'skip', '--folder-conflict-strategy', 'merge', `${PARENT}/${nom}`, vers], { codes: [0, 1], delai: LONG })
-    const r = resume(sortie)
-    if (!r) throw dire(/need to login first/i.test(erreurs) ? 'La connexion à Proton est à refaire.' : 'Proton Drive n’a pas rendu la sauvegarde : réessayez.', /need to login first/i.test(erreurs) ? 'connexion' : 'absent')
-    return { copie: join(vers, nom), rates: r.failedItems ?? 0 }
-  }
-  /** Chaque fichier a pour nom l'empreinte de son contenu : la copie reçue se vérifie sans rien demander à personne. Rend ce qui manque ou diffère. */
-  async mauvais(copie) {
-    const { envoyes } = await this.retenu(), l = []
-    for (const c of (await this.fichiers()).filter((x) => x in envoyes)) {
-      const recu = join(copie, c), la = await stat(recu).catch(() => null)
-      if (!la || (c === 'config' ? !(await readFile(recu)).equals(await readFile(join(this.depot, c))) : await empreinteDe(recu) !== c.split('/').at(-1))) l.push(c)
+    const l = []
+    for (const [nom, x] of await this.lister('', '')) {
+      if (!x.dossier || !nom.startsWith(`${nomDepot(cle)}-`)) continue
+      const dates = [...(await this.lister('snapshots', nom)).values()].map((v) => v.date).sort((a, b) => Date.parse(b) - Date.parse(a))
+      l.push({ nom, date: dates[0] ?? x.date, versions: dates.length })
     }
-    return l
+    return l.sort((a, b) => !!b.versions - !!a.versions || Date.parse(b.date) - Date.parse(a.date))
   }
   /**
-   * La copie reçue est-elle bonne ? null, ou pourquoi elle est à refaire. Un fichier que Proton n'a pas rendu, une fois,
-   * c'est peut-être le réseau : `rates` (combien) laisse alors une seconde chance, à l'essai suivant.
+   * Télécharge toute une copie dans `vers` ; ce qui n'est pas venu est redemandé une fois. Rend le dossier du dépôt obtenu,
+   * combien de fichiers manquent (`rates`), et le nom de ceux que l'outil dit abîmés (`abimes`).
    */
-  async verifier(copie, rates = 0) {
-    const m = await this.retenu(), l = await this.mauvais(copie), encore = l.filter((c) => m.rates.includes(c))
-    if (l.length || m.rates.length) await this.retenir({ ...m, rates: l })
-    if (!l.length) return null
-    if (rates && !encore.length) throw dire('Proton Drive n’a pas tout rendu. L’essai sera refait demain.', 'absent')
-    return l.length > 1 ? `${l.length} fichiers` : 'un fichier'
+  async telecharger(vers, nom = this.nom) {
+    await mkdir(vers, { recursive: true, mode: 0o700 })
+    let r
+    for (let i = 0; i < 2 && (!r || r.failedItems); i++) {
+      const { sortie, erreurs } = await this.lancer(['filesystem', 'download', '--json', '--file-conflict-strategy', 'skip', '--folder-conflict-strategy', 'merge', `${PARENT}/${nom}`, vers], { codes: [0, 1], delai: LONG })
+      r = resume(sortie)
+      if (!r) throw dire(/need to login first/i.test(erreurs) ? 'La connexion à Proton est à refaire.' : 'Proton Drive n’a pas rendu la sauvegarde : réessayez.', /need to login first/i.test(erreurs) ? 'connexion' : 'absent')
+    }
+    return { copie: join(vers, nom), rates: r.failedItems ?? 0, abimes: new Set((r.failures ?? []).filter((x) => ABIME.test(x.error)).map((x) => x.name)) }
+  }
+  /**
+   * La copie reçue est-elle bonne ? null, ou combien de fichiers sont abîmés. Chacun a pour nom l'empreinte de son contenu :
+   * il se vérifie sans rien demander à personne. Un fichier que Proton n'a pas rendu n'est pas abîmé pour autant : c'est
+   * presque toujours le réseau. On le redemande chaque jour ; au bout de cinq, on le dit.
+   */
+  async verifier(copie, { rates = 0, abimes = new Set() } = {}) {
+    const m = await this.retenu(), absents = [], nomDe = (c) => c.split('/').at(-1)
+    let casses = 0
+    for (const c of (await this.fichiers()).filter((x) => x in m.envoyes)) {
+      const recu = join(copie, c), la = await stat(recu).catch(() => null)
+      if (!la && !abimes.has(nomDe(c))) absents.push(c)
+      else if (!la || (c === 'config' ? !(await readFile(recu)).equals(await readFile(join(this.depot, c))) : await empreinteDe(recu) !== nomDe(c))) casses++
+    }
+    m.rates = Object.fromEntries(absents.map((c) => [c, (m.rates[c] ?? 0) + 1]))
+    const jamais = absents.filter((c) => m.rates[c] >= 5).length
+    if (absents.length && !rates) for (const c of absents) delete m.envoyes[c] // l'outil n'a rien refusé : ils n'y sont plus, et repartiront
+    await this.retenir(m)
+    if (casses) return casses > 1 ? `${casses} fichiers` : 'un fichier'
+    if (jamais && rates) throw dire(`Depuis cinq jours, Proton Drive ne rend pas ${jamais > 1 ? `${jamais} fichiers` : 'un fichier'} de cette copie : elle ne suffirait peut-être pas à tout retrouver.`, 'rendu')
+    if (absents.length) throw dire(rates ? 'Proton Drive n’a pas tout rendu. L’essai sera refait demain.' : 'Il manquait des fichiers sur Proton Drive : ils repartent au prochain passage.', 'absent')
+    return null
   }
 }
 /** Le tableau JSON que l'outil écrit ligne après ligne. */

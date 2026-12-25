@@ -52,19 +52,27 @@ main() {
   usermod -p '*' "$COMPTE"
   install -d -m 755 -o root -g root "$MAISON" "$MAISON/.ssh" "$MAISON/depots"
   install -d -m 700 -o "$COMPTE" -g "$(id -gn "$COMPTE")" "$MAISON/depots/$depot"
-  # Comment SSH est réglé pour ce compte, tel que SSH le comprend. (Il refuse de répondre sans ce dossier.)
+  # Comment SSH est réglé pour ce compte, tel que SSH le comprend. (Il refuse de répondre sans ce dossier.) On le demande
+  # pour chaque port et chaque adresse de ce serveur : un bloc « Match » peut n'en viser qu'une.
   [ -d /run/sshd ] || install -d -m 755 /run/sshd
-  local reglages; reglages=$("$sshd" -T -C "user=$COMPTE,host=localhost,addr=127.0.0.1" 2>/dev/null || true)
+  voir() { "$sshd" -T -C "user=$COMPTE,host=$1,addr=$1,laddr=$1,lport=$2"; }
   regle() { awk -v k="$1" '$1 == k { $1 = ""; print substr($0, 2) }' <<<"$reglages"; }
-  if [ -z "$reglages" ]; then
-    dire "${R}Attention :${N} SSH ne dit pas comment il est réglé (sudo sshd -T). S'il n'est pas sur le port 22, corrigez-le dans la ligne ci-dessous : le nombre après « etabli-serveur: »."
-  fi
-  # Une commande imposée à tous passerait avant celle de la clé : Établi pourrait alors tout effacer, ou ne rien faire.
-  local forcee; forcee=$(regle forcecommand)
-  if [ -n "$forcee" ] && [ "$forcee" != none ]; then
-    rm -f "$MAISON/.ssh/authorized_keys"
-    stop "SSH impose ici la même commande à tout le monde (ForceCommand $forcee) : Établi n'y serait pas limité à ajouter. Dans /etc/ssh/sshd_config, mettez ce réglage dans un « Match User » qui n'est pas $COMPTE, puis relancez cette ligne."
-  fi
+  local reglages="" ports a p forcee
+  ports=$(voir 127.0.0.1 22 2>/dev/null | awk '$1 == "port" { print $2 }' || true)
+  for p in ${ports:-22}; do
+    for a in 127.0.0.1 $(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9.]+$' || true); do
+      if ! reglages=$(voir "$a" "$p" 2>/dev/null); then
+        rm -f "$MAISON/.ssh/authorized_keys"
+        stop "SSH ne dit pas comment il est réglé : $(voir "$a" "$p" 2>&1 >/dev/null | tail -1). Établi ne serait pas sûr de n'avoir ici que le droit d'ajouter. Corrigez /etc/ssh/sshd_config (sudo sshd -t dit ce qui ne va pas), puis relancez cette ligne."
+      fi
+      # Une commande imposée à tous passerait avant celle de la clé : Établi pourrait alors tout effacer, ou ne rien faire.
+      forcee=$(regle forcecommand)
+      if [ -n "$forcee" ] && [ "$forcee" != none ]; then
+        rm -f "$MAISON/.ssh/authorized_keys"
+        stop "SSH impose ici la même commande à tout le monde (ForceCommand $forcee) : Établi n'y serait pas limité à ajouter. Dans /etc/ssh/sshd_config, mettez ce réglage dans un « Match User » qui n'est pas $COMPTE, puis relancez cette ligne."
+      fi
+    done
+  done
 
   local cles="$MAISON/.ssh/authorized_keys" blob; blob=$(cut -d' ' -f2 <<<"$cle")
   touch "$cles"
@@ -93,7 +101,7 @@ main() {
   for sorte in ssh-ed25519 ecdsa-sha2-nistp256 ssh-rsa; do
     while read -r f; do
       [ -n "$identite" ] || [ ! -r "$f" ] || identite=$(ssh-keygen -y -P '' -f "$f" 2>/dev/null </dev/null | grep "^$sorte " || true)
-    done < <({ regle hostkey; [ -n "$reglages" ] || ls /etc/ssh/ssh_host_*_key 2>/dev/null; } || true)
+    done < <(regle hostkey)
   done
   [ -n "$identite" ] || stop "ce serveur SSH n'a pas de clé d'identité qu'Établi connaisse : sudo ssh-keygen -A"
   adresse=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -m1 -E '^[0-9.]+$' || true)

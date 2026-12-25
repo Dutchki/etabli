@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
+import { AtelierSauvegardes } from '../principal/sauvegardes/index.js'
 import { resumer } from '../principal/sauvegardes/passage.js'
 import { Proton } from '../principal/sauvegardes/proton.js'
 import { enCsv } from '../principal/sauvegardes/restic.js'
@@ -16,7 +17,7 @@ import { SANS_RESTIC as RESTIC, arbre, la, ordinateur } from './ordinateur.mjs'
 
 // Les sauvegardes hors de cet ordinateur : un vrai serveur SSH, avec la commande forcée de paquet/serveur, et un faux Proton Drive.
 const SSHD = existsSync('/usr/sbin/sshd') && la('rclone', 'ssh', 'ssh-keygen') ? false : 'sshd ou rclone n’est pas installé'
-const FAUX = resolve(import.meta.dirname, 'faux-proton-drive.mjs')
+const FAUX = resolve(import.meta.dirname, 'faux-proton-drive.mjs'), LOTS = Proton.prototype.lots
 
 test('les adresses et la ligne du serveur : ce qui passe, ce qui est refusé', () => {
   assert.deepEqual(['ssh://moi@exemple.fr/', '192.168.1.20', 'fe80::1', '[fe80::1]', 'pi'].map(lireAdresse), ['exemple.fr', '192.168.1.20', 'fe80::1', 'fe80::1', 'pi'])
@@ -206,6 +207,128 @@ test('Proton Drive : c’est le Drive qui a raison, pas ce qu’on croit y avoir
   assert.equal(await relire(cle), '{"nom":"Ailleurs"}')
 })
 
+test('un serveur remis à son état d’hier reçoit de nouveau la dernière version', { skip: RESTIC || SSHD, timeout: 180000 }, async (t) => {
+  const m = await ordinateur(), srv = await serveur(await clePublique(m.lieux.config), t), hier = `${srv.depots}-hier`
+  await m.endroit({ id: 'serveur', genre: 'serveur', nom: 'Le serveur', hote: '127.0.0.1', utilisateur: userInfo().username, ...lireLigne(srv.ligne) })
+  await m.s.passer()
+  cpSync(srv.depots, hier, { recursive: true })
+  m.ecrire('fiche.json', '{"nom":"Aujourd’hui"}')
+  await m.s.passer()
+  rmSync(srv.depots, { recursive: true })
+  renameSync(hier, srv.depots)
+  await m.reglages.noter((e) => { e.endroits.serveur.vu = new Date(Date.now() - 2 * 864e5).toISOString() })
+  assert.equal((await m.s.passer()).serveur.fait, 'sauvegardé', 'rien n’a changé ici, mais elle n’y était plus')
+  const q = new Retrouver(m.s), ou = await q.ressortir('serveur', (await q.versions('serveur')).versions[0].id, null, dossierJetable('sortie'))
+  assert.equal(readFileSync(join(ou, 'fiche.json'), 'utf8'), '{"nom":"Aujourd’hui"}')
+  await m.reglages.noter((e) => { e.endroits.serveur.vu = new Date(Date.now() - 2 * 864e5).toISOString() })
+  assert.equal((await m.s.passer()).serveur.fait, 'rien de nouveau')
+})
+
+test('Proton Drive : une coupure du réseau ne fait pas passer une bonne copie pour abîmée', { skip: RESTIC }, async (t) => {
+  const c = compte(t), m = await ordinateur()
+  writeFileSync(join(c, '.connecte'), '')
+  await m.endroit(PROTON)
+  await m.s.passer()
+  const [nom] = copies(c)
+  process.env.FAUX_PROTON_COUPE = '/(data|index)/'
+  t.after(() => { delete process.env.FAUX_PROTON_COUPE })
+  for (let i = 0; i < 4; i++) assert.equal((await m.s.passer({ essayer: true })).proton.code, 'absent', `${i + 1} jours de suite`)
+  assert.deepEqual([copies(c), await aJour(m)], [[nom], false])
+  delete process.env.FAUX_PROTON_COUPE
+  assert.equal((await m.s.passer({ essayer: true })).proton.fait, 'vérifié')
+  assert.equal(await aJour(m), true)
+  // Cinq jours de suite les mêmes fichiers : c'est dit, et c'est à la personne de recommencer ou non. Tout renvoyer coûte cher.
+  process.env.FAUX_PROTON_COUPE = '/index/'
+  for (let i = 0; i < 4; i++) await m.s.passer({ essayer: true })
+  assert.match((await m.s.passer({ essayer: true })).proton.erreur, /Depuis cinq jours, Proton Drive ne rend pas un fichier/)
+  await m.s.passer()
+  assert.deepEqual(copies(c), [nom])
+  const lieu = async () => { const { endroits, retard } = resumer(await m.reglages.lire(), await m.reglages.etat()); return [endroits[1].aRefaire, endroits[1].aJour, retard.length] }
+  assert.deepEqual(await lieu(), [true, false, 1])
+  delete process.env.FAUX_PROTON_COUPE
+  await m.s.recommencer('proton')
+  assert.equal((await m.s.passer()).proton.fait, 'sauvegardé')
+  assert.deepEqual([copies(c), await lieu()], [[nom, `${nom}-2`], [false, true, 0]])
+})
+
+test('Proton Drive : un long envoi laisse passer le reste, et continue', { skip: RESTIC }, async (t) => {
+  const c = compte(t), m = await ordinateur(), a = new AtelierSauvegardes({ dossier: m.dossier, config: m.lieux.config, prevenir: () => {} }), { cle } = await m.reglages.lire()
+  Object.assign(a.reglages, { lieux: m.lieux })
+  writeFileSync(join(c, '.connecte'), '')
+  await m.endroit(PROTON)
+  // Un lot par fichier, et une demande qui attend : l'envoi s'arrête au premier.
+  Proton.prototype.lots = async (l) => l.map((x) => [x])
+  const vrai = Proton.prototype.pousser
+  t.after(() => { Proton.prototype.pousser = vrai; Proton.prototype.lots = LOTS })
+  let pousses = 0
+  const etapes = []
+  Proton.prototype.pousser = async function (...x) { pousses++; if (pousses === 1) { m.ecrire('fiche.json', '{"nom":"Pendant l’envoi"}'); etapes.push(a.maintenant({ seulement: ['ici'] })) } return vrai.apply(this, x) }
+  const b = await a.maintenant()
+  assert.deepEqual([b.proton.code, pousses], ['envoi', 1], 'le premier lot, puis la place est laissée')
+  assert.match(b.proton.erreur, /continue au prochain passage : il reste \d+ fichiers/)
+  const e = resumer(await m.reglages.lire(), await m.reglages.etat())
+  assert.deepEqual([e.retard, e.endroits[1].aJour, e.endroits[1].aRefaire], [[], false, false], 'ce n’est pas une panne')
+  assert.equal((await etapes[0]).ici.fait, 'sauvegardé', 'ce qui a changé depuis est déjà sauvegardé ici')
+  assert.equal((await a.maintenant()).proton.fait, 'sauvegardé')
+  assert.equal(await relire(cle), '{"nom":"Pendant l’envoi"}')
+  // Des lots de cent mégaoctets au plus.
+  Proton.prototype.lots = LOTS
+  const d = dossierJetable('lots'), p = new Proton({ dossier: d, outils: d, depot: d, nom: 'x' })
+  for (const [n, o] of [['a', 60], ['b', 60], ['c', 30], ['d', 200], ['e', 1]]) { writeFileSync(join(d, n), ''); truncateSync(join(d, n), o * 1024 ** 2) }
+  assert.deepEqual(await p.lots(['a', 'b', 'c', 'd', 'e']), [['a'], ['b', 'c'], ['d'], ['e']])
+})
+
+test('Proton Drive : sur un ordinateur neuf, une copie abîmée ou pas finie ne barre pas la route', { skip: RESTIC }, async (t) => {
+  const c = compte(t), m = await ordinateur(), { cle } = await m.reglages.lire()
+  writeFileSync(join(c, '.connecte'), '')
+  await m.endroit(PROTON)
+  await m.s.passer()
+  const [nom] = copies(c), copie = join(c, 'my-files', 'Etabli', nom), f = join(copie, arbre(copie).map(([n]) => n).find((n) => n.startsWith('data'))), o = readFileSync(f)
+  o[o.length >> 1] ^= 1
+  writeFileSync(f, o)
+  await m.s.passer({ essayer: true })
+  // L'ordinateur est perdu pendant l'envoi de la seconde.
+  process.env.FAUX_PROTON_PLACE = '3'
+  await m.s.passer()
+  delete process.env.FAUX_PROTON_PLACE
+  assert.equal(copies(c).length, 2)
+  const n = await ordinateur({ vide: true, mots: cle }), q = new Retrouver(n.s)
+  await n.endroit(PROTON)
+  assert.deepEqual((await q.copies()).map((x) => [x.nom, x.versions]), [[nom, 1], [`${nom}-2`, 0]], 'celle qui a une version d’abord')
+  const r = await q.versions('proton')
+  assert.deepEqual([r.versions.length, r.copie, /certains fichiers/.test(r.souci)], [1, nom, true])
+  await q.oublier()
+  // La première illisible : la suivante est essayée.
+  writeFileSync(join(copie, 'config'), 'n’importe quoi')
+  process.env.FAUX_PROTON_AVEUGLE = '1'
+  await m.s.passer()
+  const s = await q.versions('proton')
+  assert.deepEqual([s.versions.length, s.copie], [1, `${nom}-2`])
+  await assert.rejects(q.versions('proton', nom), (e) => ['cle', 'abime', 'autre'].includes(e.code), 'demandée par son nom, elle dit ce qu’elle a')
+  await q.oublier()
+})
+
+test('Proton Drive : quitter l’écran pendant que tout revient ne gêne rien', { skip: RESTIC }, async (t) => {
+  const c = compte(t), m = await ordinateur(), { cle } = await m.reglages.lire()
+  writeFileSync(join(c, '.connecte'), '')
+  await m.endroit(PROTON)
+  await m.s.passer()
+  const n = await ordinateur({ vide: true, mots: cle }), q = new Retrouver(n.s)
+  await n.endroit(PROTON)
+  const { versions } = await q.versions('proton'), retour = q.remettreEnPlace('proton', versions[0].id), fin = q.fini()
+  await retour
+  assert.equal(existsSync(join(n.lieux.depot, 'depot', 'config')), true, 'le dépôt de Proton est repris')
+  await fin
+  assert.deepEqual([q.copie, readdirSync(n.lieux.cache).filter((x) => x.startsWith('proton-'))], [null, []], 'et la copie s’efface ensuite')
+  // Le dépôt ne peut pas être repris (disque plein…) : les documents sont là, et cet ordinateur commencera le sien.
+  const p = await ordinateur({ vide: true, mots: cle }), r = new Retrouver(p.s)
+  await p.endroit(PROTON)
+  r.adopter = async () => { throw new Error('ENOSPC') }
+  await r.remettreEnPlace('proton', (await r.versions('proton')).versions[0].id)
+  assert.equal(existsSync(join(p.racine, 'fiche.json')), true)
+  await r.fini()
+})
+
 test('Proton Drive : une copie abîmée là-bas est remplacée par une neuve, à côté', { skip: RESTIC }, async (t) => {
   for (const aveugle of [false, true]) {
     const c = compte(t), m = await ordinateur(), { cle } = await m.reglages.lire()
@@ -216,8 +339,7 @@ test('Proton Drive : une copie abîmée là-bas est remplacée par une neuve, à
     const [nom] = copies(c), copie = join(c, 'my-files', 'Etabli', nom), f = join(copie, arbre(copie).map(([n]) => n).find((n) => n.startsWith('data'))), o = readFileSync(f)
     o[o.length >> 1] ^= 1
     writeFileSync(f, o)
-    // Une fois, c'est peut-être le réseau ; deux fois le même, il est abîmé. Si l'outil n'a rien dit, l'empreinte suffit.
-    if (!aveugle) assert.equal((await m.s.passer({ essayer: true })).proton.code, 'absent')
+    // L'outil le dit lui-même ; s'il ne dit rien, l'empreinte suffit.
     const b = await m.s.passer({ essayer: true })
     assert.deepEqual([b.proton.code, /est abîmée/.test(b.proton.erreur), await aJour(m)], ['controle', true, false])
     await m.s.passer()

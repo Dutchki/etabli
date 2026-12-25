@@ -13,7 +13,10 @@ Deux relectures ont cherché à les prendre en défaut, deux fois chacune. Ce qu
 - **Coffre** : un document manquant ou abîmé se reprend par « Un coffre d'avant ».
 - **Coffre** : chaque document s'ouvre dans son propre cadre, sans aucun chemin vers le réseau.
 - **Coffre** : ce qui est tapé juste avant de fermer ou de verrouiller est gardé ; un texte qui n'est pas en UTF-8 se lit sans être abîmé ; des fichiers jusqu'à 2 Go.
-- **Sauvegardes** : « À jour » ne se dit que si c'est vrai. Un dossier vidé, un disque effacé, une copie supprimée du Drive, une sauvegarde abîmée : l'accueil le dit, et « Recommencer ici » répare.
+- **Sauvegardes** : « À jour » ne se dit que si c'est vrai. Un dossier vidé, un disque effacé ou échangé, un serveur revenu à la veille, une copie supprimée du Drive, une sauvegarde abîmée : l'accueil le dit, et « Recommencer ici » répare.
+- **Sauvegardes** : sur un ordinateur neuf, une copie de Proton jamais finie ou abîmée ne barre plus la route à la bonne. Changer d'écran pendant que tout revient ne gêne plus rien.
+- **Sauvegardes** : un long envoi vers Proton laisse passer les autres endroits. Suspendues, l'accueil le rappelle.
+- **Serveur** : le script s'arrête si SSH ne garantit pas que la clé d'Établi n'aura que le droit d'ajouter.
 - **Sauvegardes** : les copies de deux ordinateurs ne se mélangent plus sur Proton Drive.
 - **Sauvegardes** : les 24 mots du coffre, tapés à la place de ceux des sauvegardes, sont reconnus et refusés.
 

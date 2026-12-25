@@ -21,7 +21,7 @@
 .co-outils { display: flex; align-items: center; gap: var(--px-3) var(--px-4); flex-wrap: wrap; margin-bottom: var(--px-5); }
 .co-outils .as-champ__saisie { width: 280px; max-width: 100%; }
 .co-alertes > * { margin-bottom: var(--px-4); }
-.co-proche { color: var(--text-accent-actif); font-weight: var(--poids-medium); }
+.co-proche, .et-ligne__texte .co-proche { display: inline; color: var(--text-accent-actif); font-weight: var(--poids-medium); }
 .co-pied { display: flex; align-items: baseline; justify-content: space-between; gap: var(--px-3) var(--px-6); flex-wrap: wrap; margin-top: var(--px-8); padding-top: var(--px-4); border-top: 1px solid var(--line-hairline); color: var(--text-muted); font-size: 14px; }
 .co-vide { padding: var(--px-10) var(--px-6); border: 1px dashed var(--bordure-champ); text-align: center; }
 .co-survol #vue { outline: 2px dashed var(--line-filet); outline-offset: -6px; }

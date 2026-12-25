@@ -35,7 +35,7 @@ try { bilan = await s.passer({ essayer: a.includes('--essayer') }) } catch (e) {
 if (!bilan) { console.log('Une sauvegarde est déjà en cours.'); process.exit(0) }
 let rate = false
 // Le journal du système ne reçoit que des phrases connues d'avance. Une autre peut citer un fichier : elle se lit dans un terminal, et dans Établi.
-const CONNUES = new Set(['absent', 'cle', 'identite', 'refuse', 'outil', 'plein', 'vide', 'occupe', 'lecture', 'abime', 'connexion', 'trousseau', 'place', 'ici', 'restic'])
+const CONNUES = new Set(['absent', 'cle', 'identite', 'refuse', 'outil', 'plein', 'vide', 'occupe', 'lecture', 'abime', 'connexion', 'trousseau', 'place', 'ici', 'restic', 'envoi'])
 const dit = (b) => b.fait ?? (process.stdout.isTTY || CONNUES.has(b.code) ? b.erreur : 'pas abouti. Établi dit pourquoi, dans Sauvegardes')
-for (const e of r.endroits) { const b = bilan[e.id]; if (!b) continue; console.log(`${e.nom} : ${dit(b)}`); if (b.erreur && b.code !== 'absent') rate = true }
+for (const e of r.endroits) { const b = bilan[e.id]; if (!b) continue; console.log(`${e.nom} : ${dit(b)}`); if (b.erreur && b.code !== 'absent' && b.code !== 'envoi') rate = true }
 process.exit(rate ? 1 : 0)

@@ -1,7 +1,7 @@
 // Le panneau « Sécurité » : le verrouillage, la phrase, la feuille de secours, la clé, la vérification, le journal.
 
 import { confirmer, message, saisir, tenter } from '../commun/dialogue.js'
-import { $, boutons, html, pluriel, poser } from '../commun/html.js'
+import { $, boutons, fin, html, pluriel, poser } from '../commun/html.js'
 import { demander, gardien, le, longuement, poids } from './liens.js'
 import { GARDER, nouvellePhrase } from './phrase.js'
 import { feuilleDeSecours, marquerFaite } from './secours.js'
@@ -31,7 +31,7 @@ export async function securite({ infos, etat, rafraichir }) {
   d.setAttribute('aria-labelledby', 'co-securite')
   poser(d, html`<div class="as-fenetre__barre"><p class="as-fenetre__chemin">coffre</p><button class="as-fenetre__fermer" type="button" data-faire="fermer">Fermer (Échap)</button></div>
     <div class="as-fenetre__corps"><h2 id="co-securite" class="as-titre as-titre--section-ecran">Sécurité</h2>
-      <section><h3>Feuille de secours</h3><p>${etat.feuille ? `Faite ${le(etat.feuille)}.` : 'Pas encore faite.'} Elle rouvre le coffre si vous oubliez votre phrase.</p>
+      <section><h3>Feuille de secours</h3><p>${etat.feuille ? fin(`Faite ${le(etat.feuille)}`) : 'Pas encore faite.'} Elle rouvre le coffre si vous oubliez votre phrase.</p>
         <div class="et-actions"><button class="et-lien" type="button" data-faire="feuille">Imprimer la feuille</button><button class="et-lien" type="button" data-faire="moities">L’imprimer en deux moitiés</button></div>
         <p class="co-etat">Deux moitiés, à deux endroits : celui qui en trouve une n’en fait rien. Mais il vous faut les deux.</p></section>
       <section><h3>Verrouillage</h3><label class="as-champ"><span class="as-champ__libelle">Sans activité pendant</span><select class="as-champ__saisie" id="co-delai">${DELAIS.map((m) => html`<option value="${m}" ${m === infos.delai ? 'selected' : ''}>${m} minutes</option>`)}</select></label>
@@ -40,7 +40,7 @@ export async function securite({ infos, etat, rafraichir }) {
         <p class="co-etat">Changer la clé rechiffre tout : l’ancienne feuille de secours n’ouvre plus rien, ni un vieux fichier de clé copié ailleurs. À faire si la feuille est perdue, ou si quelqu’un a pu voir votre phrase.</p></section>
       <section><h3>Un coffre d’avant</h3><p>Un document effacé trop vite est encore dans vos sauvegardes : ressortez-y « Le coffre, en entier », puis choisissez ce dossier ici.</p>
         <div class="et-actions"><button class="et-lien" type="button" data-faire="ancien">Choisir le dossier</button></div></section>
-      <section><h3>Vérification</h3><p id="co-verifie">${etat.verifie ? `${etat.verifie.abimes ? `${pluriel(etat.verifie.abimes, 'document abîmé', 'documents abîmés')} ` : 'Tout se relisait '}${le(etat.verifie.date)}.` : 'Relire chaque document, pour s’assurer qu’aucun n’est abîmé.'}</p><div class="et-actions"><button class="et-lien" type="button" data-faire="verifier">Vérifier maintenant</button></div></section>
+      <section><h3>Vérification</h3><p id="co-verifie">${etat.verifie ? fin(`${etat.verifie.abimes ? `${pluriel(etat.verifie.abimes, 'document abîmé', 'documents abîmés')} ` : 'Tout se relisait '}${le(etat.verifie.date)}`) : 'Relire chaque document, pour s’assurer qu’aucun n’est abîmé.'}</p><div class="et-actions"><button class="et-lien" type="button" data-faire="verifier">Vérifier maintenant</button></div></section>
       <section><h3>Cet ordinateur</h3><p>${ordi.disque === true ? 'Son disque est chiffré. ' : ordi.disque === false ? html`<b>Son disque n’est pas chiffré.</b> Le coffre l’est, mais l’original d’un document supprimé peut encore être retrouvé sur le disque. ` : 'Établi n’a pas pu savoir si son disque est chiffré. '}${ordi.echange === false && 'Sa mémoire d’échange (swap) non plus : elle peut garder des traces de ce qui a été affiché.'}</p>
         <p class="co-etat">Un programme malveillant lancé sous votre compte peut lire l’écran et le clavier pendant que le coffre est ouvert. Aucun coffre logiciel ne protège de cela.</p></section>
       <section><h3>Journal</h3><ul class="et-liste co-journal">${journal.slice(0, 100).map((x) => html`<li class="et-ligne"><div><b>${x.quoi}</b>${x.nom && html`<br><small>${x.nom}</small>`}</div><span class="et-ligne__date">${le(x.date, { heure: true })}</span></li>`)}</ul></section></div>`)
