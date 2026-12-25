@@ -7,7 +7,7 @@
 //   un motif), _AVEUGLE (l'outil ne compare plus rien)
 
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 
 const COMPTE = process.env.FAUX_PROTON, sortir = (t) => { console.error(t); process.exit(1) }
@@ -34,6 +34,7 @@ function copier(de, vers, limite = Infinity) {
   if (!envoi && !process.env.FAUX_PROTON_AVEUGLE && declare(de) !== sha1(de)) { r.failedItems++; r.failures.push({ name: basename(de), error: 'IntegrityError: Data integrity check failed' }); return }
   if (envoi && existsSync(vers)) { mkdirSync(join(COMPTE, '.corbeille'), { recursive: true }); renameSync(vers, join(COMPTE, '.corbeille', `${Date.now()}-${basename(vers)}`)) }
   cpSync(de, vers)
+  chmodSync(vers, 0o600) // un Drive ne garde pas les droits d'un fichier
   if (envoi) { mkdirSync(join(COMPTE, '.sommes'), { recursive: true }); writeFileSync(fiche(vers), sha1(de)) }
   r.transferredItems++
   r.transferredBytes += statSync(de).size
