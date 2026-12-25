@@ -76,6 +76,7 @@ function accueillir() {
       <li>Personne ne peut le rouvrir à votre place. Vous aurez une feuille de secours à garder en lieu sûr.</li></ul>
     <p><button class="as-bouton" type="button" data-faire="commencer">Créer le coffre</button></p></section>`)
 }
+const AIDE = 'Une douzaine de mots au moins, qui ne se suivent nulle part ailleurs : ni citation, ni chanson, ni proverbe.'
 async function choisirPhrase() {
   const proposee = await gardien('proposer')
   poser(vue, html`<section class="co-seuil">
@@ -83,11 +84,11 @@ async function choisirPhrase() {
     <p>Huit mots tirés au hasard : même un très gros ordinateur ne les devinera pas. Écrivez-les sur un papier, le temps de les retenir.</p>
     ${mots24(proposee)}
     <p class="et-actions"><button class="et-lien" type="button" data-faire="commencer">D’autres mots</button><button class="et-lien et-lien--doux" type="button" data-faire="la-mienne">Écrire la mienne</button></p>
-    <form autocomplete="off"><div id="mienne" hidden><label class="as-champ"><span class="as-champ__libelle">Votre propre phrase</span><input class="as-champ__saisie" name="mienne" type="text" autocomplete="off" spellcheck="false"><span class="as-champ__aide co-jauge" id="jauge">Au moins sept mots sans rapport entre eux.</span></label></div>
+    <form autocomplete="off"><div id="mienne" hidden><label class="as-champ"><span class="as-champ__libelle">Votre propre phrase</span><input class="as-champ__saisie" name="mienne" type="text" autocomplete="off" spellcheck="false"><span class="as-champ__aide co-jauge" id="jauge">${AIDE}</span></label></div>
       ${champ('phrase', 'Retapez-la, pour vérifier que vous l’avez', 'Les quatre premières lettres de chaque mot suffisent.')}${MONTRER}
       <div class="et-actions"><button class="as-bouton" type="submit">Continuer</button></div><p class="co-etat" role="status"></p></form></section>`)
   const f = $('form', vue), mienne = $('[name=mienne]', f)
-  mienne.addEventListener('input', attendre(async () => { const b = await gardien('solidite', mienne.value), jauge = $('#jauge'); if (jauge) jauge.textContent = !mienne.value.trim() ? 'Au moins sept mots sans rapport entre eux.' : b >= 80 ? `Assez solide (environ ${b} bits).` : `Trop facile à deviner : environ ${b} bits, il en faut 80.` }, 250))
+  mienne.addEventListener('input', attendre(async () => { const b = await gardien('solidite', mienne.value), jauge = $('#jauge'); if (jauge) jauge.textContent = !mienne.value.trim() ? AIDE : b >= 80 ? `Assez solide (environ ${b} bits).` : `Pas encore assez solide : environ ${b} bits, il en faut 80.` }, 250))
   f.addEventListener('submit', lentement(f, 'Création du coffre…', async ({ phrase }) => {
     const voulue = mienne.closest('[hidden]') ? proposee : mienne.value
     if (!await gardien('memePhrase', phrase, voulue)) throw new Error('Ce n’est pas la même phrase.')

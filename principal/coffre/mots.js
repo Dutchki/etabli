@@ -30,19 +30,24 @@ export function normaliser(phrase) {
 }
 
 /**
- * Combien de bits il faudrait deviner, au plus bas. Une phrase inventée est comptée comme si l'on connaissait la façon
- * dont les gens inventent : un mot vaut au mieux un mot de dictionnaire, une répétition ne vaut rien.
+ * Combien de bits il faudrait deviner, au plus bas. Des mots tirés dans la liste valent onze bits chacun. Une phrase
+ * inventée est comptée comme si l'on connaissait la façon dont les gens inventent : dans une phrase, un mot se devine
+ * souvent par les autres, et n'en vaut que sept ; une répétition ne vaut rien. Il en faut donc une douzaine. Un mot de
+ * passe au hasard se compte morceau par morceau : une trentaine de caractères.
  */
 export function solidite(phrase) {
-  const t = normaliser(phrase), bouts = t.match(/\p{L}+|\p{N}+|[^\p{L}\p{N}\s]+/gu) ?? [], vus = new Set()
+  const t = normaliser(phrase), vus = new Set(), tires = /^[a-z]+(-[a-z]+)+$/.test(t) && t.split('-').every((m) => RANG.has(m))
+  const valeur = (b, s) => {
+    if (s.length === 1) return /\s/.test(t) ? 1 : 3 // « à » dans une phrase, ou un caractère d'un mot de passe au hasard
+    if (/^\p{L}/u.test(b)) return tires ? BITS : Math.min(7, s.length * 3)
+    return Math.min(6, s.length * 2.5)
+  }
   let bits = 0
-  for (const b of bouts) {
+  for (const b of t.match(/\p{Lu}+(?!\p{Ll})|\p{Lu}?\p{Ll}+|\p{L}+|\p{N}+|[^\p{L}\p{N}\s]+/gu) ?? []) {
     const s = simple(b)
-    if (vus.has(s) || /^(.)\1*$/u.test(s)) continue
+    if (b === '-' || vus.has(s) || /^(.)\1+$/u.test(s)) continue
     vus.add(s)
-    if (/^\p{L}/u.test(b)) bits += Math.min(RANG.has(s) ? BITS : 13, s.length * 3)
-    else if (/^\p{N}/u.test(b)) bits += Math.min(10, b.length * 2.5)
-    else bits += b === '-' ? 0 : Math.min(8, b.length * 3)
+    bits += valeur(b, s)
   }
   return Math.floor(bits)
 }

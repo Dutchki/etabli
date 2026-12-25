@@ -14,7 +14,7 @@ Coffre/
 ```
 
 - **Le format est [age](https://age-encryption.org/v1)**, écrit par [la bibliothèque de son auteur](https://github.com/FiloSottile/typage) : ChaCha20-Poly1305 pour le contenu, scrypt pour la phrase. L'outil `age` de n'importe quelle distribution l'ouvre.
-- **La phrase** : huit mots tirés au hasard parmi 2 048, soit 88 bits. Une phrase inventée doit en valoir 80. Chaque essai coûte un gigaoctet de mémoire et quelques secondes (scrypt, N = 2²⁰).
+- **La phrase** : huit mots tirés au hasard parmi 2 048, soit 88 bits. Une phrase inventée doit en valoir 80, comptés au plus bas : sept par mot, puisqu'un mot se devine souvent par les autres. Il en faut donc une douzaine. Chaque essai coûte un gigaoctet de mémoire et quelques secondes (scrypt, N = 2²⁰).
 - **Les 24 mots** : une clé de 256 bits tirée au hasard, écrite comme dans [BIP-39](https://github.com/bitcoin/bips/blob/master/bip-0039.mediawiki), sans accents. Changer la phrase ne rechiffre que `cle.age`.
 - **Aucune clé publique** : rien, dans ce format, n'est à la portée d'un ordinateur quantique. Et comme il faut la clé pour écrire, personne ne peut fabriquer un faux document.
 - **Les tailles sont arrondies** ([Padmé](https://petsymposium.org/popets/2019/popets-2019-0056.pdf), 16 Ko au moins) : elles ne disent que l'ordre de grandeur. Les noms, les dossiers, les notes et les dates sont dans les fichiers chiffrés.

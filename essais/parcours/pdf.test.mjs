@@ -91,6 +91,7 @@ test('remplir, écrire, signer : tout se retrouve dans le PDF, et plus rien ne s
   for (let i = 0; i < 20; i++) await w.mouse.move(b.x + 80 + i * 12, b.y + 120 + 40 * Math.sin(i / 2))
   await w.mouse.up()
   await w.click('#pd-prendre-signature')
+  await w.waitForSelector('[data-outil=signature][aria-pressed=true]')
   await clicSur(1, 0.7, 0.8)
   await w.waitForSelector('.pd-page .pd-pose--signature')
   const { doc, textes } = await sortir('Convention')

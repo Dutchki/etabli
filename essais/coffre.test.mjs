@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { randomBytes } from 'node:crypto'
@@ -43,7 +43,9 @@ test('deux moitiés de feuille redonnent la clé, dans les deux sens ; une seule
 
 test('la phrase : huit mots tirés au hasard passent, les phrases faciles non', () => {
   for (let i = 0; i < 200; i++) assert.equal(solidite(tirer()), 88)
-  for (const p of ['motdepasse', 'Azerty123!', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'J’aime mon chat', 'homard homard homard homard homard homard homard homard', '01/01/2000 01/01/2000', 'Tr0ub4dor&3']) assert.ok(solidite(p) < SOLIDE, `${p} : ${solidite(p)}`)
+  for (const p of ['motdepasse', 'Azerty123!', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'J’aime mon chat', 'homard homard homard homard homard homard homard homard', '01/01/2000 01/01/2000', 'Tr0ub4dor&3', 'Je vais à la plage demain matin avec maman', 'Il était une fois, dans la ville de Foix, une marchande de foie', 'MonChatEstTresBeauEtIlDortBien2024!']) assert.ok(solidite(p) < SOLIDE, `${p} : ${solidite(p)}`)
+  assert.ok(solidite('Le facteur mauve range ses parapluies au grenier quand la lune sent la vanille froide') >= SOLIDE, 'une longue phrase inventée')
+  assert.ok(solidite('x7#Kp9$mQ2!vL5&nR8*wT4zB6(yD3') >= SOLIDE, 'un long mot de passe au hasard')
   assert.equal(normaliser('  Homard FESTIVAL, nuis fron calo ruse Récolter  barque '), PHRASE)
   assert.equal(normaliser('Ma phrase À Moi'), 'Ma phrase À Moi', 'une phrase à soi est prise à la lettre')
 })
@@ -164,9 +166,13 @@ test('liste perdue ou abîmée : l’avant-dernière, puis les documents eux-mê
   await mettre(c, 'b.txt', 'deux')
   c.fermer()
   writeFileSync(join(racine, 'index.age'), 'n’importe quoi')
+  const gardees = () => readdirSync(join(racine, '.anciens')).filter((n) => n.startsWith('index-')).map((n) => [n, readFileSync(join(racine, '.anciens', n)).toString('hex')]), avant = gardees()
   let r = await rouvrir()
   assert.match(r.alertes.index, /abîmée/)
   assert.deepEqual(r.lister().map((x) => x.nom).sort(), ['Diplôme.pdf', 'b.txt'])
+  assert.deepEqual(gardees(), avant, 'les bonnes listes d’avant n’ont pas été remplacées par l’abîmée')
+  assert.equal(readdirSync(join(racine, '.anciens')).filter((n) => n.startsWith('abimee-')).length, 1, 'gardée à part')
+  assert.equal((await rouvrir()).alertes.index, undefined, 'dit une fois')
   r.fermer()
   rmSync(join(racine, 'index.age'))
   rmSync(join(racine, '.anciens'), { recursive: true })
@@ -248,6 +254,20 @@ test('un changement de clé coupé net se répare au lancement', async () => {
   }
 })
 
+test('un dossier piégé n’empêche ni d’ouvrir, ni de lire le reste', async () => {
+  const { racine, c, rouvrir } = await neuf(), { id } = await mettre(c, 'a.txt', 'bon'), doc = (n) => join(racine, 'documents', `${n.repeat(32)}.age`)
+  symlinkSync('/dev/zero', doc('a')) // une lecture sans fin
+  writeFileSync(doc('b'), 'age-encryption.org/v1\n-> scrypt AAAAAAAAAAAAAAAAAAAAAA 20\nAAAA\n--- AAAA\n') // un gigaoctet et trois secondes, pour rien
+  writeFileSync(doc('c'), '')
+  truncateSync(doc('c'), 5 * 1024 ** 3) // cinq gigaoctets de vide, qui n'occupent rien
+  mkdirSync(doc('d'))
+  const debut = Date.now(), r = await rouvrir()
+  assert.ok(Date.now() - debut < 1500, `${Date.now() - debut} ms`)
+  assert.equal(r.etat().alertes.illisibles.length, 4)
+  assert.equal((await r.lire(id)).octets.toString(), 'bon')
+  assert.ok(existsSync(doc('b')), 'rien n’y a été touché')
+})
+
 test('un nom piégé reste un nom', async () => {
   const { c } = await neuf()
   await mettre(c, '../../../etc/passwd\n\u0000', 'x')
@@ -307,7 +327,7 @@ test('un document effacé se reprend dans un coffre d’avant, sans rien y chang
   assert.deepEqual(await c.manquants(avant), [])
   // Une nouvelle clé, une nouvelle phrase : l'ancien coffre s'ouvre avec la phrase de son temps.
   await c.renouveler(PHRASE)
-  await c.changerPhrase(PHRASE, 'abriter-bambin-cadeau-daigner-ecarlate-fabuleux-galaxie-habitude')
+  await c.changerPhrase(PHRASE, 'abriter-bambin-cadeau-daigner-ecarter-fabuleux-galaxie-habitude')
   await c.jeter(c.lister({ demande: 'bail' })[0].id)
   await rejette(c.manquants(avant), (e) => e.code === 'phrase' && /autre clé/.test(e.message))
   await rejette(c.manquants(avant, 'ce n’est pas la bonne phrase'), /pas la bonne phrase/)

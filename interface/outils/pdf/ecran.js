@@ -369,9 +369,9 @@ const signer = tenter(async (nouvelle = false) => {
   const r = await demanderSignature(signature)
   if (!r) return
   signature = r.signature
+  if (signature) prendreOutil('signature') // tout de suite : un clic sur la page ne doit pas se perdre pendant que la fiche s'écrit
   if (r.garder) await appeler('fiche.signer', signature)
-  if (signature) prendreOutil('signature')
-  else message('Votre signature n’est plus dans votre fiche')
+  if (!signature) message('Votre signature n’est plus dans votre fiche')
 })
 
 // ---------- le PDF ----------

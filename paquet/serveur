@@ -43,8 +43,8 @@ main() {
   if ! command -v rclone >/dev/null; then
     command -v apt-get >/dev/null || stop "il manque rclone, à installer d'abord : https://rclone.org/install/"
     dire "Installation de rclone, qui reçoit les sauvegardes…"
-    apt-get update -q </dev/null >/dev/null || true
-    DEBIAN_FRONTEND=noninteractive apt-get install -y -q rclone </dev/null >/dev/null || stop "rclone ne s'est pas installé : sudo apt install rclone"
+    apt-get update -q </dev/null >/dev/null 2>&1 || true
+    local bruit; bruit=$(DEBIAN_FRONTEND=noninteractive apt-get install -y -q rclone </dev/null 2>&1) || { tail -5 <<<"$bruit" >&2; stop "rclone ne s'est pas installé : sudo apt install rclone"; }
   fi
 
   # Le compte. Son mot de passe est « * » : aucun ne correspond. Son dossier et sa clé sont à root : il ne peut rien y changer.

@@ -14,7 +14,7 @@
 
 import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { mkdir, open, readFile, readdir, rename, rm, stat } from 'node:fs/promises'
+import { lstat, mkdir, open, readFile, readdir, rename, rm, stat } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import { Decrypter, Encrypter } from 'age-encryption'
 import { ecrireFichier, ecrireJSON, existe, lireJSON } from '../dossier.js'
@@ -23,7 +23,9 @@ import * as tar from './tar.js'
 
 // Le coût d'un essai. La phrase : un gigaoctet de mémoire et quelques secondes. La clé fait 256 bits : rien à ralentir.
 const TRAVAIL = { phrase: 20, cle: 10 }
-export const MAXIMUM = 1024 ** 3 // un document plus gros ne tiendrait pas dans la mémoire où on le regarde
+export const MAXIMUM = 512 * 1024 ** 2 // un document plus gros tiendrait mal dans la mémoire où on le regarde
+// Ce qu'on accepte d'un fichier du dossier : quelqu'un pourrait y avoir posé autre chose.
+const TRAVAIL_ACCEPTE = 14, TAILLE_ACCEPTEE = 1024 ** 3
 const JOUR = 24 * 3600 * 1000, CORBEILLE = 30 * JOUR, ANCIENS = 20
 
 const TYPES = {
@@ -71,6 +73,18 @@ async function dechiffrer(octets, secret) {
   const d = new Decrypter()
   d.addPassphrase(secret)
   return Buffer.from(await d.decrypt(new Uint8Array(octets.buffer, octets.byteOffset, octets.byteLength)))
+}
+/** Les octets d'un fichier du dossier, et rien d'autre à sa place : ni un lien, ni un fichier démesuré. */
+async function octetsDe(chemin) {
+  const s = await lstat(chemin)
+  if (!s.isFile() || s.size > TAILLE_ACCEPTEE) throw dire('Ce fichier n’est pas un fichier du coffre.', 'abime')
+  return readFile(chemin)
+}
+/** De même, pour un fichier à déchiffrer : l'ouvrir ne doit pas prendre des minutes. Un dossier piégé n'empêche pas de lire le reste. */
+async function lireBrut(chemin, travail = TRAVAIL_ACCEPTE) {
+  const b = await octetsDe(chemin), cout = /^age-encryption\.org\/v1\n-> scrypt \S+ (\d{1,2})\n/.exec(b.subarray(0, 200).toString('latin1'))?.[1]
+  if (!(+cout <= travail)) throw dire('Ce fichier n’est pas un fichier du coffre.', 'abime')
+  return b
 }
 /** Des espaces à la fin d'un texte : sa taille exacte ne se lit pas. */
 const rembourrer = (t) => { const b = Buffer.from(t, 'utf8'); return new Uint8Array(Buffer.concat([b, Buffer.alloc(tar.arrondir(b.length) - b.length, 0x20)])) }
@@ -130,7 +144,7 @@ export class Coffre {
   /** Retrouve les 24 mots avec la phrase. Prend quelques secondes : c'est ce qui décourage de deviner. */
   async motsAvec(phrase) {
     let clair
-    try { clair = await dechiffrer(await readFile(this.chemin('cle.age')), normaliser(phrase)) } catch (e) {
+    try { clair = await dechiffrer(await lireBrut(this.chemin('cle.age'), 20), normaliser(phrase)) } catch (e) {
       if (/no identity matched/.test(e.message)) throw dire('Ce n’est pas la bonne phrase.', 'phrase')
       if (e.code === 'ENOENT') throw dire('Il n’y a pas de coffre ici.')
       throw dire('Le fichier de la clé est abîmé. Ouvrez avec la feuille de secours : il sera refait.', 'cle')
@@ -151,7 +165,7 @@ export class Coffre {
 
   async ouvrirAvec(mots) {
     const { index, chiffre, ancien } = await this.lireIndex(mots)
-    Object.assign(this, { mots, index, surDisque: chiffre && empreinte(chiffre), alertes: {} })
+    Object.assign(this, { mots, index, surDisque: chiffre && empreinte(chiffre), abimee: !!ancien, alertes: {} })
     if (ancien) this.alertes.index = 'La liste était abîmée : celle d’avant a été reprise.'
     await this.comparerMemoire()
     await this.rapprocher()
@@ -162,17 +176,17 @@ export class Coffre {
   }
 
   async lireIndex(mots) {
-    const essayer = async (c) => { const chiffre = await readFile(c); return { chiffre, index: JSON.parse((await dechiffrer(chiffre, mots)).toString('utf8')) } }
+    const essayer = async (c) => { const chiffre = await lireBrut(c); return { chiffre, index: JSON.parse((await dechiffrer(chiffre, mots)).toString('utf8')) } }
     let faux = false
     try { return await essayer(this.chemin('index.age')) } catch (e) { faux = /no identity matched/.test(e.message) }
     // La liste manque, ou ne s'ouvre pas : la dernière gardée, puis les documents eux-mêmes, qui portent leur description.
     for (const n of (await readdir(this.chemin('.anciens')).catch(() => [])).filter((x) => x.endsWith('.age')).sort().reverse()) {
-      try { return { ...await essayer(this.chemin('.anciens', n)), chiffre: await readFile(this.chemin('index.age')).catch(() => null), ancien: true } } catch { /* la précédente */ }
+      try { return { ...await essayer(this.chemin('.anciens', n)), chiffre: await octetsDe(this.chemin('index.age')).catch(() => null), ancien: true } } catch { /* la précédente */ }
     }
     this.mots = mots
     const fichiers = await readdir(this.chemin('documents')).catch(() => []), unAuMoins = async () => { for (const f of fichiers) { try { await this.ouvrirFichier(f); return true } catch { /* le suivant */ } } return false }
     if (faux && !(await unAuMoins())) { this.mots = null; throw dire('Ces 24 mots sont ceux d’un autre coffre.', 'mots') }
-    return { index: { coffre: 1, version: 0, precedent: '', cree: maintenant(), documents: [], effaces: [], journal: [] }, chiffre: await readFile(this.chemin('index.age')).catch(() => null), ancien: true }
+    return { index: { coffre: 1, version: 0, precedent: '', cree: maintenant(), documents: [], effaces: [], journal: [] }, chiffre: await octetsDe(this.chemin('index.age')).catch(() => null), ancien: true }
   }
 
   /** Quelqu'un a-t-il remis un vieux coffre à la place du dernier ? */
@@ -208,19 +222,21 @@ export class Coffre {
   noter(quoi, nom = '') { this.index.journal = [...this.index.journal, { date: maintenant(), quoi, ...(nom ? { nom } : {}) }].slice(-500) }
 
   async ecrireIndex() {
-    const c = this.chemin('index.age'), avant = await readFile(c).catch(() => null)
+    const c = this.chemin('index.age'), avant = await octetsDe(c).catch(() => null)
     if (this.surDisque && avant && empreinte(avant) !== this.surDisque) throw dire('Le coffre a changé sur le disque pendant qu’il était ouvert ici. Verrouillez-le et rouvrez-le : rien n’est perdu.', 'change')
     const clair = JSON.stringify({ ...this.index, version: this.index.version + 1, precedent: this.surDisque ?? '', ecrit: maintenant() })
     const chiffre = await chiffrer(rembourrer(clair), this.mots, TRAVAIL.cle)
     if (avant) {
       await mkdir(this.chemin('.anciens'), { recursive: true, mode: 0o700 })
-      await ecrireFichier(this.chemin('.anciens', `index-${String(this.index.version).padStart(9, '0')}.age`), avant)
+      // Une liste abîmée se garde aussi, mais pas à la place de la bonne.
+      await ecrireFichier(this.chemin('.anciens', this.abimee ? `abimee-${Date.now()}.age` : `index-${String(this.index.version).padStart(9, '0')}.age`), avant)
       const anciens = (await readdir(this.chemin('.anciens'))).filter((n) => n.endsWith('.age')).sort()
       for (const n of anciens.slice(0, -ANCIENS)) await rm(this.chemin('.anciens', n), { force: true })
     }
     await ecrireFichier(c, chiffre)
     this.index = JSON.parse(clair)
     this.surDisque = empreinte(chiffre)
+    this.abimee = false
     if (this.memoire) await ecrireJSON(this.memoire, { cree: this.index.cree, version: this.index.version, date: this.index.ecrit }).catch(() => {})
   }
   /** Change la liste et l'écrit. Si l'écriture échoue, la liste d'avant revient. */
@@ -281,7 +297,7 @@ export class Coffre {
   }
 
   async ouvrirFichier(fichier) {
-    const [description, document] = tar.lire(await dechiffrer(await readFile(this.chemin('documents', fichier)), this.mots))
+    const [description, document] = tar.lire(await dechiffrer(await lireBrut(this.chemin('documents', fichier)), this.mots))
     if (description?.nom !== 'etabli.json' || !document) throw dire('Ce fichier du coffre est abîmé.')
     return { description: JSON.parse(description.contenu.toString('utf8')), contenu: document.contenu }
   }
@@ -291,7 +307,7 @@ export class Coffre {
     this.exiger()
     const taille = chemin ? (await stat(chemin)).size : octets.length
     if (chemin && !(await stat(chemin)).isFile()) throw dire('Un dossier ne s’ajoute pas d’un coup : choisissez ses fichiers.')
-    if (taille > MAXIMUM) throw dire('Ce fichier fait plus de 1 Go : le coffre est fait pour des documents.')
+    if (taille > MAXIMUM) throw dire('Ce fichier fait plus de 512 Mo : le coffre est fait pour des documents.')
     const f = fiche({ ...champs, id: randomBytes(8).toString('hex'), nom: nom ?? basename(chemin), ajoute: maintenant(), modifie: maintenant() })
     const depose = await this.deposer(f, taille, chemin ? createReadStream(chemin, { highWaterMark: 65536 }) : [octets])
     return this.changer((index) => {
@@ -461,5 +477,5 @@ function fiche({ id, nom, type, dossier, note, expire, ajoute, modifie }) {
 }
 function exigerSolide(phrase) {
   const bits = solidite(phrase)
-  if (bits < SOLIDE) throw dire(`Cette phrase est trop facile à deviner (environ ${bits} bits, il en faut ${SOLIDE}). Prenez celle qu’Établi propose, ou ajoutez des mots sans rapport entre eux.`, 'faible')
+  if (bits < SOLIDE) throw dire(`Cette phrase n’est pas assez solide (environ ${bits} bits, il en faut ${SOLIDE}). Prenez celle qu’Établi propose, ou allongez-la : une douzaine de mots au moins, qui ne se suivent nulle part ailleurs.`, 'faible')
 }
