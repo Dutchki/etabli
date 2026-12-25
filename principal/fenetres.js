@@ -39,9 +39,10 @@ export class Fenetres {
     try { this.places = JSON.parse(readFileSync(this.fichierPlaces, 'utf8')) } catch { /* première fois */ }
   }
 
-  toutes() { return BrowserWindow.getAllWindows() }
+  /** Sauf celle qui se ferme à cet instant : lui parler serait une erreur. */
+  toutes() { return BrowserWindow.getAllWindows().filter((f) => !f.isDestroyed() && f.webContents && !f.webContents.isDestroyed()) }
   diffuser(evenement, donnees, sauf = null) {
-    for (const f of this.toutes()) if (f.webContents.id !== sauf && !f.isDestroyed()) f.webContents.send(`etabli:${evenement}`, donnees)
+    for (const f of this.toutes()) if (f.webContents.id !== sauf) f.webContents.send(`etabli:${evenement}`, donnees)
   }
 
   /** `adresse` et `preferences` : pour une fenêtre qui n'est pas celle de l'interface (le coffre). */

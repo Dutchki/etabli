@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import { X509Certificate, createHash, randomBytes } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { trouver } from '../interface/coffre/lecteur.js'
-import { BLANC, HAUTEUR, LARGEUR, decorriger, enClair, lire as lireMarques, matrice, motif, placer, placesLibres, ressembler } from '../interface/coffre/marque.js'
+import { BLANC, HAUTEUR, LARGEUR, REPERE, decorriger, enClair, lire as lireMarques, matrice, motif, papier, placeBlanche, placer, placesLibres, ressembler } from '../interface/coffre/marque.js'
 import { cacher, enregistrerPourSigner, lireCaches, placerSignature, poserMarques } from '../interface/outils/pdf/marquer.js'
-import { PDFDocument, enregistrerPdf, ouvrirPdf } from '../interface/outils/pdf/objets.js'
-import { decodePDFRawStream } from '../interface/moteur-pdf/pdf-lib.min.mjs'
+import { PDFDocument, PDFName, contenuPage, enregistrerPdf, multiplier, ordres, ouvrirPdf } from '../interface/outils/pdf/objets.js'
+import { PDFRawStream } from '../interface/moteur-pdf/pdf-lib.min.mjs'
 import { Coffre } from '../principal/coffre/coffre.js'
 import { Exemplaires, SUR } from '../principal/coffre/exemplaires.js'
 import { Horodatage, lireEntete } from '../principal/coffre/horodatage.js'
@@ -83,8 +83,25 @@ test('elle va où la page est vide, au même coin partout si elle peut ; sinon e
   assert.deepEqual([a.x, a.y, a.fond, b.fond], [b.x, b.y, false, false])
   assert.ok(a.x > 400, 'en bas à droite sur les deux : à gauche, la deuxième est écrite')
   const [c] = placer([plein]), [d] = placer([bords])
-  assert.equal(c.fond, true)
-  assert.ok(!d.fond && d.y > 60 && d.y + HAUTEUR < 780, 'le long d’un bord, entre les deux bandes')
+  assert.deepEqual([c.fond, c.couvre], [true, true])
+  assert.ok(!d.fond && !d.couvre && d.y > 60 && d.y + HAUTEUR < 780, 'le long d’un bord, entre les deux bandes')
+  // Tout est écrit, mais moins ici que là : elle va où elle gêne le moins, et le dit.
+  const [e] = placer([page([[0, 0, 595, 700], [0, 700, 540, 142], [540, 700, 55, 90]])])
+  assert.ok(e.couvre && e.x > 500 && e.y > 780, JSON.stringify(e))
+  // Une page minuscule : elle déborderait, et c'est à qui la pose de le voir.
+  assert.ok(placer([{ l: 30, h: 10, libres: placesLibres({ g: new Uint8Array(300).fill(255), l: 30, h: 10 }, 1) }])[0].couvre)
+})
+
+test('sur un scan au papier gris et piqué, elle voit encore où il n’y a rien d’écrit', () => {
+  const r = hasard(9), scan = (clair, bruit) => { const g = new Uint8Array(595 * 842); for (let i = 0; i < g.length; i++) g[i] = clair + (r() + r() + r() - 1.5) * bruit; return g }
+  for (const [clair, bruit] of [[255, 0], [237, 6], [222, 14], [205, 10]]) {
+    const g = scan(clair, bruit)
+    for (let y = 790; y < 815; y++) for (let x = 20; x < 120; x++) if ((x + y) % 5 < 2) g[y * 595 + x] = 60 // un paraphe, en bas à gauche
+    const [p] = placer([{ l: 595, h: 842, libres: placesLibres({ g, l: 595, h: 842 }, 1) }])
+    assert.ok(!p.couvre && !p.fond && p.x > 400 && p.y > 780, `papier à ${clair} : ${JSON.stringify(p)}`)
+    assert.ok(papier(g).encre < clair && papier(g).encre > 100)
+  }
+  assert.equal(placer([{ l: 595, h: 842, libres: placesLibres({ g: scan(150, 8), l: 595, h: 842 }, 1) }])[0].fond, true, 'sur une page sombre, elle apporte son papier')
 })
 
 // ---------- dans le fichier ----------
@@ -98,15 +115,52 @@ const marquer = async (octets, ref, numero, plus = {}) => {
 }
 const caches = async (octets) => lireCaches(await ouvrirPdf(octets))
 
-test('la marque tombe où on l’a dite, même sur une page tournée ; elle n’ajoute ni texte, ni police', async () => {
+test('la marque tombe où on l’a dite, sur une page tournée comme sur une page qui laisse tout de travers ; elle n’ajoute ni texte, ni police', async () => {
+  /** Ce que la page dessine, et l'état où se trouve le premier rectangle ajouté après `avant` rectangles. */
+  const ouTombe = async (octets, avant = 0) => {
+    let m = [1, 0, 0, 1, 0, 0], n = 0, la = null
+    const pile = [], vus = new Set()
+    for (const [o, d] of ordres(contenuPage((await ouvrirPdf(octets)).getPage(0)))) { vus.add(o); if (o === 'q') pile.push(m); if (o === 'Q') m = pile.pop() ?? m; if (o === 'cm') m = multiplier(d, m); if (o === 're' && n++ === avant) la ??= m }
+    return { la: la.map((v) => Math.round(v * 100) / 100), vus, reste: pile.length }
+  }
   const doc = await PDFDocument.create()
   doc.addPage([300, 200])
   // La page se voit tournée d'un quart de tour : sa vue mène de ses points à ceux de l'écran.
   poserMarques(doc, REF, [{ page: 0, x: 30, y: 40, vue: [0, 1, 1, 0, 0, 0], fond: true }])
-  const relu = await ouvrirPdf(await doc.save()), contenu = relu.getPage(0).node.Contents(), t = Array.from({ length: contenu.size() }, (_, i) => Buffer.from(decodePDFRawStream(contenu.lookup(i)).decode()).toString('latin1')).join('\n')
-  const [[a, b, c, d, e, f], [, , , , x, y]] = [...t.matchAll(/^((?:-?[\d.]+ ){6})cm$/gm)].map(([, n]) => n.trim().split(' ').map(Number)), coin = [a * x + c * y + e, b * x + d * y + f]
-  assert.deepEqual(coin.map(Math.round), [40, 30], 'à 30 du bord gauche et 40 du haut, vu tourné')
-  assert.ok(/ re$/m.test(t) && !/T[jJf]$| Do$/m.test(t))
+  const tournee = await ouTombe(await doc.save())
+  assert.deepEqual(tournee.la, [0, 1, 1, 0, 40, 30], 'à 30 du bord gauche et 40 du haut, vu tourné')
+  assert.ok(!['Tj', 'TJ', 'Tf', 'Do'].some((o) => tournee.vus.has(o)))
+  // Une page qui se réduit, se tourne, et ne revient jamais à son état de départ.
+  const mal = await PDFDocument.create(), page = mal.addPage([300, 200]), t = new TextEncoder().encode('0.5 0 0 0.5 0 0 cm q 0 1 -1 0 60 30 cm q 3 0 0 3 0 0 cm 0 0 60 40 re f')
+  page.node.set(PDFName.of('Contents'), mal.context.register(PDFRawStream.of(mal.context.obj({ Length: t.length }), t)))
+  const relue = await ouvrirPdf(await mal.save())
+  poserMarques(relue, REF, [{ page: 0, x: 30, y: 40, vue: [1, 0, 0, -1, 0, 200], fond: false }])
+  cacher(relue, { ref: REF, numero: NUMERO })
+  const droite = await ouTombe(await relue.save(), 1)
+  assert.deepEqual([droite.la, droite.reste], [[1, 0, 0, -1, 30, 160], 0])
+  // De même si elle finit rognée, dans un calque, au milieu d'un texte, ou si elle ferme plus qu'elle n'a ouvert.
+  for (const contenu of ['q 0 0 5 5 re W n', '/OC /Cache BDC q', 'BT 1 0 0 1 5 5 Tm', 'Q Q 2 0 0 2 9 9 cm', 'q Q Q 3 0 0 3 0 0 cm q', '/Span BMC BT Q']) {
+    const x = await PDFDocument.create(), q = x.addPage([300, 200]), o = new TextEncoder().encode(contenu)
+    q.node.set(PDFName.of('Contents'), x.context.register(PDFRawStream.of(x.context.obj({ Length: o.length }), o)))
+    const y = await ouvrirPdf(await x.save())
+    poserMarques(y, REF, [{ page: 0, x: 30, y: 40, vue: [1, 0, 0, -1, 0, 200], fond: false }])
+    const sortie = await y.save(), pile = [], la = [...ordres(contenuPage((await ouvrirPdf(sortie)).getPage(0)))].map(([o]) => o), avant = la.slice(0, la.lastIndexOf('W') > la.indexOf('f') ? la.length : la.indexOf('f'))
+    let manques = 0
+    for (const o of avant) { if (/^(q|BDC|BMC|BT)$/.test(o)) pile.push(o); if (/^(Q|EMC|ET)$/.test(o)) { const i = pile.findLastIndex((z) => ({ Q: /^q$/, EMC: /^B[DM]C$/, ET: /^BT$/ })[o].test(z)); if (i < 0) manques++; else pile.splice(i, 1) } }
+    assert.deepEqual([pile, manques], [['q'], 0], `${contenu} : la marque est seule dans son état`)
+    assert.deepEqual((await ouTombe(sortie, (contenu.match(/ re/g) ?? []).length)).la, [1, 0, 0, -1, 30, 160], contenu)
+  }
+})
+
+test('les métadonnées du fichier restent, avec le numéro en plus', async () => {
+  const avec = async (xmp) => { const d = await PDFDocument.create(), o = new TextEncoder().encode(xmp); d.addPage([300, 200]); d.catalog.set(PDFName.of('Metadata'), d.context.register(PDFRawStream.of(d.context.obj({ Type: 'Metadata', Subtype: 'XML', Length: o.length }), o))); cacher(d, { ref: REF, numero: NUMERO }); const s = await d.save(); return [Buffer.from((await ouvrirPdf(s)).catalog.lookup(PDFName.of('Metadata')).contents).toString(), (await caches(s)).numeros] }
+  const corps = (plus) => `<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="uuid:a" xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/" pdfaid:part="2"><dc:creator>Camille</dc:creator>${plus}</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>`
+  for (const plus of ['', '<xmpMM:InstanceID>uuid:0f9d3c1a-0000-4c2d-9a10-6e5f4d3c2b1a</xmpMM:InstanceID>', '<rdf:Description xmpMM:InstanceID=\'uuid:x\'/>']) {
+    const [t, numeros] = await avec(corps(plus))
+    assert.ok(/pdfaid:part="2"/.test(t) && /Camille/.test(t) && t.split('InstanceID').length <= 3 && !t.includes('0f9d3c1a-0000'), t)
+    assert.deepEqual(numeros, [NUMERO])
+  }
+  assert.deepEqual((await avec('ceci n’est pas du XMP'))[1], [NUMERO])
 })
 
 test('la référence cachée est à trois endroits, et chaque outil en laisse au moins un', { skip: manque('qpdf', '--version') }, async () => {
@@ -123,6 +177,38 @@ test('la référence cachée est à trois endroits, et chaque outil en laisse au
   assert.deepEqual(await caches(await pages(['Un'])), { numeros: [], refs: [] })
   // Des chiffres qui commencent par des zéros se relisent aussi.
   assert.deepEqual((await caches(await marquer(await pages(['Un']), '0000100020', NUMERO))).refs, ['0000100020'])
+})
+
+test('elle se relit quand la page a été déplacée, tournée, agrandie et arrondie ; et rien d’autre ne lui ressemble', async () => {
+  const lue = async (t) => { const d = await PDFDocument.create(), p = d.addPage([300, 200]), o = new TextEncoder().encode(t); p.node.set(PDFName.of('Contents'), d.context.register(PDFRawStream.of(d.context.obj({ Length: o.length }), o))); return lireCaches(d).refs }
+  const r = hasard(4), cinq = (ref) => { const n = `${ref}${String(+ref % 97).padStart(2, '0')}`.match(/\d{3}/g).map((x) => (100 + +x) / 1200); return [[0, 0], [1, 0], [0, 1], [n[0], n[1]], [n[2], n[3]]] }, tracer = (p) => p.map(([x, y]) => `${x} ${y} m\n${x} ${y} l\n`).join('')
+  for (let i = 0; i < 300; i++) {
+    const ref = String(Math.floor(r() * 1e10)).padStart(10, '0'), a = r() * 7, k = 5 + r() * 90, sens = i % 2 ? 1 : -1, [ox, oy] = [r() * 500 - 90, r() * 700 - 90]
+    const p = cinq(ref).map(([u, v]) => [ox + k * (u * Math.cos(a) - sens * v * Math.sin(a)), oy + k * (u * Math.sin(a) + sens * v * Math.cos(a))].map((z) => +z.toFixed(3)))
+    assert.deepEqual(await lue(`q 0.1 0 0 0.1 0 0 cm 1 G\n${tracer(p)}S\nQ`), [ref], `${ref} ${JSON.stringify(p)}`)
+    if (i < 20) assert.deepEqual(await lue(`q ${tracer(p.map(([x, y]) => [x, +(y + r()).toFixed(3)]))}S Q`), [], 'cinq points au hasard')
+  }
+  for (const t of ['q 0 0 m 0 0 l 0 0 m 0 0 l 0 0 m 0 0 l 0 0 m 0 0 l 0 0 m 0 0 l S Q', tracer(cinq(REF)).slice(0, -4), '1'.repeat(300000), '1 '.repeat(200000)]) assert.deepEqual(await lue(t), [])
+})
+
+test('Ghostscript, qui refait tout le dessin pour l’alléger, garde la référence ; blanche sur blanc, elle ne se voit nulle part', { skip: manque('gs', '--version') }, async () => {
+  const d = dossierJetable('gs'), f = (n) => join(d, n), image = { l: 595, h: 842, g: new Uint8Array(595 * 842).fill(255) }, vue = [1, 0, 0, -1, 0, 842]
+  const la = placeBlanche(image, 1)
+  assert.ok(la.x < 9 && la.y > 820, 'tout au bord, sous la marque')
+  image.g.fill(90)
+  assert.equal(placeBlanche(image, 1), null)
+  for (let y = 400; y < 420; y++) image.g.fill(255, y * 595 + 300, y * 595 + 320)
+  const { x, y } = placeBlanche(image, 1)
+  assert.ok(x >= 300 && x + REPERE < 320 && y >= 400 && y + REPERE < 420, 'le seul endroit blanc de la page')
+  const doc = await ouvrirPdf(await pages(['Contrat', 'Suite']))
+  writeFileSync(f('avant.pdf'), await doc.save())
+  cacher(doc, { ref: REF, numero: NUMERO, places: doc.getPages().map(() => ({ ...la, vue })) })
+  writeFileSync(f('a.pdf'), await enregistrerPdf(doc))
+  assert.deepEqual(await caches(readFileSync(f('a.pdf'))), { numeros: [NUMERO], refs: [REF] })
+  const gs = (de, vers, ...a) => execFileSync('gs', ['-q', '-dNOPAUSE', '-dBATCH', ...a, `-sOutputFile=${f(vers)}`, f(de)])
+  for (const reglage of ['/screen', '/ebook', '/prepress']) { gs('a.pdf', 'b.pdf', '-sDEVICE=pdfwrite', `-dPDFSETTINGS=${reglage}`); assert.deepEqual((await caches(readFileSync(f('b.pdf')))).refs, [REF], reglage) }
+  for (const n of ['avant', 'a']) gs(`${n}.pdf`, `${n}.pgm`, '-sDEVICE=pgmraw', '-r200')
+  assert.ok(readFileSync(f('avant.pgm')).equals(readFileSync(f('a.pgm'))), 'au point près, la même image')
 })
 
 // ---------- la signature ----------
@@ -216,6 +302,9 @@ test('le réseau des dates : deux réponses au moins, personne d’inconnu, et u
   await assert.rejects(monde(blocs([nom, menteur.toString('hex')])).bloc(358391), { code: 'reseau' }, 'un bloc bien nommé, mais fait sans travail')
   assert.equal((await monde(blocs(vrai, ['0'.repeat(64), EN_TETE])).bloc(358391)).temoins, 1, 'celui qui ment ne compte pas')
   await assert.rejects(monde(blocs(vrai)).bloc(950000), { code: 'reseau' }, 'un vieux bloc, facile à refaire, donné pour un bloc d’aujourd’hui')
+  // Et une preuve qui mène à un bloc des débuts, que n'importe qui peut refaire, n'est pas suivie.
+  const x = new Exemplaires({}, async () => ({ racine: ots.blocs(ots.lire(EXEMPLE))[0].racine, date: new Date().toISOString(), temoins: 2 }))
+  assert.equal(await x.trouverBloc(ots.lire(EXEMPLE), new Date().toISOString()), null)
 })
 
 // ---------- le registre ----------
@@ -248,6 +337,11 @@ test('un exemplaire est au coffre avant d’être dehors ; s’il ne peut pas so
   // La même référence deux fois, une référence mal faite, une signature qui n'existe pas : refusé, et rien ne sort.
   for (const [quoi, dit] of [[{ exemplaire: { ...exemplaire, ref: a.ref } }, /déjà celle/], [{ exemplaire: { ...exemplaire, ref: '12' } }, /recommencez/i], [{ exemplaire, signer: true }, /créer votre signature/]]) await assert.rejects(x.sortir({ octets: a.sorti, nom: 'y.pdf', chemin: join(d, 'sortie', 'y.pdf'), ...quoi }), dit)
   assert.ok(!existsSync(join(d, 'sortie', 'y.pdf')))
+  // Le dernier pas lui-même échoue : un dossier porte déjà ce nom. Rien n'est au registre, et rien ne traîne à côté.
+  mkdirSync(join(d, 'sortie', 'z.pdf', 'dedans'), { recursive: true })
+  await assert.rejects(x.sortir({ octets: a.sorti, nom: 'z.pdf', chemin: join(d, 'sortie', 'z.pdf'), exemplaire }))
+  assert.equal(x.lister().length, 1)
+  assert.deepEqual(readdirSync(join(d, 'sortie')).sort(), ['Agence Exemple.pdf', 'z.pdf'])
   // On s'était trompé de nom.
   assert.equal((await x.corriger(a.id, { pour: 'Agence du Parc', note: 'Par e-mail' })).pour, 'Agence du Parc')
   assert.equal(x.un(a.id).note, 'Par e-mail')
@@ -258,7 +352,7 @@ test('un exemplaire est au coffre avant d’être dehors ; s’il ne peut pas so
 })
 
 test('à qui est-il ? le fichier même, ses références cachées, ses cases, ou ses chiffres', async () => {
-  const { c, x, donner } = await neuf(), un = await donner('Agence Exemple'), deux = await donner('Monsieur Exemple'), qui = (r) => r.siens.map((s) => [s.pour, ...s.comment])
+  const { c, x, donner } = await neuf(), un = await donner('Agence Exemple'), deux = await donner('Monsieur Exemple'), qui = (r) => r.siens.map((s) => [s.pour, s.comment])
   assert.deepEqual(qui(x.identifier({ octets: un.sorti })), [['Agence Exemple', 'exact']])
   assert.deepEqual(qui(x.identifier({ octets: Buffer.concat([deux.sorti, Buffer.from('% annoté')]) })), [['Monsieur Exemple', 'suite']])
   assert.deepEqual(qui(x.identifier({ numeros: [deux.numero, '00000000-0000-4000-8000-000000000000'] })), [['Monsieur Exemple', 'cachee']])
@@ -268,7 +362,7 @@ test('à qui est-il ? le fichier même, ses références cachées, ses cases, ou
   assert.deepEqual(qui(x.identifier({ lues: [brouiller(0.2)] })), [['Monsieur Exemple', 'imprimee']])
   assert.deepEqual(qui(x.identifier({ lues: [brouiller(1.7)] })), [['Monsieur Exemple', 'imprimee']], 'illisible seule, reconnue parmi les siennes')
   const doute = x.identifier({ lues: [Float32Array.from(cases, (v, i) => (i % 9 < 2 ? -v : v))] })
-  assert.ok(!doute.siens.length || doute.siens[0].comment.includes('ressemble'), JSON.stringify(doute))
+  assert.ok(!doute.siens.length || doute.siens[0].comment === 'ressemble', JSON.stringify(doute))
   assert.deepEqual(x.identifier({ lues: [Float32Array.from(cases, () => r() - 0.5)] }), { siens: [], inconnues: [], original: null })
   // Un fichier piégé fait dire n'importe quoi à la visionneuse : rien n'en passe.
   assert.deepEqual(x.identifier({ numeros: 'x', refs: [{}, '<b>', 12, `${un.ref}1`], lues: [[1, 2], new Float32Array(3), new Float32Array(100).fill(NaN), null] }), { siens: [], inconnues: [], original: null })
@@ -285,10 +379,17 @@ test('à qui est-il ? le fichier même, ses références cachées, ses cases, ou
   assert.deepEqual(chercher(avec(un.ref, 4, (+un.ref[4] + 1) % 10)), ['Agence Exemple', true], 'un chiffre mal lu')
   assert.deepEqual(chercher('12'), ['', false])
   assert.ok(chercher(un.ref.slice(3, 9))[0].includes('Agence Exemple'), 'un bout')
+  // Fait d'après celui d'un autre, il porte les deux marques : c'est de lui qu'il s'agit. L'autre seul peut encore être l'un ou l'autre.
+  const { ref, numero } = x.preparer(), trois = await marquer(un.sorti, ref, numero)
+  await x.sortir({ octets: trois, nom: 'trois.pdf', chemin: join(dossierJetable('sortie'), 'trois.pdf'), exemplaire: { ref, numero, pour: 'Troisième', de: 'x.pdf', deja: [un.ref], marques: {} } })
+  assert.deepEqual(qui(x.identifier({ refs: [un.ref, ref] })), [['Troisième', 'cachee']])
+  assert.deepEqual(qui(x.identifier({ lues: [motif(ref), motif(un.ref)] })), [['Troisième', 'imprimee']])
+  assert.deepEqual(x.identifier({ refs: [un.ref] }).siens.map((s) => [s.pour, s.aussi]), [['Agence Exemple', ['Troisième']]])
+  assert.equal(x.identifier({ octets: un.sorti }).siens[0].aussi, undefined, 'le fichier exact, lui, ne fait pas de doute')
   // À la corbeille, il se reconnaît encore, et le dit.
   await c.jeter(un.id)
   assert.ok(x.identifier({ octets: un.sorti }).siens[0].supprime)
-  assert.equal(x.lister().length, 1)
+  assert.equal(x.lister().length, 2)
 })
 
 test('le registre ne se perd ni avec la liste, ni avec un changement de clé', async () => {
@@ -299,13 +400,64 @@ test('le registre ne se perd ni avec la liste, ni avec un changement de clé', a
   await c.renouveler(PHRASE)
   assert.deepEqual([x.un(a.id).pour, x.signature.empreinte], ['Agence Exemple', empreinte])
   assert.deepEqual((await c.lire(a.id)).octets, a.sorti)
+  // Un nom corrigé va dans le fichier lui-même, qui ne change pas pour autant.
+  const avant = c.trouver(a.id).fichier
+  await x.corriger(a.id, { pour: 'Agence du Parc' })
+  assert.notEqual(c.trouver(a.id).fichier, avant)
+  assert.ok(!existsSync(c.chemin('documents', avant)))
+  assert.deepEqual([(await c.lire(a.id)).octets.equals(a.sorti), x.un(a.id).pour, c.etat().alertes], [true, 'Agence du Parc', {}])
   const mots = c.mots
   c.fermer()
   // La liste et toutes celles d'avant disparaissent : chaque fichier dit encore à qui il est.
   for (const f of [join(racine, 'index.age'), ...(existsSync(join(racine, '.anciens')) ? readdirSync(join(racine, '.anciens')).map((n) => join(racine, '.anciens', n)) : [])]) writeFileSync(f, 'abîmé')
   const r = await rouvrir()
   assert.equal(r.c.mots, mots)
-  assert.deepEqual(r.x.identifier({ octets: a.sorti }).siens.map((s) => [s.pour, s.ref]), [['Agence Exemple', a.ref]])
+  assert.deepEqual(r.x.identifier({ octets: a.sorti }).siens.map((s) => [s.pour, s.ref]), [['Agence du Parc', a.ref]])
+})
+
+test('une correction coupée juste avant la liste : le nom corrigé, une seule fois, et l’ancien fichier s’efface', async () => {
+  const { d, racine, c, x, donner } = await neuf(), a = await donner('Agence Exemple'), coupe = join(d, 'coupé')
+  await x.corriger(a.id, { note: 'remis en main propre' })
+  cpSync(racine, coupe, { recursive: true })
+  await x.corriger(a.id, { pour: 'Agence du Parc' })
+  // La liste d'avant, et les deux fichiers : ce qu'une panne laisserait à cet instant.
+  cpSync(join(racine, 'documents'), join(coupe, 'documents'), { recursive: true })
+  const r = new Coffre(coupe, { travail: 10 }), fichiers = () => readdirSync(join(coupe, 'documents'))
+  assert.equal(fichiers().length, 2)
+  await r.ouvrir(PHRASE)
+  assert.deepEqual(new Exemplaires(r).identifier({ octets: a.sorti }).siens.map((s) => [s.pour, s.note, s.supprime]), [['Agence du Parc', 'remis en main propre', null]])
+  assert.deepEqual([r.index.documents.length, r.etat().alertes.manquent, (await r.lire(a.id)).octets.equals(a.sorti)], [1, undefined, true])
+  await r.changer(() => {})
+  await r.balayer()
+  assert.equal(fichiers().length, 1)
+})
+
+test('repris d’un coffre d’avant, un exemplaire garde sa date, et deux fichiers pareils restent à deux personnes', async () => {
+  const { d, racine, c, x, donner } = await neuf(), vieux = join(d, 'avant', 'Coffre')
+  await donner('Agence Exemple')
+  c.trouver(x.lister()[0].id).ajoute = '2025-03-03T10:00:00.000Z'
+  await c.changer(() => {})
+  // Le même document, sans aucune marque, à deux personnes : le même fichier, deux fois.
+  const octets = await pages(['Pareil'])
+  for (const pour of ['Alice', 'Bob']) { const { ref, numero } = x.preparer(); await x.sortir({ octets, nom: `${pour}.pdf`, chemin: join(d, 'sortie', `${pour}.pdf`), exemplaire: { ref, numero, pour, de: 'x.pdf', marques: {} } }) }
+  await c.ajouter({ nom: 'pareil.pdf', octets })
+  mkdirSync(join(d, 'avant'))
+  cpSync(racine, vieux, { recursive: true })
+  for (const y of x.lister()) { await c.jeter(y.id); await c.effacer(y.id) }
+  const manquent = await c.manquants(vieux)
+  assert.deepEqual(manquent.map((y) => y.pour).sort(), ['Agence Exemple', 'Alice', 'Bob'])
+  assert.equal(await c.reprendreDe(vieux, manquent.map((y) => y.id)), 3)
+  assert.deepEqual(x.lister().map((y) => y.pour).sort(), ['Agence Exemple', 'Alice', 'Bob'])
+  assert.equal(x.lister().find((y) => y.pour === 'Agence Exemple').le, '2025-03-03T10:00:00.000Z')
+  assert.deepEqual(await c.manquants(vieux), [])
+})
+
+test('dans un coffre qui n’est peut-être pas le sien, rien ne se range : ni correction, ni signature, ni date', async () => {
+  const { c, x, donner } = await neuf(async () => []), a = await donner('Agence Exemple')
+  c.alertes.doute = { quoi: 'cle' }
+  for (const action of [() => x.corriger(a.id, { pour: 'x' }), () => x.corriger(a.id, { note: 'x' }), () => x.creerSignature({ nom: 'x' }), () => x.prouver(a.id)]) await assert.rejects(async () => action(), { code: 'doute' })
+  assert.equal(await x.suivre(), 0)
+  assert.deepEqual([x.un(a.id).pour, x.un(a.id).note, x.signature], ['Agence Exemple', '', null])
 })
 
 test('signé en sortant : le coffre garde le fichier signé, et la suite s’en souvient', { skip: manque('openssl', 'version') }, async () => {
@@ -315,18 +467,18 @@ test('signé en sortant : le coffre garde le fichier signé, et la suite s’en 
   const a = await donner('Agence Exemple', { signer: true })
   assert.ok(x.un(a.id).marques.signature && !a.sorti.includes('9999999999'))
   assert.deepEqual(x.preparer().marques, { imprimee: true, cachee: true, filigrane: false, signature: true, date: false })
-  assert.deepEqual(x.identifier({ octets: a.sorti }).siens.map((s) => s.comment), [['exact']])
+  assert.deepEqual(x.identifier({ octets: a.sorti }).siens.map((s) => s.comment), ['exact'])
   assert.deepEqual((await caches(a.sorti)).refs, [a.ref])
 })
 
 test('une date se demande, attend son bloc, puis se prouve ; une autre version du document n’en hérite pas', async () => {
-  let blocs = false, racine = null, panne = false
+  let blocs = false, racine = null, panne = false, quand = 3600 * 1000
   const vues = [], calendrier = async (quoi, ...d) => {
     vues.push([quoi, ...d])
     if (panne) throw Object.assign(new Error('Les serveurs qui datent les empreintes ne répondent pas.'), { code: 'reseau' })
     if (quoi === 'envoyer') return [attente(ALICE, 'sel'), attente(FINNEY, 'poivre'), Buffer.from('illisible')].map((b) => b.toString('base64'))
     if (quoi === 'suite') return blocs && d[0] === ALICE ? enBloc(900001, 'racine').toString('base64') : null
-    if (quoi === 'bloc') return { racine, date: '2026-12-25T14:00:00.000Z', temoins: 2 }
+    if (quoi === 'bloc') return { racine, date: new Date(Date.now() + quand).toISOString(), temoins: 2 }
   }
   const { d, c, x } = await neuf(calendrier), octets = Buffer.from('Codes de secours : 1234\n'), { id } = await c.ajouter({ nom: 'codes.txt', octets })
   panne = true
@@ -343,17 +495,33 @@ test('une date se demande, attend son bloc, puis se prouve ; une autre version d
   assert.equal(await x.suivre(), 0)
   assert.deepEqual([c.lister()[0].preuve.etat, c.etat().enAttente], ['attente', 1])
   racine = ots.blocs(ots.lire(Buffer.from(c.trouver(id).preuve.ots, 'base64'), sha256(octets)))[0].racine
+  // Un bloc d'avant la demande ne prouve rien : quelqu'un ment.
+  quand = -26 * 3600 * 1000
+  assert.equal(await x.suivre(), 0)
+  quand = 3600 * 1000
   assert.equal(await x.suivre(), 1)
   assert.deepEqual([c.lister()[0].preuve.etat, c.lister()[0].preuve.hauteur, c.etat().enAttente], ['faite', 900001, 0])
   assert.equal(await x.suivre(), 0, 'il n’y a plus rien à chercher')
   // Le fichier .ots, tel que l'outil officiel le lit.
   await x.preuveDans(id, join(d, 'codes.txt.ots'))
   assert.equal(ots.blocs(ots.lire(readFileSync(join(d, 'codes.txt.ots')), sha256(octets))).length, 1)
-  // Le texte change : la preuve reste avec la version qu'elle prouve.
-  await c.remplacer(id, Buffer.from('Codes de secours : 5678\n'))
+  // Le texte change : la version prouvée reste à côté, avec sa preuve, et pas à la corbeille. Les suivantes n'en laissent plus.
+  const { gardee } = await c.remplacer(id, Buffer.from('Codes de secours : 5678\n'))
+  assert.match(gardee, /^codes \(version du \d+(er)? \S+ \d{4}\)\.txt$/)
   assert.ok(!c.trouver(id).preuve)
-  assert.equal(c.lister({ corbeille: true })[0].preuve.etat, 'faite')
+  assert.deepEqual(c.lister().filter((y) => y.preuve).map((y) => [y.nom, y.preuve.etat]), [[gardee, 'faite']])
+  assert.equal((await c.remplacer(id, Buffer.from('Codes de secours : 9\n'))).gardee, undefined)
+  assert.deepEqual([c.lister().length, c.etat().corbeille], [2, 1])
   await assert.rejects(x.preuveDans(id, join(d, 'x.ots')), /pas de preuve/)
+  // Le document change pendant que les serveurs répondent : la preuve ne se colle pas à la nouvelle version.
+  const pendant = await c.ajouter({ nom: 'pendant.txt', octets: Buffer.from('avant') })
+  x.demander = async (...a) => { await c.remplacer(pendant.id, Buffer.from('après')); x.demander = calendrier; return calendrier(...a) }
+  await assert.rejects(x.prouver(pendant.id), /vient de changer/)
+  assert.ok(!c.trouver(pendant.id).preuve)
+  // Une preuve qui n'est pas celle de son document (d'un coffre abîmé) se retire : on pourra la redemander.
+  await c.changer((index) => { index.documents.find((y) => y.id === pendant.id).preuve = { ots: EXEMPLE.toString('base64'), demandee: new Date().toISOString() } })
+  await x.suivre()
+  assert.ok(!c.trouver(pendant.id).preuve)
   // Un document effacé pendant qu'on cherche sa suite n'arrête rien.
   const autre = await c.ajouter({ nom: 'b.txt', octets: randomBytes(20) })
   await x.prouver(autre.id)

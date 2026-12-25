@@ -9,12 +9,13 @@
 import { BrowserWindow, MessageChannelMain, app, dialog, ipcMain, nativeTheme, powerMonitor, session, shell, utilityProcess } from 'electron'
 import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { rm, writeFile } from 'node:fs/promises'
-import { basename, extname, join, resolve } from 'node:path'
+import { rm, stat, writeFile } from 'node:fs/promises'
+import { basename, dirname, extname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { imprimer } from '../fenetres.js'
 import { servirCoffre } from '../protocole.js'
 import { Coffre, provisoireDe } from './coffre.js'
+import { cheminLibre } from '../dossier.js'
 import { Horodatage } from './horodatage.js'
 import { fichiersDe, oublierVignettes } from './originaux.js'
 
@@ -31,7 +32,7 @@ export const DELAIS = [2, 5, 10, 15, 30, 60]
 export class FenetreCoffre {
   constructor({ dossier, fenetres, reglages, prevenir, chercher }) {
     this.horodatage = new Horodatage(chercher)
-    this.proposition = null
+    this.propositions = []
     Object.assign(this, { dossier, fenetres, reglages, prevenir, racine: dossier.chemin('Coffre'), fenetre: null, gardien: null, deverrouille: false, reste: false, dernier: 0, arrets: 0, permis: new Set(), sorties: new Set() })
     // Une copie ouverte ailleurs reste en mémoire vive : /run/user/<id> n'est jamais sur le disque.
     this.voir = join(process.env.XDG_RUNTIME_DIR || join('/run/user', String(process.getuid())), 'etabli-coffre')
@@ -72,7 +73,7 @@ export class FenetreCoffre {
     // Si l'un de ces programmes plantait, le système ne doit pas écrire sa mémoire sur le disque.
     f.webContents.on('did-frame-finish-load', () => { for (const p of this.programmes()) sansImage(p) })
     f.on('close', (e) => { if (this.gardien) { e.preventDefault(); this.fermerBien(f) } })
-    f.on('closed', () => { this.fenetre = null; this.proposition = null; this.eteindre() })
+    f.on('closed', () => { this.fenetre = null; this.eteindre() })
     return f
   }
 
@@ -135,13 +136,18 @@ export class FenetreCoffre {
     try { g.postMessage({ reponse: demande, ...r }) } catch { /* verrouillé entre-temps */ }
   }
 
-  /** Un document d'Établi dont on veut un exemplaire. Ce n'est qu'une proposition : la fenêtre la montre une fois ouverte, et rien ne se fait sans qu'on le dise. */
-  proposer({ chemin, pour = '' }) {
+  /**
+   * Un document d'Établi dont on veut un exemplaire : { nom, chemin, octets, pour }. Ce n'est qu'une proposition : la fenêtre la
+   * montre une fois ouverte, et rien ne se fait sans qu'on le dise. Plusieurs attendent leur tour ; un document proposé deux
+   * fois ne l'est qu'une, dans son dernier état.
+   */
+  proposer(p) {
+    this.propositions = [...this.propositions.filter((x) => x.chemin !== p.chemin), { ...p, id: ++this.derniere, quand: Date.now() }]
     const la = this.deverrouille
-    this.proposition = { chemin, pour, quand: Date.now() }
     this.ouvrir()
     if (la) this.fenetre.webContents.send('coffre:proposition')
   }
+  derniere = 0
 
   ouvert() {
     this.deverrouille = true
@@ -237,8 +243,13 @@ export class FenetreCoffre {
     },
     /** Un seul fichier, à regarder ou dont faire un exemplaire : il n'entre pas au coffre. */
     choisirUn: async (titre) => (await dialog.showOpenDialog(this.fenetre, { title: String(titre).slice(0, 80), properties: ['openFile'], filters: [{ name: 'PDF et images', extensions: ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif', 'avif'] }] })).filePaths[0] ?? null,
-    /** Vieille d'une heure, elle surprendrait : elle est oubliée. */
-    proposition: () => { const p = this.proposition; this.proposition = null; return p && Date.now() - p.quand < 60 * MINUTE ? { chemin: p.chemin, pour: p.pour } : null },
+    /** La première qui attend. Vieille d'une heure, elle surprendrait : elle est oubliée. Elle reste tant que la fenêtre n'a pas dit l'avoir vue, même si le coffre se verrouille entre-temps. */
+    proposition: () => {
+      this.propositions = this.propositions.filter((x) => Date.now() - x.quand < 60 * MINUTE)
+      const [p] = this.propositions
+      return p ? { id: p.id, nom: p.nom, chemin: p.chemin, octets: p.octets, pour: p.pour, reste: this.propositions.length - 1 } : null
+    },
+    propositionVue: (id) => { this.propositions = this.propositions.filter((x) => x.id !== id) },
     /** Un coffre d'avant, sorti d'une sauvegarde : son dossier, ou celui qui le contient. */
     choisirCoffre: async () => {
       const r = await dialog.showOpenDialog(this.fenetre, { title: 'Le dossier du coffre d’avant', buttonLabel: 'Choisir', defaultPath: app.getPath('downloads'), properties: ['openDirectory'] }), d = r.filePaths[0]
@@ -252,14 +263,23 @@ export class FenetreCoffre {
       for (const { chemin } of l) this.permis.add(chemin)
       return l
     },
-    /** Où enregistrer une copie en clair. */
-    ou: async (nom) => {
-      const n = basename(String(nom))
-      const r = await dialog.showSaveDialog(this.fenetre, { title: 'Enregistrer une copie', defaultPath: join(app.getPath('downloads'), n), filters: extname(n) ? [{ name: extname(n).slice(1).toUpperCase(), extensions: [extname(n).slice(1)] }] : [] })
-      if (r.canceled) return null
-      this.permis.add(r.filePath)
-      this.sorties.add(r.filePath)
-      return r.filePath
+    /**
+     * Où enregistrer une copie en clair. Le nom proposé est toujours libre. Remplacer un fichier se demande ici : toutes les
+     * fenêtres d'enregistrement ne le font pas. `sauf` : le fichier dont vient la copie, qui ne se remplace pas.
+     */
+    ou: async (nom, { sauf = null } = {}) => {
+      const n = basename(String(nom)), x = extname(n), autre = (message, detail, ...plus) => dialog.showMessageBox(this.fenetre, { type: 'warning', title: 'Coffre', message, detail, buttons: ['Choisir un autre nom', ...plus], defaultId: 0, cancelId: 0 })
+      for (let ici = app.getPath('downloads'); ;) {
+        const r = await dialog.showSaveDialog(this.fenetre, { title: 'Enregistrer une copie', defaultPath: await cheminLibre(ici, n.slice(0, n.length - x.length), x), filters: x ? [{ name: x.slice(1).toUpperCase(), extensions: [x.slice(1)] }] : [] }), c = r.filePath
+        if (r.canceled || !c) return null
+        ici = dirname(c)
+        const la = await stat(c).catch(() => null), source = sauf && la && await stat(String(sauf)).catch(() => null)
+        if (source && source.dev === la.dev && source.ino === la.ino) { await autre('C’est le fichier d’origine.', 'L’exemplaire prendrait sa place, et vous ne l’auriez plus. Donnez-lui un autre nom.'); continue }
+        if (la && (await autre(`« ${basename(c)} » existe déjà.`, 'Le remplacer efface ce qu’il contient.', 'Le remplacer')).response !== 1) continue
+        this.permis.add(c)
+        this.sorties.add(c)
+        return c
+      }
     },
     montrer: (chemin) => { if (this.permis.has(chemin)) shell.showItemInFolder(chemin) },
     /** Les originaux restés en clair sur le disque : à la corbeille du bureau, seulement ceux qu'on vient d'ajouter. Sans corbeille, ils restent où ils sont. */

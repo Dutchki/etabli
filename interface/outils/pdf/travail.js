@@ -40,13 +40,13 @@ const actions = {
 
   alleger: ({ octets, limite }, dire) => alleger(octets, limite, dire),
 
-  /** Un exemplaire : la marque sur chaque page, la référence cachée, la place d'une signature. `titre` : seulement s'il en faut un autre. */
-  async exemplaire({ octets, pages, ref, numero, places, cachee, signature, titre }) {
+  /** Un exemplaire : la marque sur chaque page (`places`), la référence cachée (`cachees`, où, sur chaque page ; ou null), la place d'une signature. `titre` : seulement s'il en faut un autre. */
+  async exemplaire({ octets, pages, ref, numero, places, cachees, signature, titre }) {
     const doc = await ouvrirPdf(octets)
     if (doc.getPageCount() !== pages) throw new Error('Une page n’a pas pu être reprise : rien n’a été enregistré.')
     if (titre) poserTitre(doc, titre)
     if (places.length) poserMarques(doc, ref, places)
-    if (cachee) cacher(doc, { ref, numero })
+    if (cachees) cacher(doc, { ref, numero, places: cachees })
     if (!signature) return enregistrerPdf(doc)
     placerSignature(doc, signature)
     return enregistrerPourSigner(doc)

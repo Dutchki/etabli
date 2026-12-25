@@ -33,9 +33,10 @@ jobs:
       - name: Télécharger Electron
         run: npx --no install-electron
 
-      # L'outil « age », qui ouvre le coffre sans Établi ; restic, et rclone de l'autre côté du serveur SSH d'essai.
+      # L'outil « age », qui ouvre le coffre sans Établi ; restic, et rclone de l'autre côté du serveur SSH d'essai ; qpdf et
+      # Ghostscript, qui refont les PDF que les gens réunissent, protègent ou allègent.
       - name: Installer ce qu'emploient les essais
-        run: sudo apt-get update -q && sudo apt-get install -y age openssh-server rclone restic
+        run: sudo apt-get update -q && sudo apt-get install -y age openssh-server rclone restic qpdf ghostscript
       - name: Essais du code
         timeout-minutes: 15
         run: npm test

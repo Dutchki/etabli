@@ -57,10 +57,12 @@ export function brancherActions({ dossier, bibliotheque, candidatures, rangement
   }
 
   /** Le PDF d'un document, à donner avec sa propre référence : le coffre s'ouvre, et le propose. Rien de ce qu'il contient ne revient ici. */
-  const proposerExemplaire = async (id) => {
+  const proposerExemplaire = async (id, { neuf = false } = {}) => {
     const doc = await bibliotheque.lire(id), chemin = await bibliotheque.pdf(id)
+    // Un courrier changé depuis dirait un destinataire, et son PDF un autre.
+    if (!neuf && !await bibliotheque.pdfAJour(id)) throw new Error('Ce document a changé depuis son dernier PDF. Ouvrez-le, enregistrez-le de nouveau en PDF, puis faites-en un exemplaire.')
     const org = doc.candidature ? (await candidatures.lire()).candidatures.find((c) => c.id === doc.candidature)?.org : ''
-    coffre.proposer({ chemin, pour: (doc.outil === 'courriers' && (doc.donnees?.dst_org || doc.donnees?.dst_attn)) || org || '' })
+    coffre.proposer({ nom: basename(chemin), chemin, octets: await readFile(chemin), pour: (doc.outil === 'courriers' && (doc.donnees?.dst_org || doc.donnees?.dst_attn)) || org || '' })
   }
 
   const actions = {
@@ -87,7 +89,7 @@ export function brancherActions({ dossier, bibliotheque, candidatures, rangement
       const octets = faits ? enOctets(faits) : await e.sender.printToPDF({ preferCSSPageSize: true, printBackground: true })
       const r = await bibliotheque.ajouterPdf(id, octets, nom, donnees)
       change('documents')
-      if (suivi) await proposerExemplaire(id)
+      if (suivi) await proposerExemplaire(id, { neuf: true })
       return { nom: r.nom, taille: r.taille }
     },
     'documents.ouvrirPdf': async (e, id, rang) => lancer(await bibliotheque.pdf(id, rang)),

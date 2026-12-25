@@ -10,7 +10,10 @@ Ce qui a été choisi, et pourquoi. Une décision qui change se corrige ici.
 - **Un Data Matrix, pas un QR.** À cinq millimètres, ses cases ont trois fois la surface de celles du plus petit QR ordinaire (12 de côté contre 21).
 - **Rien de caché dans l'espacement des mots.** Cela change la mise en page, ne se vérifie pas à l'œil, et tient mal à une photocopie.
 - **Un exemplaire est un document du coffre**, pas une ligne dans un registre à part. Il a donc déjà tout : la relecture, la corbeille, le changement de clé, les sauvegardes. Et sa copie exacte est la meilleure des preuves.
-- **Il est au coffre avant d'être dehors.** Un exemplaire parti sans y être ne dirait rien à personne.
+- **Il est au coffre avant d'être dehors.** Un exemplaire parti sans y être ne dirait rien à personne. Le fichier est écrit en entier à côté de sa place, inscrit, puis nommé : essayé en coupant avant chaque appel au disque.
+- **La référence cachée est faite pour l'usage, pas pour un expert.** Cinq points sans longueur sur chaque page, parce que Ghostscript les garde et qu'il est derrière beaucoup d'outils qui allègent les PDF. Du texte invisible aurait tenu aussi, mais un tri de CV l'aurait lu.
+- **Le nom du fichier dit à qui il est** (« bail - Agence Exemple.pdf »), et son titre, non. Deux exemplaires du même document ne se confondent pas sur l'ordinateur, et celui qui le reçoit ne le lit pas dans ses propriétés.
+- **Une version datée ne va pas à la corbeille.** Elle y serait effacée après trente jours, et sa preuve avec elle.
 - **La signature et la date sont éteintes au départ.** Un avertissement d'Acrobat sur un CV ferait plus de mal que de bien : elles servent là où on veut une preuve.
 - **OpenTimestamps, plutôt qu'un service d'horodatage** : pas de compte, personne à croire, et une preuve qui tient si le service ferme. Le format est lu et écrit ici, en une centaine de lignes, et comparé à l'outil officiel.
 - **Un bloc doit avoir coûté ce que coûte un bloc.** Un explorateur qui mentirait devrait refaire ce travail : la preuve ne repose donc pas sur lui.

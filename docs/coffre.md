@@ -25,7 +25,8 @@ Coffre/
 - **La liste porte l'empreinte (SHA-256) de chaque document** et un numéro qui augmente. Un document abîmé ou échangé se voit.
 - **Un coffre remis à la place du bon se voit aussi.** Établi retient, hors du coffre (`~/.config/etabli/coffre.json`), une marque de sa clé, son dernier numéro, et une trace de chaque document : des empreintes que la clé seule sait faire, et qui ne disent rien. Un autre coffre, un plus vieux, un document retiré : il le dit à chaque ouverture, jusqu'à ce que vous répondiez que c'est voulu. Si c'est la clé, rien ne s'y range en attendant, pas même une note.
 - **Un exemplaire donné à quelqu'un** est un document du coffre comme un autre : le fichier exact qui est parti, avec sa référence et le nom de celui à qui il est. Le registre se refait donc des fichiers eux-mêmes si la liste se perd ([docs/exemplaires.md](exemplaires.md)).
-- **La clé de votre signature**, si vous en créez une, est dans la liste chiffrée. La fenêtre n'en voit que le nom et l'empreinte.
+- **La clé de votre signature et les preuves de date** ne sont que dans la liste chiffrée, et dans les vingt d'avant. De la clé, la fenêtre ne voit que le nom et l'empreinte.
+- **La version d'avant d'un texte modifié** va à la corbeille du coffre ; si elle a une preuve de date, elle reste parmi les documents, sous son nom et la date.
 - **La corbeille du coffre** garde un document trente jours ; trente de plus quand le coffre revient d'une sauvegarde ou arrive sur un autre ordinateur.
 
 ## Où est la clé quand il est ouvert

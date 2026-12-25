@@ -38,6 +38,8 @@ async function suivre() {
   suite = setTimeout(suivre, 30 * 60 * 1000)
 }
 let dehors = null // la ligne de la fenêtre
+/** Ce que la fenêtre ne peut pas dire d'un document : qu'il est l'exemplaire de quelqu'un, qu'il a sa preuve, ni depuis quand il est là. */
+const ORDINAIRE = { exemplaire: null, preuve: null, ajoute: undefined }
 
 const actions = {
   existe: () => Coffre.existe(racine),
@@ -52,8 +54,8 @@ const actions = {
   etat: () => coffre.etat(),
   lister: (options) => coffre.lister(options),
   journal: () => coffre.journal(),
-  ajouter: (chemin, champs) => coffre.ajouter({ ...champs, chemin: String(chemin), exemplaire: null, preuve: null }),
-  ecrire: (nom, octets, champs) => coffre.ajouter({ ...champs, nom: String(nom), octets: Buffer.from(octets), exemplaire: null, preuve: null }),
+  ajouter: (chemin, champs) => coffre.ajouter({ ...champs, ...ORDINAIRE, chemin: String(chemin) }),
+  ecrire: (nom, octets, champs) => coffre.ajouter({ ...champs, ...ORDINAIRE, nom: String(nom), octets: Buffer.from(octets) }),
   lire: (id) => coffre.lire(id),
   exporter: (id, chemin) => coffre.exporter(id, String(chemin)),
   modifier: (id, champs) => coffre.modifier(id, champs),
@@ -67,7 +69,7 @@ const actions = {
   // ---------- les exemplaires, la signature, la date (exemplaires.js) ----------
   /** Un fichier hors du coffre, dont on veut un exemplaire, ou dont on cherche à qui il est. Il n'y entre pas. */
   lireDehors: async (chemin) => {
-    const c = String(chemin), s = await stat(c)
+    const c = String(chemin), s = await stat(c).catch((e) => { throw new Error(e.code === 'ENOENT' ? 'Ce fichier n’est plus là : il a été déplacé, renommé ou supprimé.' : 'Établi n’a pas le droit de lire ce fichier.') })
     if (!s.isFile()) throw new Error('Un dossier ne se regarde pas d’un coup : choisissez un fichier.')
     if (s.size > MONTRABLE) throw new Error('Ce fichier est trop gros : 200 Mo au plus.')
     return { nom: basename(c), type: typeDe(c), octets: await readFile(c) }

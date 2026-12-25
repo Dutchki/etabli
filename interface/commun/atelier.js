@@ -114,8 +114,8 @@ export class Atelier {
     const avant = document.title
     document.title = nom
     try {
-      const r = await appeler('documents.pdf', this.id, nom, this.contenu().donnees, { faits, suivi: !!this.suivi?.checked })
-      message(`${r.nom} est rangé${faits ? ` (${taille(r.taille)})` : ''}`, ['Ouvrir', () => appeler('documents.ouvrirPdf', this.id)], ['Montrer', () => appeler('documents.montrer', this.id)], ...actions)
+      const suivi = !!this.suivi?.checked, r = await appeler('documents.pdf', this.id, nom, this.contenu().donnees, { faits, suivi })
+      message(`${r.nom} est rangé${faits ? ` (${taille(r.taille)})` : ''}${suivi ? '. Son exemplaire vous attend dans le coffre.' : ''}`, ['Ouvrir', () => appeler('documents.ouvrirPdf', this.id)], ['Montrer', () => appeler('documents.montrer', this.id)], ...actions)
       return r
     } finally { document.title = avant }
   }

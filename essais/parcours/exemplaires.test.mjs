@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { PDFDocument, PDFName } from '../../interface/moteur-pdf/pdf-lib.min.mjs'
 import { lireCaches } from '../../interface/outils/pdf/marquer.js'
-import { ouvrirPdf } from '../../interface/outils/pdf/objets.js'
-import { FICHES, courrier, dossierJetable, formulaire, pages } from '../exemples.mjs'
+import { contenuPage, ordres, ouvrirPdf } from '../../interface/outils/pdf/objets.js'
+import { FICHES, PDF_RESTREINT, courrier, dossierJetable, formulaire, pages } from '../exemples.mjs'
 import { coffreDe, creer } from './coffre.mjs'
 import { lancer } from './lancer.mjs'
 
@@ -35,10 +36,9 @@ async function donner(pour, nom, coches = {}, { attendre = true } = {}) {
   if (attendre) { await e.quand(() => existsSync(sortie(nom)), nom, 30000); await c.quand('!document.querySelector(".co-exemplaire")') }
 }
 /** Dépose un fichier retrouvé, et rend ce que le coffre en dit. */
+const lancerRecherche = async (chemin) => { await c.dans('document.querySelector("#co-trouves").innerHTML = ""'); await c.choisir([chemin]); await c.cliquer('[data-faire=retrouver]') }
 async function retrouver(chemin) {
-  await c.dans('document.querySelector("#co-trouves").innerHTML = ""')
-  await c.choisir([chemin])
-  await c.cliquer('[data-faire=retrouver]')
+  await lancerRecherche(chemin)
   await c.quand('document.querySelector("#co-trouves h3") && !document.querySelector("#co-trouves .co-etat")', 60000)
   return ecran('#co-trouves')
 }
@@ -116,6 +116,13 @@ test('signé et daté : une seule empreinte par serveur sort de l’ordinateur, 
   await c.cliquer('.co-document [data-faire=exemplaire]')
   await c.quand('document.querySelector(".co-exemplaire[open]")')
   assert.deepEqual(await c.dans('["imprimee", "cachee", "filigrane", "signature", "date"].map((k) => document.querySelector(`.co-exemplaire [name=${k}]`).checked)'), [true, true, false, true, true])
+  // Un endroit où rien ne s'écrit : cela se dit, et on recommence dans la même fenêtre. Rien n'est au registre pour autant.
+  await c.ecrire('.co-exemplaire [name=pour]', 'Agence du Parc')
+  await c.enregistrerSous('/proc/impossible.pdf')
+  await c.cliquer('.co-exemplaire button[type=submit]')
+  await c.quand('document.querySelector(".co-exemplaire [role=status]").innerText.length > 20')
+  assert.equal(await c.dans('document.querySelector(".co-exemplaire [role=status]").checkVisibility()'), true)
+  assert.equal(await c.dans('(await window.coffre.gardien("exemplaires", [{}])).valeur.length'.replace(/^/, '(async () => ').concat(')()')), 2)
   await donner('Agence du Parc', 'bail parc.pdf', { cachee: false, signature: false })
   await c.dit('mais sa date n’a pas pu être prouvée')
   await reseau()
@@ -151,7 +158,7 @@ test('à qui est cet exemplaire ? le fichier, une page, une photo, ses chiffres'
   await c.dans('[...document.querySelectorAll("#liste > .et-liste .et-ligne__texte")].find((x) => x.innerText.includes("Agence du Parc")).click()')
   await c.quand('document.querySelector(".co-document[open] [name=pour]")')
   await c.quand('document.querySelectorAll("#pages canvas").length === 2', 15000, true)
-  await c.dans('(() => { const x = document.querySelector("[name=pour]"); x.value = "Agence du Lac"; x.dispatchEvent(new Event("change", { bubbles: true })) })()')
+  await c.dans('(() => { const x = document.querySelector("[name=pour]"); x.value = "Agence du Lac"; for (const y of ["input", "change"]) x.dispatchEvent(new Event(y, { bubbles: true })) })()')
   await c.quand('/Agence du Lac/.test(document.querySelector("#liste").innerText)')
   await c.cliquer('.co-document [data-faire=jeter]')
   await c.quand('document.querySelectorAll("dialog[open]").length === 2')
@@ -162,6 +169,101 @@ test('à qui est cet exemplaire ? le fichier, une page, une photo, ses chiffres'
   await c.quand('document.querySelector(".co-document[open] [data-faire=remettre]")')
   await c.cliquer('.co-document [data-faire=remettre]')
   await c.quand('document.querySelectorAll("#liste > .et-liste .et-ligne").length === 3')
+  assert.deepEqual(e.erreurs, [])
+})
+
+test('un fichier de l’ordinateur, qui interdit d’être modifié : son exemplaire se fait quand même, et garde son texte', async () => {
+  writeFileSync(sortie('relevé.pdf'), PDF_RESTREINT)
+  await c.cliquer('#choix [data-id=exemplaires]')
+  await c.quand('document.querySelector("[data-faire=exemplaire-dehors]")')
+  await c.choisir([sortie('relevé.pdf')])
+  await c.cliquer('[data-faire=exemplaire-dehors]')
+  await donner('Banque Exemple', 'relevé banque.pdf', { cachee: true, signature: false, date: false })
+  const doc = await ouvrirPdf(readFileSync(sortie('relevé banque.pdf')))
+  assert.equal(doc.getPageCount(), 1)
+  assert.equal(lireCaches(doc).refs.length, 1)
+  assert.ok([...ordres(contenuPage(doc.getPage(0)))].some(([o]) => o === 'Tj'), 'il n’est pas devenu une image')
+  await c.quand('document.querySelectorAll("#liste > .et-liste .et-ligne").length === 4')
+  assert.equal((await c.dans('window.coffre.gardien("etat", [])')).valeur.documents, 2, 'l’original n’est pas entré au coffre')
+})
+
+test('le nom proposé dit à qui il est, et reste libre ; ni l’original, ni un autre fichier n’est remplacé sans qu’on l’ait dit', async () => {
+  const original = await pages(['Convention'])
+  writeFileSync(sortie('convention.pdf'), original)
+  writeFileSync(sortie('occupé.pdf'), 'ne pas toucher')
+  // La personne choisit d'abord le fichier d'origine, puis un autre qui existe, puis garde le nom proposé.
+  await e.app.evaluate(({ app, dialog }, [d, choix]) => {
+    app.setPath('downloads', d)
+    globalThis.vus = []
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [choix[0]] })
+    dialog.showSaveDialog = async (_f, o) => { globalThis.vus.push(o.defaultPath); return { canceled: false, filePath: choix.shift() ?? o.defaultPath } }
+    dialog.showMessageBox = async (_f, o) => { globalThis.vus.push(o.message); return { response: 0 } }
+  }, [d, [sortie('convention.pdf'), sortie('occupé.pdf')]])
+  const donnerA = async (pour, coches) => {
+    await c.cliquer('[data-faire=exemplaire-dehors]')
+    await c.quand('document.querySelector(".co-exemplaire[open]")', 20000)
+    await c.ecrire('.co-exemplaire [name=pour]', pour)
+    for (const [k, v] of Object.entries(coches)) await c.dans(`(() => { const x = document.querySelector('.co-exemplaire [name=${k}]'); if (x.checked !== ${v}) x.click() })()`)
+    await c.cliquer('.co-exemplaire button[type=submit]')
+    await c.quand('!document.querySelector(".co-exemplaire")', 30000)
+    return e.app.evaluate(() => globalThis.vus.splice(0))
+  }
+  const coches = { cachee: true, filigrane: true, signature: false, date: false }
+  assert.deepEqual((await donnerA('Alice', coches)).map((x) => (x.startsWith('/') ? basename(x) : x)), ['convention - Alice.pdf', 'C’est le fichier d’origine.', 'convention - Alice.pdf', '« occupé.pdf » existe déjà.', 'convention - Alice.pdf'])
+  assert.ok(readFileSync(sortie('convention.pdf')).equals(original) && readFileSync(sortie('occupé.pdf'), 'utf8') === 'ne pas toucher')
+  assert.equal((await PDFDocument.load(readFileSync(sortie('convention - Alice.pdf')))).getTitle(), 'convention', 'à qui il est ne s’écrit pas dedans')
+  await e.app.evaluate(({ dialog }, x) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [x] }) }, sortie('convention.pdf'))
+  assert.deepEqual((await donnerA('Alice', coches)).map((x) => basename(x)), ['convention - Alice (2).pdf'])
+})
+
+test('un exemplaire fait d’après celui d’un autre : on est prévenu, et c’est bien lui qu’on retrouve', async () => {
+  await c.choisir([sortie('convention - Alice.pdf')])
+  await c.cliquer('[data-faire=exemplaire-dehors]')
+  await c.quand('document.querySelector("#co-deja:not([hidden])")', 30000)
+  assert.match(await ecran('#co-deja'), /déjà l’exemplaire de quelqu’un : Alice/)
+  await donner('Bob', 'bob.pdf', { cachee: false }, { attendre: false })
+  await c.quand('document.querySelectorAll("dialog[open]").length === 2')
+  await c.dans(`[...document.querySelectorAll('dialog[open]')].at(-1).querySelector('button[type=submit]').click()`)
+  await c.quand('!document.querySelector(".co-exemplaire")', 30000)
+  await photographier('bob.pdf', 'bob.jpg')
+  const dit = await retrouver(sortie('bob.jpg'))
+  assert.ok(/Donné à Bob/.test(dit) && !/Donné à Alice/.test(dit), dit)
+  assert.match(await retrouver(sortie('convention - Alice.pdf')), /Donné à Alice[^]*exactement celui/)
+})
+
+test('un long scan se lit jusqu’au bout, et s’arrête quand on le demande ; un fichier changé après coup n’est pas dit intact', async () => {
+  const long = async (devant, nom) => { const l = await PDFDocument.create(); for (let i = 0; i < devant; i++) l.addPage([595, 842]).drawText(`Page ${i + 1}`, { x: 60, y: 700, size: 14 }); l.addPage((await l.copyPages(await PDFDocument.load(readFileSync(sortie('bail parc.pdf'))), [0]))[0]); writeFileSync(sortie(nom), await l.save()) }
+  await long(11, 'douze.pdf')
+  assert.match(await retrouver(sortie('douze.pdf')), /Donné à Agence du Lac[^]*marque imprimée le dit, page 12/)
+  await long(80, 'long.pdf')
+  await lancerRecherche(sortie('long.pdf'))
+  await c.quand('/page [2-9] sur 81/.test(document.querySelector("#co-trouves").innerText)', 60000)
+  await c.cliquer('[data-faire=arreter-recherche]')
+  await c.quand('/Arrêté, \\d+ pages? lues? sur 81/.test(document.querySelector("#co-trouves").innerText)', 20000)
+  // Ce qu'on ajoute à la fin d'un PDF peut remplacer ce qui s'affiche.
+  writeFileSync(sortie('suite.pdf'), Buffer.concat([readFileSync(sortie('bail signé.pdf')), Buffer.from('\n% et autre chose\n')]))
+  const dit = await retrouver(sortie('suite.pdf'))
+  assert.ok(/peut changer ce qui s’affiche/.test(dit) && !/intact/.test(dit), dit)
+  // Protégé après coup, un exemplaire garde sa référence cachée.
+  if (!spawnSync('qpdf', ['--version']).error) {
+    spawnSync('qpdf', ['--encrypt', '', 'proprio', '256', '--', sortie('relevé banque.pdf'), sortie('protégé.pdf')])
+    assert.match(await retrouver(sortie('protégé.pdf')), /Donné à Banque Exemple[^]*référence cachée/)
+  }
+})
+
+test('la fiche d’un exemplaire : une seule à la fois, et ce qui vient d’être tapé survit au verrouillage', async () => {
+  const ligne = (pour) => c.dans(`(() => { const b = [...document.querySelectorAll('#liste > .et-liste .et-ligne__texte')].find((x) => x.innerText.includes(${JSON.stringify(pour)})); b.click(); b.click() })()`)
+  await ligne('Banque Exemple')
+  await c.quand('document.querySelector(".co-document[open] [name=note]")')
+  assert.equal(await c.dans('document.querySelectorAll(".co-document").length'), 1)
+  await c.ecrire('.co-document [name=note]', 'Remis en main propre')
+  await c.ecrire('.co-document [name=pour]', 'Banque du Rhône')
+  await e.appeler('coffre.verrouiller')
+  await c.verrouille()
+  await c.ouvrir(phrase)
+  await c.quand('document.querySelector("#choix [data-id=exemplaires]")', 60000)
+  await c.cliquer('#choix [data-id=exemplaires]')
+  await c.quand('/Banque du Rhône[^]*Remis en main propre/.test(document.querySelector("#liste").innerText)')
   assert.deepEqual(e.erreurs, [])
 })
 
@@ -203,5 +305,35 @@ test('un courrier suivi : son PDF est rangé, puis le coffre, même verrouillé,
   await c.fermer()
   await c.quand('document.querySelector(".co-exemplaire[open]")')
   await c.cliquer('.co-exemplaire [data-faire=fermer]')
+
+  // Le courrier change après son PDF : l'un dirait un nom, l'autre un autre.
+  await e.appeler('documents.ecrire', doc.id, { titre: 'Atelier', donnees: courrier({ dst_org: 'Atelier des Pentes' }) })
+  await assert.rejects(e.appeler('coffre.exemplaire', doc.id), /a changé depuis son dernier PDF/)
+
+  // Deux courriers suivis pendant que le coffre est fermé : les deux attendent leur tour, même si on le referme entre-temps.
+  await e.appeler('coffre.verrouiller')
+  await c.verrouille()
+  for (const org of ['Première Maison', 'Seconde Maison']) {
+    const x = await e.appeler('documents.creer', 'courriers', { titre: org, donnees: courrier({ dst_org: org }) }), f = await e.ouvrant(() => e.appeler('documents.ouvrir', 'courriers', { id: x.id }))
+    await f.waitForSelector('#sheet *')
+    await f.check('#suivi')
+    await f.click('[data-faire=pdf]')
+    await f.waitForSelector('.et-message:has-text("vous attend dans le coffre")')
+    await f.uncheck('#suivi')
+    await f.close()
+  }
+  const propose = async (org) => { await c.quand('document.querySelector(".co-exemplaire[open]")', 60000); assert.equal(await c.dans('document.querySelector(".co-exemplaire [name=pour]").value'), org) }
+  await c.ouvrir(phrase)
+  await propose('Première Maison')
+  assert.match(await ecran('.co-exemplaire'), /Encore 1 document ensuite/)
+  await e.appeler('coffre.verrouiller')
+  await c.verrouille()
+  await c.ouvrir(phrase)
+  await propose('Première Maison')
+  await donner(null, 'première.pdf')
+  await propose('Seconde Maison')
+  await c.cliquer('.co-exemplaire [data-faire=fermer]')
+  await new Promise((ok) => { setTimeout(ok, 400) })
+  assert.equal(await c.dans('!!document.querySelector(".co-exemplaire")'), false)
   assert.deepEqual(e.erreurs, [])
 })

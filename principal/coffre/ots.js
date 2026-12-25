@@ -60,7 +60,7 @@ const marqueDe = (a) => (a.sorte === 'autre' ? a.marque : Object.keys(MARQUES).f
 const ecrireAttestation = (a) => Buffer.concat([Buffer.from([0]), Buffer.from(marqueDe(a), 'hex'), morceau(a.sorte === 'attente' ? morceau(Buffer.from(a.adresse, 'latin1')) : a.sorte === 'bloc' ? nombre(a.hauteur) : a.contenu)])
 const ordreAttestations = (a, b) => Buffer.compare(Buffer.from(marqueDe(a), 'hex'), Buffer.from(marqueDe(b), 'hex')) || (a.sorte === 'bloc' ? a.hauteur - b.hauteur : Buffer.compare(ecrireAttestation(a), ecrireAttestation(b)))
 const ordreSuites = (a, b) => a.code - b.code || Buffer.compare(a.plus ?? Buffer.alloc(0), b.plus ?? Buffer.alloc(0))
-/** Dans l'ordre de l'outil officiel : les mêmes octets que lui. Une branche sans rien au bout n'est pas écrite. */
+/** Les branches dans un ordre à nous : l'outil officiel les lit toutes, quel qu'il soit. Une branche sans rien au bout n'est pas écrite. */
 function ecrireNoeud(noeud) {
   const l = [...[...noeud.attestations].sort(ordreAttestations).map(ecrireAttestation),
     ...[...noeud.suites].sort(ordreSuites).map((s) => [s, ecrireNoeud(s.noeud)]).filter(([, b]) => b.length).map(([s, b]) => Buffer.concat([Buffer.from([s.code]), s.plus ? morceau(s.plus) : Buffer.alloc(0), b]))]

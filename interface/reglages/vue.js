@@ -29,7 +29,7 @@ export async function monter(vue) {
           ${infos.abimes.length > 0 && html`<div class="et-note et-note--appui" style="margin-top:var(--px-3)"><p><b>Des fichiers sont illisibles :</b></p>${infos.abimes.map((a) => html`<p>${a.message}</p>`)}</div>`}</section>
         <section style="margin-bottom:var(--px-10)"><h2 class="et-rubrique">Claude</h2><div id="claude"></div></section>
         <section style="margin-bottom:var(--px-10)"><h2 class="et-rubrique">Mises à jour</h2><div id="maj"><p class="ca-doux">Vérification…</p></div></section>
-        <section><h2 class="et-rubrique">À propos</h2><p>Établi ${infos.version}, sur Electron ${infos.electron}. Établi ne se connecte que pour demander sa dernière version, et vers les endroits où vous avez choisi de sauvegarder.</p>
+        <section><h2 class="et-rubrique">À propos</h2><p>Établi ${infos.version}, sur Electron ${infos.electron}. Établi ne se connecte que pour demander sa dernière version, vers les endroits où vous avez choisi de sauvegarder, et pour prouver la date d’un document si vous le demandez : une empreinte part alors, jamais le document.</p>
           <p style="margin-top:var(--px-3)"><button class="et-lien" type="button" data-faire="depot">Le code, sur GitHub</button></p></section>
       </div>
     </div>`)

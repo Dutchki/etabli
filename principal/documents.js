@@ -7,6 +7,7 @@
 import { mkdir, readdir, rename, stat } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { basename, join, relative } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { resume as resumeCV } from '../interface/outils/cv/resume.js'
 import { resume as resumePdf } from '../interface/outils/pdf/resume.js'
 import { HISTORIQUE, cheminLibre, dateApres, ecrireFichier, ecrireJSON, existe, horodatage, lireJSON, nomSur } from './dossier.js'
@@ -246,6 +247,12 @@ export class Bibliotheque {
     if (await existe(copie)) return copie
     if (await existe(actuel)) return actuel
     throw new Error('Ce PDF n’est plus dans le dossier.')
+  }
+
+  /** Le dernier PDF dit-il encore ce que dit le document ? Son contenu est gardé avec lui : on compare. */
+  async pdfAJour(id) {
+    const doc = await this.lire(id), e = doc.exports?.at(-1), fait = e && await lireJSON(this.dossier.chemin(`${e.copie}.json`)).catch(() => null)
+    return fait ? isDeepStrictEqual(fait, doc.donnees) : !!e && doc.modifie <= e.date
   }
 
   /** Ce qu'on peut reprendre, du plus récent au plus ancien : chaque PDF fait (`rang`), et autour de Claude (`copie`). */

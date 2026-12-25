@@ -241,7 +241,7 @@ export function* ordres(o) {
 }
 
 const contenu = (flux) => (flux instanceof PDFRawStream ? decodePDFRawStream(flux).decode() : flux.getUnencodedContents?.() ?? flux.getContents())
-function contenuPage(page) {
+export function contenuPage(page) {
   const c = page.node.Contents()
   if (!c) return new Uint8Array()
   const flux = c instanceof PDFArray ? Array.from({ length: c.size() }, (_, i) => c.lookup(i)).filter((x) => x instanceof PDFStream) : [c]

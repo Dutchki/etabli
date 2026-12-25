@@ -128,15 +128,18 @@ function lireCases(image, coins) {
 }
 
 const PISTES = 16, CALAGES = 4
+/** Une image faite pour cela a des milliers de carrés, et n'en finirait pas : passé ce temps, en millisecondes, on s'en tient à ce qu'on a vu. Une vraie page demande une à quatre secondes. */
+const ASSEZ = 20000
 /**
  * @param {{ g: Uint8Array | Uint8ClampedArray, l: number, h: number }} image  un octet par point, 0 noir, 255 blanc
  * @returns {{ note: number, coins: number[][], cases: Float32Array }[]}  les plus vraisemblables d'abord ; plusieurs calages d'un même endroit
  */
 export function trouver(image) {
-  const { g, l, h } = image, vues = [], pistes = [], petit = Math.min(l, h), une = (Math.max(l, h) * 5) / 297 / N // une case, si l'image est une page entière
+  const debut = performance.now(), { g, l, h } = image, vues = [], pistes = [], petit = Math.min(l, h), une = (Math.max(l, h) * 5) / 297 / N // une case, si l'image est une page entière
   for (const [rayon, plus] of [[petit / 60, 0], [petit / 25, 0], [petit / 25, une * 0.6], [petit / 25, une * 1.6]]) {
     const r = Math.round(plus), encre = separer(g, l, h, Math.max(rayon < petit / 40 ? 6 : 12, Math.round(rayon)))
     for (const b of taches(r ? epaissir(encre, l, h, r) : encre, l, h)) {
+      if (performance.now() - debut > ASSEZ) break
       const t = { x0: b.x0 + r, x1: b.x1 - r, y0: b.y0 + r, y1: b.y1 - r }, L = t.x1 - t.x0 + 1, H = t.y1 - t.y0 + 1, cote = Math.max(L, H), plein = b.n / ((L + 2 * r) * (H + 2 * r))
       if (Math.min(L, H) < 12 || cote > 600 || Math.min(L, H) < cote * 0.7 || plein < 0.2 || (plein > 0.95 && !r)) continue
       if (vues.some((v) => Math.abs(v.x0 - t.x0) + Math.abs(v.x1 - t.x1) + Math.abs(v.y0 - t.y0) + Math.abs(v.y1 - t.y1) < Math.max(2, cote * 0.06))) continue

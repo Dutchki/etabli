@@ -154,6 +154,13 @@ export function dessiner(page, toile, largeur, { reponses = false, ...plus } = {
   return page.render({ canvas: toile, viewport, annotationMode: reponses ? pdfjs.AnnotationMode.ENABLE_STORAGE : pdfjs.AnnotationMode.ENABLE_FORMS, ...plus })
 }
 
+/** Un morceau de page seulement, à `k` points d'image par point de page. `x`, `y`, `l`, `h` : où, sur la page telle qu'on la voit. */
+export function dessinerZone(page, toile, k, { x, y, l, h }) {
+  toile.width = Math.max(1, Math.round(l * k))
+  toile.height = Math.max(1, Math.round(h * k))
+  return page.render({ canvas: toile, viewport: page.getViewport({ scale: k, offsetX: -x * k, offsetY: -y * k }), annotationMode: pdfjs.AnnotationMode.ENABLE_STORAGE, intent: 'print' })
+}
+
 const LIENS = { externalLinkEnabled: false, addLinkAttributes() {}, getDestinationHash: () => '#', getAnchorUrl: () => '#', executeNamedAction() {}, executeSetOCGState() {}, goToDestination() {}, eventBus: null }
 
 /** Les champs du formulaire, à remplir sur la page même. `div` reçoit la couche ; rend le nombre de champs. */

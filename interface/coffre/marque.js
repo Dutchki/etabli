@@ -179,20 +179,51 @@ export const BLANC = 0.9 * MM
 
 // ---------- où la mettre ----------
 /**
- * Les endroits vides d'une page où elle peut aller, les meilleurs d'abord : un coin du bas, un coin du haut, puis le long des bords.
- * @param {{ g: Uint8Array, l: number, h: number }} image  la page en gris, à `k` points d'image par point de page
- * @returns {{ x: number, y: number, coin: string }[]}
+ * À partir d'où un point est de l'encre. Le papier d'un scan n'est jamais tout à fait blanc, ni uni : on prend sa clarté la plus
+ * répandue, et ce dont elle varie d'elle-même. @returns {{ encre: number, sombre: boolean }}  `sombre` : la marque s'y verrait mal
  */
-export function placesLibres({ g, l, h }, k) {
-  const L = l / k, H = h / k, s = new Uint32Array((l + 1) * (h + 1))
-  for (let y = 0; y < h; y++) { let t = 0; for (let x = 0; x < l; x++) { t += g[y * l + x] < 244 ? 1 : 0; s[(y + 1) * (l + 1) + x + 1] = s[y * (l + 1) + x + 1] + t } }
-  const vide = (x, y) => {
-    const [x0, y0, x1, y1] = [x - BLANC, y - BLANC, x + LARGEUR + BLANC, y + HAUTEUR + BLANC]
-    if (x0 < 0 || y0 < 0 || x1 > L || y1 > H) return false
+export function papier(g) {
+  const n = new Float64Array(260)
+  for (let i = 0; i < g.length; i += g.length > 3e5 ? 3 : 1) n[g[i] + 2]++
+  let clair = 255, plus = -1
+  for (let v = 128; v < 256; v++) { const t = n[v] + n[v + 1] + n[v + 2] + n[v + 3] + n[v + 4]; if (t >= plus) { plus = t; clair = v } }
+  let s = 0, q = 0
+  for (let v = Math.max(0, clair - 20); v <= Math.min(255, clair + 20); v++) { s += n[v + 2]; q += n[v + 2] * (v - clair) ** 2 }
+  return { encre: clair - Math.max(11, 4 * Math.sqrt(q / (s || 1))), sombre: clair < 190 }
+}
+/** Compte, en une lecture, les points plus sombres que `clair`. Rend de quoi dire combien il y en a dans un rectangle de la page ; Infinity s'il en déborde. */
+function compteur({ g, l, h }, k, clair) {
+  const s = new Uint32Array((l + 1) * (h + 1))
+  for (let y = 0; y < h; y++) { let t = 0; for (let x = 0; x < l; x++) { t += g[y * l + x] < clair ? 1 : 0; s[(y + 1) * (l + 1) + x + 1] = s[y * (l + 1) + x + 1] + t } }
+  return (x0, y0, x1, y1) => {
+    if (x0 < 0 || y0 < 0 || x1 > l / k || y1 > h / k) return Infinity
     const [a, b, c, d] = [Math.floor(x0 * k), Math.floor(y0 * k), Math.min(l, Math.ceil(x1 * k)), Math.min(h, Math.ceil(y1 * k))]
-    return s[d * (l + 1) + c] - s[b * (l + 1) + c] - s[d * (l + 1) + a] + s[b * (l + 1) + a] === 0
+    return s[d * (l + 1) + c] - s[b * (l + 1) + c] - s[d * (l + 1) + a] + s[b * (l + 1) + a]
   }
-  const r = [], essayer = (x, y, coin = '') => { if (vide(x, y)) r.push({ x, y, coin }) }
+}
+/** Le côté du repère où s'écrit la référence cachée (marquer.js), en points. */
+export const REPERE = 8
+/** Où l'écrire : un carré tout blanc, plus près du bord que la marque. Ce qu'on y dessine en blanc ne se voit pas. @returns {{ x: number, y: number } | null} */
+export function placeBlanche(image, k) {
+  const compter = compteur(image, k, 252), cote = REPERE + 2, m = 1.5 * MM, droite = image.l / k - cote, bas = image.h / k - cote, libre = ([x, y]) => !compter(x, y, x + cote, y + cote)
+  let la = [[m, bas - m], [droite - m, bas - m], [droite - m, m], [m, m]].find(libre)
+  for (let y = bas; y >= 0 && !la; y -= cote / 2) for (let x = 0; x <= droite && !la; x += cote / 2) if (libre([x, y])) la = [x, y]
+  return la ? { x: la[0] + 1, y: la[1] + 1 } : null
+}
+/**
+ * Les endroits d'une page où elle peut aller, les meilleurs d'abord : un coin du bas, un coin du haut, puis le long des bords. S'il
+ * n'y en a aucun de vide, celui où elle couvre le moins de choses, et `couvre` le dit.
+ * @param {{ g: Uint8Array, l: number, h: number }} image  la page en gris, à `k` points d'image par point de page
+ * @returns {{ x: number, y: number, coin: string, couvre: boolean, fond: boolean }[]}  `fond` : elle apporte son papier blanc
+ */
+export function placesLibres(image, k) {
+  const L = image.l / k, H = image.h / k, { encre, sombre } = papier(image.g), compter = compteur(image, k, encre)
+  /** Combien de points d'encre elle couvrirait. */
+  const dessous = (x, y) => compter(x - BLANC, y - BLANC, x + LARGEUR + BLANC, y + HAUTEUR + BLANC)
+  // Sur un scan, une poussière n'est pas de l'écriture : un point sur mille.
+  const poussiere = Math.floor((LARGEUR + 2 * BLANC) * (HAUTEUR + 2 * BLANC) * k * k / 1000), r = []
+  let moins = null
+  const essayer = (x, y, coin = '') => { const n = dessous(x, y); if (n <= poussiere) r.push({ x, y, coin, couvre: false, fond: sombre }); else if (n < (moins?.n ?? Infinity)) moins = { n, x, y, coin: '', couvre: true, fond: true } }
   // Neuf millimètres du bord : ce qu'une imprimante de bureau atteint toujours. Six, s'il le faut.
   for (const marge of [9 * MM, 6 * MM]) {
     const [bas, droite] = [H - marge - HAUTEUR, L - marge - LARGEUR], m = Math.round(marge)
@@ -205,13 +236,13 @@ export function placesLibres({ g, l, h }, k) {
     for (let y = H - marge - HAUTEUR; y >= marge && r.length < 1; y -= pas) { essayer(marge, y); essayer(L - marge - LARGEUR, y) }
   }
   for (let y = H - 6 * MM - HAUTEUR; y >= 6 * MM && r.length < 1; y -= pas) for (let x = 6 * MM; x <= L - 6 * MM - LARGEUR && r.length < 1; x += pas) essayer(x, y)
-  return r
+  return r.length ? r : moins ? [moins] : []
 }
-/** Au même endroit sur chaque page s'il y en a un de libre partout ; sinon, le meilleur de chacune ; sinon, en bas à gauche, sur un fond blanc. */
+/** Au même endroit sur chaque page s'il y en a un de libre partout ; sinon, le meilleur de chacune ; sur une page minuscule, au milieu du bas, au plus près. */
 export function placer(parPage) {
   const commun = parPage[0]?.libres.find(({ coin }) => coin && parPage.every((p) => p.libres.some((x) => x.coin === coin)))?.coin
   return parPage.map(({ libres, l, h }) => {
     const p = commun ? libres.find((x) => x.coin === commun) : libres[0]
-    return p ? { x: p.x, y: p.y, fond: false } : { x: Math.min(9 * MM, Math.max(0, (l - LARGEUR) / 2)), y: Math.max(0, h - 9 * MM - HAUTEUR), fond: true }
+    return p ? { x: p.x, y: p.y, fond: p.fond, couvre: p.couvre } : { x: Math.max(0, (l - LARGEUR) / 2), y: Math.max(0, h - 6 * MM - HAUTEUR), fond: true, couvre: true }
   })
 }

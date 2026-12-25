@@ -4,7 +4,8 @@
 export async function coffreDe(e) {
   await e.appeler('coffre.ouvrir')
   const dans = (code, cadre = false) => e.app.evaluate(async ({ BrowserWindow }, [code, cadre]) => {
-    const { mainFrame } = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith('etabli://coffre')).webContents
+    // Une autre fenêtre se ferme peut-être à cet instant.
+    const { mainFrame } = BrowserWindow.getAllWindows().find((w) => w.webContents && !w.webContents.isDestroyed() && w.webContents.getURL().startsWith('etabli://coffre')).webContents
     // Une page tuée pendant qu'on l'interroge ne répond jamais : on n'attend pas toujours.
     return Promise.race([(cadre ? mainFrame.frames.at(-1) : mainFrame).executeJavaScript(code, true), new Promise((_ok, ko) => { setTimeout(() => ko(new Error('la fenêtre du coffre ne répond pas')), 4000) })])
   }, [code, cadre])

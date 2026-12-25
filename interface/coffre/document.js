@@ -1,17 +1,14 @@
 // Un document ouvert : à gauche la visionneuse (ou le texte d'une note), à droite sa fiche et ce qu'on peut en faire.
 
 import { confirmer, message, tenter } from '../commun/dialogue.js'
-import { $, attendre, boutons, html, poser } from '../commun/html.js'
+import { $, boutons, html, poser } from '../commun/html.js'
 import { nomsDe } from '../commun/dossiers.js'
 import { direPreuve, faireExemplaire, prouver, sortirPreuve } from './exemplaires.js'
+import { tenir, uneSeule } from './fiche.js'
 import { GENRES, deviner, genreDuDossier, titreDuGenre } from './genres.js'
 import { demander, gardien, le, poids, visionneuse } from './liens.js'
 
 const VISIBLES = /^(application\/pdf|image\/(jpeg|png|webp|gif|bmp|avif))$/
-
-let enSuspens = null, enOuverture = false
-/** Avant un verrouillage : ce qui est tapé et pas encore rangé, texte ou fiche, l'est. */
-export const enregistrerTout = async () => enSuspens?.()
 
 /**
  * Un texte à modifier, et de quoi le rendre tel quel : ses fins de ligne, sa marque de début. Ce qui ne reviendrait pas à
@@ -26,13 +23,7 @@ export function lireTexte(octets) {
   return { texte: seul, rendre: (x) => new TextEncoder().encode(crlf ? x.replaceAll('\n', '\r\n') : x) }
 }
 
-/** Un seul à la fois : un double clic n'ouvre pas deux fenêtres, dont l'une remettrait ce que l'autre vient de changer. */
-export async function ouvrirDocument(...demande) {
-  if (enOuverture || enSuspens) return
-  enOuverture = true
-  try { await montrer(...demande) } finally { enOuverture = false }
-}
-async function montrer(id, { docs, rafraichir }) {
+export const ouvrirDocument = uneSeule(async (id, { docs, rafraichir }) => {
   const doc = (await gardien('lister', {})).find((x) => x.id === id)
   if (!doc) throw new Error('Ce document n’est plus dans le coffre.')
   const note = doc.type === 'text/plain' && doc.taille < 1024 * 1024
@@ -58,13 +49,22 @@ async function montrer(id, { docs, rafraichir }) {
           ${octets && VISIBLES.test(doc.type) && html`<button class="et-lien" type="button" data-faire="exemplaire">En faire un exemplaire pour quelqu’un</button>`}
           <button class="et-lien" type="button" data-faire="sortir">Sortir l’original</button>
           ${!note && html`<button class="et-lien" type="button" data-faire="ailleurs">Ouvrir dans une autre application</button>`}
-          ${doc.preuve ? html`<button class="et-lien" type="button" data-faire="preuve">Enregistrer la preuve de date</button>` : html`<button class="et-lien" type="button" data-faire="prouver">Prouver sa date</button>`}
+          <span id="co-preuve"></span>
           <button class="et-lien et-lien--doux" type="button" data-faire="jeter">Mettre à la corbeille du coffre</button></div></form></div>`)
   document.body.append(d)
   const f = $('form', d), zone = $('#co-vue', d), dit = $('.co-etat', d)
-  let v = null, rendre = null, texte = 0, fiche = 0, dernier = false // `texte`, `fiche` : combien de frappes n'y sont pas encore rangées
-  /** Le reste d'Établi sait s'il reste quelque chose à ranger, sans savoir quoi : il le dira si un verrouillage l'a perdu. */
-  const signaler = () => { const reste = !!(texte || fiche); if (reste !== dernier) demander('reste', dernier = reste).catch(() => {}) }
+  let v = null, rendre = null
+  const { change, bientot, garder, fermer } = tenir(d, {
+    dit,
+    enregistrer: async (quoi) => {
+      const c = Object.fromEntries(new FormData(f))
+      if (!c.nom.trim()) c.nom = doc.nom
+      const r = quoi.has('texte') ? await gardien('remplacer', id, rendre($('textarea', zone).value), c) : await gardien('modifier', id, c)
+      doc.nom = c.nom
+      if (r.gardee) { doc.preuve = null; message(`La preuve de date ne vaut que pour la version d’avant : elle reste à côté, sous le nom « ${r.gardee} ».`); montrerPreuve() }
+      await rafraichir()
+    },
+  })
 
   // ---------- à gauche ----------
   if (souci) poser(zone, html`<div class="co-vue__rien"><p>${souci}</p></div>`)
@@ -75,7 +75,7 @@ async function montrer(id, { docs, rafraichir }) {
     t.autocomplete = 'off' // sinon Chromium en garde une copie, pour la remettre après un rechargement
     t.setAttribute('aria-label', 'Le texte')
     if (lu.fige) { t.readOnly = true; dit.textContent = lu.fige } else rendre = lu.rendre
-    t.addEventListener('input', () => { texte++; signaler(); dit.textContent = 'Pas encore enregistré' })
+    t.addEventListener('input', () => { change('texte'); dit.textContent = 'Pas encore enregistré' })
     zone.append(t)
   } else if (octets) {
     v = visionneuse(zone)
@@ -84,44 +84,18 @@ async function montrer(id, { docs, rafraichir }) {
   } else poser(zone, html`<div class="co-vue__rien"><p>${VISIBLES.test(doc.type) ? 'Ce document est trop gros pour être montré ici.' : 'Établi ne montre pas ce genre de fichier.'}</p><p>« Ouvrir dans une autre application » en fait une copie en lecture seule, en mémoire vive, qui disparaît au verrouillage.</p></div>`)
 
   // ---------- à droite ----------
-  // Un enregistrement à la fois. Ce qui est tapé pendant l'un part dans le suivant ; ce qui a échoué reste à ranger.
-  let suite = Promise.resolve()
-  const garder = () => (suite = suite.catch(() => {}).then(async () => {
-    const [t, g] = [texte, fiche], c = Object.fromEntries(new FormData(f))
-    if (!t && !g) return
-    if (!c.nom.trim()) c.nom = doc.nom
-    if (t) await gardien('remplacer', id, rendre($('textarea', zone).value), c)
-    else await gardien('modifier', id, c)
-    if (texte === t) texte = 0
-    if (fiche === g) fiche = 0
-    signaler()
-    doc.nom = c.nom
-    dit.textContent = texte || fiche ? 'Pas encore enregistré' : 'Enregistré'
-    await rafraichir()
-  }))
-  const bientot = attendre(tenter(garder), 700)
   f.addEventListener('input', (e) => {
     // Ce qui était dans « Identité » reste une pièce d'identité quand on le range ailleurs.
     if (e.target.name === 'dossier' && !f.genre.value) f.genre.value = genreDuDossier(doc.dossier)
-    fiche++
-    signaler()
+    change('fiche')
     dit.textContent = 'Enregistrement…'
     bientot()
   })
-  f.addEventListener('submit', (e) => { e.preventDefault(); bientot.annuler(); tenter(garder)() })
+  f.addEventListener('submit', (e) => { e.preventDefault(); tenter(garder)() })
   // Une note s'enregistre quand on la quitte : une version, pas une par lettre.
-  $('textarea', zone)?.addEventListener('blur', () => { if (texte) tenter(garder)() })
-  enSuspens = garder
-  /** Tout est rangé d'abord : si le disque refuse, la fenêtre reste, avec ce qu'on y a tapé. */
-  const fermer = async () => {
-    bientot.annuler()
-    try { await garder() } catch (e) {
-      if (!await confirmer({ titre: 'Fermer sans enregistrer', texte: [e.message, 'Ce que vous venez de taper serait perdu.'], oui: 'Fermer quand même', danger: true })) return
-      texte = fiche = 0
-      signaler()
-    }
-    d.close()
-  }
+  $('textarea', zone)?.addEventListener('blur', () => tenter(garder)())
+  const montrerPreuve = () => poser($('#co-preuve', d), doc.preuve ? html`<button class="et-lien" type="button" data-faire="preuve">Enregistrer la preuve de date</button>` : html`<button class="et-lien" type="button" data-faire="prouver">Prouver sa date</button>`)
+  montrerPreuve()
 
   /** À qui on en a donné un exemplaire, sous le document lui-même. */
   const donnes = async () => {
@@ -150,10 +124,7 @@ async function montrer(id, { docs, rafraichir }) {
       await rafraichir()
     }),
   })
-  d.addEventListener('click', (e) => { if (e.target === d) fermer() })
-  d.addEventListener('cancel', (e) => { e.preventDefault(); fermer() })
-  // Fermée autrement (deux fois Échap d'affilée) : ce qui restait à ranger l'est quand même.
   donnes().catch(() => {})
-  d.addEventListener('close', () => { enSuspens = null; bientot.annuler(); garder().catch((e) => message(e.message)); v?.retirer(); d.remove() })
+  d.addEventListener('close', () => v?.retirer())
   d.showModal()
-}
+})

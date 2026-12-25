@@ -3,8 +3,9 @@
 import { confirmer, message, saisir, tenter } from '../commun/dialogue.js'
 import { connu, glisser, nomsDe, parDossier, replier, sections } from '../commun/dossiers.js'
 import { $, $$, attendre, boutons, html, pluriel, poser } from '../commun/html.js'
-import { enregistrerTout, ouvrirDocument } from './document.js'
-import { chercherChiffres, faireExemplaire, ouvrirExemplaire, registre, retrouver } from './exemplaires.js'
+import { ouvrirDocument } from './document.js'
+import { arreterRecherche, chercherChiffres, faireExemplaire, ouvrirExemplaire, registre, retrouver } from './exemplaires.js'
+import { enregistrerTout } from './fiche.js'
 import { GENRES, titreDuGenre } from './genres.js'
 import { demander, gardien, le, poids, visionneuse } from './liens.js'
 import { MONTRER, QUATRE, champ, retapee, tirage } from './phrase.js'
@@ -125,15 +126,14 @@ async function bureau() {
   lireLesTextes()
   await proposition()
 }
-/** Un document d'Établi, dont le reste de l'application propose de faire un exemplaire : il a attendu que le coffre soit ouvert. */
-let propose = null
+/**
+ * Les documents dont le reste d'Établi propose de faire un exemplaire : ils attendent que le coffre soit ouvert, puis la fin de
+ * ce qui y est ouvert. Chacun n'est oublié qu'une fois sa fenêtre fermée, exemplaire fait ou non.
+ */
 const proposition = tenter(async () => {
-  propose = await demander('proposition') ?? propose
-  if (!propose || !etat || $('dialog[open]')) return // elle attendra la fin de ce qui est ouvert
-  const p = propose
-  propose = null
-  const { octets, type, nom } = await gardien('lireDehors', p.chemin)
-  await faireExemplaire({ nom, type, octets, pour: p.pour }, { rafraichir })
+  if (!etat || $('dialog[open]')) return
+  const p = await demander('proposition')
+  if (p) await faireExemplaire({ ...p, type: 'application/pdf' }, { rafraichir, fini: () => demander('propositionVue', p.id).catch(() => {}) })
 })
 export async function rafraichir() {
   if (!$('#liste')) return
@@ -254,8 +254,9 @@ boutons(document.body, {
   securite: tenter(() => securite({ infos, etat, rafraichir })),
   montrer: (b) => { choix = b.dataset.id; tenter(rafraichir)() },
   'ouvrir-exemplaire': tenter((b) => ouvrirExemplaire(idDe(b), { rafraichir })),
-  'exemplaire-dehors': tenter(async () => { const c = await demander('choisirUn', 'Le document dont faire un exemplaire'); if (c) await faireExemplaire(await gardien('lireDehors', c), { rafraichir }) }),
+  'exemplaire-dehors': tenter(async () => { const c = await demander('choisirUn', 'Le document dont faire un exemplaire'); if (c) await faireExemplaire({ ...await gardien('lireDehors', c), chemin: c }, { rafraichir }) }),
   retrouver: tenter(async () => { const c = await demander('choisirUn', 'Le document retrouvé'); if (c) await retrouver($('#liste'), [c]) }),
+  'arreter-recherche': arreterRecherche,
   'ajouter-ici': tenter(async (b) => { const ici = b.closest('.et-dossier').dataset.dossier; await ajouter(await demander('choisir'), ici) }),
   renommer: tenter(async (b) => {
     const avant = b.closest('.et-dossier').dataset.dossier, noms = nomsDe(docs).filter((n) => n !== avant)
@@ -292,7 +293,7 @@ addEventListener('drop', tenter(async (e) => {
 window.coffre.surMessage((t) => message(t))
 window.coffre.surEvenement((quoi) => { if (quoi === 'preuves' && etat) tenter(rafraichir)() })
 window.coffre.surProposition(() => proposition())
-document.addEventListener('close', () => { if (propose) setTimeout(proposition) }, true)
+document.addEventListener('close', () => setTimeout(proposition), true)
 addEventListener('input', (e) => { if (e.target.id === 'co-tape') bientotChiffres() })
 window.coffre.avant(() => enregistrerTout().catch((e) => message(e.message)))
 

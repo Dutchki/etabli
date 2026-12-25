@@ -43,13 +43,20 @@ export function visionneuse(ou, { cache = false } = {}) {
   c.src = `${adresse}/coffre/visionneuse.html`
   ou.append(c)
   return {
-    /** Envoie une demande, et attend l'une des réponses nommées. */
-    demander: async (message, reponse, avance = () => {}) => {
+    /**
+     * Envoie une demande, et attend la réponse nommée. `patience` : ce qu'on laisse passer sans aucune nouvelle, un document
+     * piégé ou démesuré n'en donnant plus jamais. `actif` : la personne attend ce travail ; le coffre ne se verrouille pas
+     * au milieu d'un long scan.
+     */
+    demander: async (message, reponse, avance = () => {}, { patience = 0, actif = false } = {}) => {
       await prete
       return new Promise((ok, ko) => {
-        ecoutes.set(reponse, ok)
-        ecoutes.set('erreur', (d) => ko(new Error(d.texte)))
-        ecoutes.set('avance', (d) => avance(d.texte))
+        let minuteur
+        const veiller = () => { if (actif) demander('activite').catch(() => {}); clearTimeout(minuteur); if (patience) minuteur = setTimeout(() => ko(new Error('Ce document ne répond plus : il est peut-être abîmé, ou trop lourd pour être lu ici.')), patience) }
+        ecoutes.set(reponse, (d) => { clearTimeout(minuteur); ok(d) })
+        ecoutes.set('erreur', (d) => { clearTimeout(minuteur); ko(new Error(d.texte)) })
+        ecoutes.set('avance', (d) => { veiller(); avance(d.texte) })
+        veiller()
         c.contentWindow.postMessage(message, adresse)
       })
     },
