@@ -56,7 +56,7 @@ async function numeriser(nom, photos, devant) {
   const l = await PDFDocument.create()
   for (let i = 0; i < devant; i++) l.addPage([595, 842]).drawText(`Page ${i + 1}`, { x: 60, y: 700, size: 14 })
   const images = new Map()
-  for (const photo of [photos].flat()) { if (!images.has(photo)) images.set(photo, await l.embedJpg(readFileSync(sortie(photo)))); l.addPage([595, 842]).drawImage(images.get(photo), { x: 0, y: 0, width: 595, height: 842 }) }
+  for (const photo of [photos].flat()) { if (!images.has(photo)) images.set(photo, await l.embedJpg(new Uint8Array(readFileSync(sortie(photo))))); l.addPage([595, 842]).drawImage(images.get(photo), { x: 0, y: 0, width: 595, height: 842 }) }
   writeFileSync(sortie(nom), await l.save())
 }
 /** Répond oui à la question du dessus. */

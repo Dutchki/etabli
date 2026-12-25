@@ -113,6 +113,11 @@ const actions = {
   },
 }
 const LONGUES = new Set(['verifier', 'renouveler'])
+/**
+ * D'un programme à l'autre, des octets partent avec tout le bloc de mémoire où ils sont : Node range les petits à plusieurs dans le
+ * même. Ceux d'un document ont donc le leur, sans rien autour.
+ */
+const seuls = (v) => (v?.octets?.buffer && v.octets.byteLength !== v.octets.buffer.byteLength ? { ...v, octets: new Uint8Array(v.octets) } : v)
 
 function brancher(port) {
   dehors = port
@@ -122,7 +127,7 @@ function brancher(port) {
       if (!Object.hasOwn(actions, action)) throw new Error('Action inconnue.')
       await pret
       const dire = (etape) => { parent.postMessage('occupe'); port.postMessage({ id, etape }) }
-      port.postMessage({ id, valeur: await actions[action](...donnees, ...(LONGUES.has(action) ? [dire] : [])) })
+      port.postMessage({ id, valeur: seuls(await actions[action](...donnees, ...(LONGUES.has(action) ? [dire] : []))) })
     } catch (e) {
       port.postMessage({ id, erreur: e?.message ?? String(e), code: e?.code ?? null })
     } finally { clearInterval(vivant) }

@@ -228,6 +228,15 @@ test('rien d’autre qu’elle ne parle au coffre : ni l’accueil, ni une page,
   assert.ok(p.fenetre.every((x) => !p.reste.includes(x)))
   for (const x of p.fenetre) assert.match(readFileSync(`/proc/${x}/limits`, 'utf8'), /Max core file size\s+0\s+0/)
   await c.fermer()
+  // Des octets voyagent avec tout le bloc de mémoire où ils sont : aucun document n'emmène ce que le gardien avait à côté.
+  const d = dossierJetable('blocs'), petits = [0, 5, 3000, 30000].map((n) => { const f = join(d, `${n}.txt`); writeFileSync(f, 'a'.repeat(n)); return f })
+  const blocs = await c.dans(`(async () => {
+    const l = [], de = async (action, x) => { const { octets } = (await window.coffre.gardien(action, [x])).valeur; l.push([octets.byteLength, octets.buffer.byteLength]) }
+    for (const x of ${JSON.stringify(petits)}) await de('lireDehors', x)
+    for (const x of (await window.coffre.gardien('lister', [{}])).valeur.slice(0, 5)) await de('lire', x.id)
+    return l
+  })()`)
+  assert.ok(blocs.length > 5 && blocs.every(([sien, bloc]) => sien === bloc), JSON.stringify(blocs))
 
   // Le connecteur de Claude ne connaît pas le coffre, et n'en lit rien.
   const { CONSIGNES, outils } = await import('../../connecteur/outils.js')
