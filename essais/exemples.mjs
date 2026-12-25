@@ -85,6 +85,7 @@ export async function formulaire({ demander = false } = {}) {
 /** Des pages d'une taille reconnaissable, avec un texte. */
 export async function pages(textes, format = [595.28, 841.89]) {
   const doc = await PDFDocument.create()
+  for (const quand of ['setCreationDate', 'setModificationDate']) doc[quand](new Date(1.8e12)) // le même texte, le même fichier, même une seconde plus tard
   for (const t of textes) doc.addPage(format).drawText(t, { x: 60, y: format[1] - 80, ...T(16) })
   return Buffer.from(await doc.save())
 }
