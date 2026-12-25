@@ -7,7 +7,7 @@ import { demander, gardien, le, poids, visionneuse } from './liens.js'
 const DOSSIERS = ['Identité', 'Travail', 'Études', 'Logement', 'Banque et impôts', 'Santé', 'Véhicule', 'Famille', 'Codes']
 const VISIBLES = /^(application\/pdf|image\/(jpeg|png|webp|gif|bmp|avif))$/
 
-let enSuspens = null
+let enSuspens = null, enOuverture = false
 /** Avant un verrouillage : ce qui est tapé et pas encore rangé, texte ou fiche, l'est. */
 export const enregistrerTout = async () => enSuspens?.()
 
@@ -24,7 +24,13 @@ export function lireTexte(octets) {
   return { texte: seul, rendre: (x) => new TextEncoder().encode(crlf ? x.replaceAll('\n', '\r\n') : x) }
 }
 
-export async function ouvrirDocument(id, { docs, rafraichir }) {
+/** Un seul à la fois : un double clic n'ouvre pas deux fenêtres, dont l'une remettrait ce que l'autre vient de changer. */
+export async function ouvrirDocument(...demande) {
+  if (enOuverture || enSuspens) return
+  enOuverture = true
+  try { await montrer(...demande) } finally { enOuverture = false }
+}
+async function montrer(id, { docs, rafraichir }) {
   const doc = (await gardien('lister', {})).find((x) => x.id === id)
   if (!doc) throw new Error('Ce document n’est plus dans le coffre.')
   const note = doc.type === 'text/plain' && doc.taille < 1024 * 1024
@@ -50,7 +56,9 @@ export async function ouvrirDocument(id, { docs, rafraichir }) {
           <button class="et-lien et-lien--doux" type="button" data-faire="jeter">Mettre à la corbeille du coffre</button></div></form></div>`)
   document.body.append(d)
   const f = $('form', d), zone = $('#co-vue', d), dit = $('.co-etat', d)
-  let v = null, rendre = null, texte = 0, fiche = 0 // `texte`, `fiche` : combien de frappes n'y sont pas encore rangées
+  let v = null, rendre = null, texte = 0, fiche = 0, dernier = false // `texte`, `fiche` : combien de frappes n'y sont pas encore rangées
+  /** Le reste d'Établi sait s'il reste quelque chose à ranger, sans savoir quoi : il le dira si un verrouillage l'a perdu. */
+  const signaler = () => { const reste = !!(texte || fiche); if (reste !== dernier) demander('reste', dernier = reste).catch(() => {}) }
 
   // ---------- à gauche ----------
   if (souci) poser(zone, html`<div class="co-vue__rien"><p>${souci}</p></div>`)
@@ -61,7 +69,7 @@ export async function ouvrirDocument(id, { docs, rafraichir }) {
     t.autocomplete = 'off' // sinon Chromium en garde une copie, pour la remettre après un rechargement
     t.setAttribute('aria-label', 'Le texte')
     if (lu.fige) { t.readOnly = true; dit.textContent = lu.fige } else rendre = lu.rendre
-    t.addEventListener('input', () => { texte++; dit.textContent = 'Pas encore enregistré' })
+    t.addEventListener('input', () => { texte++; signaler(); dit.textContent = 'Pas encore enregistré' })
     zone.append(t)
   } else if (octets) {
     v = visionneuse(zone)
@@ -80,12 +88,13 @@ export async function ouvrirDocument(id, { docs, rafraichir }) {
     else await gardien('modifier', id, c)
     if (texte === t) texte = 0
     if (fiche === g) fiche = 0
+    signaler()
     doc.nom = c.nom
-    dit.textContent = 'Enregistré'
+    dit.textContent = texte || fiche ? 'Pas encore enregistré' : 'Enregistré'
     await rafraichir()
   }))
   const bientot = attendre(tenter(garder), 700)
-  f.addEventListener('input', () => { fiche++; dit.textContent = 'Enregistrement…'; bientot() })
+  f.addEventListener('input', () => { fiche++; signaler(); dit.textContent = 'Enregistrement…'; bientot() })
   f.addEventListener('submit', (e) => { e.preventDefault(); bientot.annuler(); tenter(garder)() })
   // Une note s'enregistre quand on la quitte : une version, pas une par lettre.
   $('textarea', zone)?.addEventListener('blur', () => { if (texte) tenter(garder)() })
@@ -96,6 +105,7 @@ export async function ouvrirDocument(id, { docs, rafraichir }) {
     try { await garder() } catch (e) {
       if (!await confirmer({ titre: 'Fermer sans enregistrer', texte: [e.message, 'Ce que vous venez de taper serait perdu.'], oui: 'Fermer quand même', danger: true })) return
       texte = fiche = 0
+      signaler()
     }
     d.close()
   }

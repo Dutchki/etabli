@@ -51,6 +51,12 @@ function chacunSonTour(chemin, action) {
   return apres
 }
 
+/** Le nom d'un fichier est dans son dossier : tant que celui-ci n'est pas sur le disque, une coupure de courant peut rendre l'ancien. */
+export async function ancrer(dossier) {
+  const d = await open(dossier, 'r').catch(() => null)
+  try { await d?.sync() } catch { /* un disque qui ne sait pas le faire */ } finally { await d?.close() }
+}
+
 /** Écrit à côté, puis remplace d'un coup : une coupure ne laisse jamais un fichier à moitié écrit. */
 export function ecrireFichier(chemin, contenu) {
   return chacunSonTour(chemin, async () => {
@@ -65,6 +71,7 @@ export function ecrireFichier(chemin, contenu) {
         await f.close()
       }
       await rename(provisoire, chemin)
+      await ancrer(dirname(chemin))
     } catch (e) {
       await rm(provisoire, { force: true }).catch(() => {}) // un disque plein ne garde pas un bout de fichier
       throw e

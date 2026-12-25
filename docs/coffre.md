@@ -10,7 +10,8 @@ Coffre/
   cle.age               24 mots, chiffrés par votre phrase
   index.age             la liste des documents, chiffrée par les 24 mots
   documents/….age       un fichier par document, sous un nom au hasard, chiffré par les 24 mots
-  .anciens/             les vingt dernières listes, chiffrées de même
+  .anciens/             les vingt dernières listes, chiffrées de même ; et une clé d'avant, si la feuille
+                        de secours a rouvert un coffre dont elle n'ouvre pas tous les fichiers
 ```
 
 - **Le format est [age](https://age-encryption.org/v1)**, écrit par [la bibliothèque de son auteur](https://github.com/FiloSottile/typage) : ChaCha20-Poly1305 pour le contenu, scrypt pour la phrase. L'outil `age` de n'importe quelle distribution l'ouvre.
@@ -18,10 +19,12 @@ Coffre/
 - **Les 24 mots** : une clé de 256 bits tirée au hasard, écrite comme dans [BIP-39](https://github.com/bitcoin/bips/blob/master/bip-0039.mediawiki), sans accents. Changer la phrase ne rechiffre que `cle.age`.
 - **Aucune clé publique** : rien, dans ce format, n'est à la portée d'un ordinateur quantique. Et comme il faut la clé pour écrire, personne ne peut fabriquer un faux document.
 - **Les tailles sont arrondies** ([Padmé](https://petsymposium.org/popets/2019/popets-2019-0056.pdf), 16 Ko au moins) : elles ne disent que l'ordre de grandeur. Les noms, les dossiers, les notes et les dates d'expiration sont dans les fichiers chiffrés.
-- **Ce que le dossier laisse voir** : combien il y a de documents, leur ordre de grandeur, et quand chacun y est entré (la date de son fichier).
+- **Ce que le dossier laisse voir** : combien il y a de documents, leur ordre de grandeur, quand chacun y est entré (la date de son fichier), combien de fois la liste a changé (les noms de `.anciens`), et quand la phrase a changé (la date de `cle.age`).
+- **Un fichier posé là à la main n'est pas chiffré.** La fenêtre du coffre le dit. Établi ne l'efface jamais, même en changeant la clé.
 - **Un document n'est dit rangé qu'une fois relu** sur le disque et comparé. Ce qui change le coffre attend son tour : un ajout ne croise jamais un changement de clé.
 - **La liste porte l'empreinte (SHA-256) de chaque document** et un numéro qui augmente. Un document abîmé ou échangé se voit.
-- **Un coffre remis à la place du bon se voit aussi.** Établi retient, hors du coffre, une marque de sa clé, son dernier numéro et le nombre de ses documents. Si l'un ne va plus, il le dit à chaque ouverture, jusqu'à ce que vous répondiez que c'est voulu. Si c'est la clé, rien ne s'y range en attendant.
+- **Un coffre remis à la place du bon se voit aussi.** Établi retient, hors du coffre (`~/.config/etabli/coffre.json`), une marque de sa clé, son dernier numéro, et une trace de chaque document : des empreintes que la clé seule sait faire, et qui ne disent rien. Un autre coffre, un plus vieux, un document retiré : il le dit à chaque ouverture, jusqu'à ce que vous répondiez que c'est voulu. Si c'est la clé, rien ne s'y range en attendant, pas même une note.
+- **La corbeille du coffre** garde un document trente jours ; trente de plus quand le coffre revient d'une sauvegarde ou arrive sur un autre ordinateur.
 
 ## Où est la clé quand il est ouvert
 
@@ -29,12 +32,13 @@ Coffre/
 - **Verrouiller, c'est tuer ce programme** et ceux qui dessinent la fenêtre : le système reprend leur mémoire. S'ils plantent, le système n'a rien à en écrire sur le disque.
 - **Chaque document s'ouvre dans un cadre à lui**, à une adresse tirée au hasard, dans un autre programme. Il n'a aucun lien avec la clé, la liste, ni les autres documents : un PDF piégé n'y trouverait que lui-même.
 - **La fenêtre et ces cadres n'ont pas de réseau** : ni demande, ni liaison directe (WebRTC), ni recherche de nom. Vérifié avec un faux serveur de noms et un faux correspondant : rien ne leur est parvenu.
-- **Il se verrouille** après cinq minutes sans activité (réglable), quand l'écran se verrouille, quand l'ordinateur se met en veille, et quand la fenêtre se ferme ; même pendant une ouverture. La veille attend que ce soit fait (cinq secondes au plus).
+- **Il se verrouille** après cinq minutes sans activité (réglable), quand l'écran se verrouille, quand l'ordinateur se met en veille, et quand la fenêtre se ferme ; même pendant une ouverture. La veille attend que ce soit fait (cinq secondes au plus). Ce qui vient d'être tapé est enregistré d'abord ; si le disque le refuse, la fenêtre le dit.
 - **Le connecteur de Claude ne connaît pas le coffre**, et les pages ajoutées ne peuvent pas lui parler.
 
 ## Changer la phrase, ou la clé
 
 - **Changer la phrase** suffit si vous voulez seulement une autre phrase. Les vieilles copies du coffre s'ouvrent encore avec l'ancienne, et donnent les 24 mots, qui n'ont pas changé.
+- **Retaper les 24 mots** quand la phrase est perdue demande une phrase neuve. Une feuille d'avant un changement de clé est refusée : elle prendrait la place de la bonne.
 - **Changer la clé** rechiffre tout avec d'autres mots. C'est ce qu'il faut si la feuille de secours est perdue, ou si quelqu'un a pu voir la phrase : dans ce cas, prenez aussi la nouvelle phrase proposée. Le nouveau coffre se prépare à côté, il est relu en entier, puis il prend la place de l'ancien d'un coup. Les sauvegardes d'avant, elles, gardent l'ancienne clé.
 
 ## Ce qu'il ne protège pas

@@ -20,7 +20,7 @@ concurrency:
 jobs:
   essais:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     outputs:
       pages: ${{ steps.pages.outcome }}
     steps:
@@ -37,6 +37,7 @@ jobs:
       - name: Installer ce qu'emploient les essais
         run: sudo apt-get update -q && sudo apt-get install -y age openssh-server rclone restic
       - name: Essais du code
+        timeout-minutes: 15
         run: npm test
 
       - name: Fabriquer le site et le paquet
@@ -57,6 +58,7 @@ jobs:
           etabli --version
 
       - name: Conduire l’application installée, comme une personne
+        timeout-minutes: 30
         env:
           ETABLI_BINAIRE: /usr/bin/etabli
         run: |

@@ -4,11 +4,13 @@ La version d'un paquet est la date de son dernier commit (UTC), par exemple `202
 
 ## 25 décembre 2026, le coffre et les sauvegardes, relus et durcis
 
-Deux relectures ont cherché à les prendre en défaut. Ce qu'elles ont trouvé est corrigé, et chaque cas a son essai.
+Deux relectures ont cherché à les prendre en défaut, deux fois chacune. Ce qu'elles ont trouvé est corrigé, et chaque cas a son essai. Le coffre a été coupé net avant chacune des 387 écritures de ses onze opérations, puis avec un disque plein, puis avec un disque qui lâche : rien ne s'est perdu.
 
 - **Coffre** : un document ajouté pendant un changement de clé ne se perd plus ; un document n'est dit rangé qu'une fois relu ; remettre l'original d'un document abîmé le répare.
 - **Coffre** : changer la clé propose aussi une autre phrase, sans quoi l'ancienne ouvrait encore. La phrase est toujours tirée au hasard.
-- **Coffre** : il se verrouille même pendant une ouverture, et la veille attend que ce soit fait. Un coffre remplacé par un autre, ou dont il manque des documents, se voit.
+- **Coffre** : il se verrouille même pendant une ouverture, et la veille attend que ce soit fait. Un coffre remplacé par un autre, ou dont il manque un document, se voit.
+- **Coffre** : un fichier posé à la main dans son dossier est signalé, parce qu'il n'y est pas chiffré, et n'est jamais effacé. Une feuille de secours d'avant un changement de clé ne prend plus la place de la bonne.
+- **Coffre** : un document manquant ou abîmé se reprend par « Un coffre d'avant ».
 - **Coffre** : chaque document s'ouvre dans son propre cadre, sans aucun chemin vers le réseau.
 - **Coffre** : ce qui est tapé juste avant de fermer ou de verrouiller est gardé ; un texte qui n'est pas en UTF-8 se lit sans être abîmé ; des fichiers jusqu'à 2 Go.
 - **Sauvegardes** : « À jour » ne se dit que si c'est vrai. Un dossier vidé, un disque effacé, une copie supprimée du Drive, une sauvegarde abîmée : l'accueil le dit, et « Recommencer ici » répare.

@@ -105,7 +105,7 @@ restic -r <dépôt> forget <numéro> <numéro> --prune
 
 `snapshots` affiche les versions, leur date et leur numéro ; `forget` oublie celles que vous nommez, et `--prune` rend leur place.
 
-Sur le serveur, faites-le depuis le serveur, avec le compte des sauvegardes (sinon Établi ne pourrait plus lire ce que restic y réécrit) :
+Sur le serveur, faites-le depuis le serveur (`sudo apt install restic` s'il n'y est pas), avec le compte des sauvegardes : sinon Établi ne pourrait plus lire ce que restic y réécrit.
 
 ```bash
 sudo -u etabli-sauvegardes restic --no-cache -r /var/lib/etabli-sauvegardes/depots/<nom> snapshots

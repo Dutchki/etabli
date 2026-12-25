@@ -142,7 +142,7 @@ function ligne(d) {
 const DOUTES = {
   cle: () => html`<b>Ce coffre n’a pas la clé de celui d’avant.</b> C’est normal si vous l’avez changée ailleurs, ou si vous reprenez un vieux coffre. Sinon, quelqu’un a pu le remplacer\u00a0: n’y rangez rien, et reprenez le vôtre dans une sauvegarde.`,
   version: (d) => html`<b>Ce coffre est plus ancien que celui d’avant.</b> Celui qu’Établi avait vu ici était plus récent (${le(d.vu, { heure: true })}). C’est normal si vous venez de reprendre une sauvegarde. Sinon, quelqu’un a remis une vieille copie : vérifiez ce qui manque.`,
-  nombre: (d) => html`<b>Il manque des documents.</b> Il y en avait ${d.avait} la dernière fois, corbeille comprise ; il en reste ${d.a}, et la liste a disparu avec les autres. Reprenez-les dans une sauvegarde.`,
+  nombre: (d) => html`<b>Il manque ${pluriel(Math.max(d.manquent, d.avait - d.a), 'document')}.</b> Ce qu’Établi avait vu ici ${le(d.vu, { heure: true })} n’est plus là en entier, et la liste non plus. Reprenez ce qui manque dans une sauvegarde : Sécurité, « Un coffre d’avant ».`,
 }
 function alertes() {
   const a = etat.alertes, bientot = docs.filter((d) => d.expire && Date.parse(d.expire) - Date.now() < 60 * 864e5).sort((x, y) => (x.expire < y.expire ? -1 : 1))
@@ -153,7 +153,8 @@ function alertes() {
     ${a.doute && html`<div class="et-note et-note--appui"><p>${DOUTES[a.doute.quoi](a.doute)}</p><button class="et-lien" type="button" data-faire="admettre">C’est voulu</button></div>`}
     ${a.index && html`<div class="et-note"><p>${a.index}</p></div>`}
     ${a.retrouves && html`<div class="et-note"><p>${pluriel(a.retrouves, 'document retrouvé', 'documents retrouvés')} : ils n’étaient plus dans la liste.</p></div>`}
-    ${a.manquent && html`<div class="et-note et-note--appui"><p><b>Il manque ${pluriel(a.manquent.length, 'fichier')} dans le dossier du coffre.</b> Reprenez-les dans une sauvegarde.</p></div>`}
+    ${a.manquent && html`<div class="et-note et-note--appui"><p><b>Il manque ${pluriel(a.manquent.length, 'fichier')} dans le dossier du coffre.</b> Ressortez « Le coffre, en entier » d’une sauvegarde, puis choisissez ce dossier dans « Un coffre d’avant ». <button class="et-lien" type="button" data-faire="securite">Sécurité</button></p></div>`}
+    ${a.poses && html`<div class="et-note et-note--appui"><p><b>${a.poses.length > 1 ? 'Des fichiers posés' : 'Un fichier posé'} à la main dans le dossier du coffre ${a.poses.length > 1 ? 'n’y sont pas chiffrés' : 'n’y est pas chiffré'} :</b> ${a.poses.slice(0, 4).join(', ')}${a.poses.length > 4 && ` et ${a.poses.length - 4} de plus`}. Déposez-${a.poses.length > 1 ? 'les' : 'le'} dans cette fenêtre, puis supprimez-${a.poses.length > 1 ? 'les' : 'le'} de ce dossier.</p></div>`}
     ${a.illisibles && html`<div class="et-note"><p>${pluriel(a.illisibles.length, 'fichier')} du dossier ne s’${a.illisibles.length > 1 ? 'ouvrent' : 'ouvre'} pas avec cette clé : abîmé, ou venu d’ailleurs. Rien n’y a été touché.</p></div>`}`)
 }
 
@@ -238,7 +239,7 @@ addEventListener('drop', tenter(async (e) => {
   if (etat && $('#liste') && !$('dialog[open]')) await ajouter(await demander('deposes', window.coffre.chemins(e.dataTransfer.files)))
 }))
 window.coffre.surMessage((t) => message(t))
-window.coffre.avant(() => enregistrerTout())
+window.coffre.avant(() => enregistrerTout().catch((e) => message(e.message)))
 
 infos = await window.coffre.pret()
 if (await gardien('existe')) seuil()

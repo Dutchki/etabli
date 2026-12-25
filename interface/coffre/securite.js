@@ -116,7 +116,7 @@ export async function securite({ infos, etat, rafraichir }) {
     }),
     verifier: tenter(async () => {
       const dit = $('#co-verifie', d), r = await longuement((t) => { dit.textContent = t }, 'verifier')
-      dit.textContent = r.abimes.length ? `Abîmés : ${r.abimes.map((x) => x.nom).join(', ')}. Reprenez-les dans une sauvegarde.` : `${pluriel(r.documents, 'document')} : tout se relit.`
+      dit.textContent = r.abimes.length ? `Abîmés : ${r.abimes.map((x) => x.nom).join(', ')}. Ressortez « Le coffre, en entier » d’une sauvegarde, puis reprenez-les par « Un coffre d’avant ».` : `${pluriel(r.documents, 'document')} : tout se relit.`
       await rafraichir()
     }),
   })

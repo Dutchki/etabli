@@ -29,7 +29,7 @@ export const DELAIS = [2, 5, 10, 15, 30, 60]
 
 export class FenetreCoffre {
   constructor({ dossier, fenetres, reglages, prevenir }) {
-    Object.assign(this, { dossier, fenetres, reglages, prevenir, racine: dossier.chemin('Coffre'), fenetre: null, gardien: null, deverrouille: false, dernier: 0, arrets: 0, permis: new Set(), sorties: new Set() })
+    Object.assign(this, { dossier, fenetres, reglages, prevenir, racine: dossier.chemin('Coffre'), fenetre: null, gardien: null, deverrouille: false, reste: false, dernier: 0, arrets: 0, permis: new Set(), sorties: new Set() })
     // Une copie ouverte ailleurs reste en mémoire vive : /run/user/<id> n'est jamais sur le disque.
     this.voir = join(process.env.XDG_RUNTIME_DIR || join('/run/user', String(process.getuid())), 'etabli-coffre')
     ipcMain.handle('coffre', async (e, action, ...donnees) => {
@@ -68,23 +68,38 @@ export class FenetreCoffre {
     f.webContents.on('render-process-gone', () => { if (!this.arret) this.verrouiller('La fenêtre du coffre s’est arrêtée.') })
     // Si l'un de ces programmes plantait, le système ne doit pas écrire sa mémoire sur le disque.
     f.webContents.on('did-frame-finish-load', () => { for (const p of this.programmes()) sansImage(p) })
-    f.on('close', (e) => {
-      if (!this.gardien) return
-      e.preventDefault()
-      const finir = () => this.eteindre().then(() => { if (!f.isDestroyed()) f.destroy() })
-      if (!this.deverrouille) return finir()
-      this.sauve = finir
-      f.webContents.send('coffre:avant')
-      setTimeout(finir, 1500)
-    })
+    f.on('close', (e) => { if (this.gardien) { e.preventDefault(); this.fermerBien(f) } })
     f.on('closed', () => { this.fenetre = null; this.eteindre() })
     return f
+  }
+
+  /** Fermer, une fois rangé ce qui y est tapé. Si le disque le refuse, c'est à la personne de dire. */
+  async fermerBien(f) {
+    if (this.enFermeture) return
+    this.enFermeture = true
+    try {
+      if (await this.rangerAvant()) {
+        const { response } = await dialog.showMessageBox(f, { type: 'warning', title: 'Coffre', message: 'Ce que vous veniez d’écrire n’est pas enregistré.', detail: 'Revenez au coffre pour le copier ailleurs, ou faire de la place sur le disque.', buttons: ['Revenir', 'Fermer quand même'], defaultId: 0, cancelId: 0 })
+        if (response === 0) return this.gardien?.postMessage('relacher')
+      }
+      await this.eteindre()
+      if (!f.isDestroyed()) f.destroy()
+    } finally { this.enFermeture = false }
+  }
+  /** La fenêtre a une seconde et demie pour ranger ce qui y est tapé ; le gardien lâche d'abord ce qui est long. Rend vrai s'il en reste. */
+  async rangerAvant() {
+    const f = this.fenetre
+    if (!this.deverrouille || !f || f.isDestroyed()) return false
+    try { this.gardien?.postMessage('presser') } catch { /* il vient de s'arrêter */ }
+    await new Promise((ok) => { this.sauve = ok; f.webContents.send('coffre:avant'); setTimeout(ok, 1500) })
+    return this.reste
   }
 
   /** Lance un gardien neuf, et met la fenêtre en relation avec lui. */
   relier() {
     const f = this.fenetre
     if (!f || f.isDestroyed()) return
+    this.reste = false
     this.gardien?.kill()
     const g = this.gardien = utilityProcess.fork(GARDIEN, [JSON.stringify({ racine: this.racine, memoire: join(app.getPath('userData'), 'coffre.json'), voir: this.voir, ...(process.env.ETABLI_COFFRE_TRAVAIL && !app.isPackaged ? { travail: +process.env.ETABLI_COFFRE_TRAVAIL } : {}) })], { serviceName: 'Établi, coffre', stdio: 'ignore' })
     g.once('spawn', () => sansImage(g.pid))
@@ -160,10 +175,7 @@ export class FenetreCoffre {
     try { await this.couper(motif) } finally { this.enVerrouillage = false }
   }
   async couper(motif) {
-    const f = this.fenetre
-    this.motif = motif
-    // Une note en train d'être écrite a une seconde et demie pour s'enregistrer.
-    if (f && !f.isDestroyed() && this.deverrouille) await new Promise((ok) => { this.sauve = ok; f.webContents.send('coffre:avant'); setTimeout(ok, 1500) })
+    this.motif = await this.rangerAvant() ? `${motif} Vérifiez ce que vous veniez d’écrire : ce n’est peut-être pas enregistré.`.trim() : motif
     await Promise.all([this.eteindre(), this.arreterFenetre()])
     this.recharger()
   }
@@ -195,6 +207,8 @@ export class FenetreCoffre {
   actions = {
     activite: () => { this.dernier = Date.now() },
     sauve: () => { this.sauve?.() },
+    /** Ce qui est tapé et pas encore rangé : y en a-t-il ? */
+    reste: (oui) => { this.reste = !!oui },
     verrouiller: () => { this.verrouiller() },
     delai: async (d) => { if (DELAIS.includes(d)) await this.reglages.ecrire('coffre.delai', d); return this.delai },
     choisir: async () => {

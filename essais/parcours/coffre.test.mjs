@@ -260,6 +260,53 @@ test('une note s’écrit, et le verrouillage l’enregistre avant de couper', a
   await c.fermer()
 })
 
+test('ce qui est tapé au dernier moment est gardé, ou dit perdu', { timeout: 120000 }, async () => {
+  const note = () => c.dans(`window.coffre.gardien('lister', [{}]).then((r) => window.coffre.gardien('lire', [r.valeur.find((x) => x.nom.startsWith('Codes de la banque')).id])).then((r) => new TextDecoder().decode(r.valeur.octets))`)
+  const ouvrirNote = async () => { await c.ligne('Codes de la banque'); await c.quand('document.querySelector(".co-vue textarea")') }
+  const plein = async (oui) => execFileSync('prlimit', ['--pid', String((await c.programmes()).gardien), `--fsize=${oui ? 0 : 'unlimited'}:`])
+  // Un double clic n'ouvre qu'une fenêtre : la seconde remettrait ce que la première vient de changer.
+  await c.dans(`(() => { const b = [...document.querySelectorAll('.et-ligne__texte')].find((x) => x.textContent.includes('Codes de la banque')); b.click(); b.click() })()`)
+  await c.quand('document.querySelector(".co-vue textarea")')
+  await new Promise((ok) => { setTimeout(ok, 500) })
+  assert.equal(await c.dans('document.querySelectorAll("dialog[open]").length'), 1)
+  // Un gros fichier entre, un premier enregistrement attend derrière lui ; on tape encore, et l'écran se verrouille.
+  const gros = join(d, 'gros.bin')
+  writeFileSync(gros, Buffer.alloc(300 * 1024 * 1024, 'x'))
+  await c.dans(`void window.coffre.gardien('ajouter', [${JSON.stringify(gros)}, {}])`)
+  await c.ecrire('.co-vue textarea', 'première partie')
+  await c.dans('document.querySelector(".co-vue textarea").dispatchEvent(new Event("blur"))')
+  await c.ecrire('.co-vue textarea', 'première partie, puis la suite')
+  await e.app.evaluate(({ powerMonitor }) => { powerMonitor.emit('lock-screen') })
+  await c.verrouille()
+  assert.ok(!/pas enregistré/.test(await c.texte()))
+  await c.ouvrir(phrase)
+  await c.dit('Codes de la banque')
+  assert.equal(await note(), 'première partie, puis la suite')
+  // Le programme qui a la clé s'arrête : ce qui restait à ranger est perdu, et la fenêtre le dit.
+  await ouvrirNote()
+  await c.ecrire('.co-vue textarea', 'jamais rangé')
+  process.kill((await c.programmes()).gardien, 'SIGKILL')
+  await c.verrouille()
+  assert.match(await c.texte(), /Vérifiez ce que vous veniez d’écrire/)
+  await c.ouvrir(phrase)
+  await c.dit('Codes de la banque')
+  // Le disque refuse, et on ferme la fenêtre : elle demande d'abord, et ce qui est tapé y est toujours.
+  await ouvrirNote()
+  await c.ecrire('.co-vue textarea', 'tapé sur un disque plein')
+  await plein(true)
+  await e.app.evaluate(({ BrowserWindow, dialog }) => {
+    dialog.showMessageBox = async (_f, o) => { globalThis.question = o.message; return { response: 0 } }
+    BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith('etabli://coffre')).close()
+  })
+  await e.quand(() => e.app.evaluate(() => globalThis.question), 'la question')
+  assert.equal(await c.dans('document.querySelector(".co-vue textarea").value'), 'tapé sur un disque plein')
+  await plein(false)
+  await c.dans('document.querySelector(".co-vue textarea").dispatchEvent(new Event("blur"))')
+  await c.quand('document.querySelector(".co-etat").textContent === "Enregistré"')
+  assert.equal(await note(), 'tapé sur un disque plein')
+  await c.fermer()
+})
+
 test('verrouiller pendant qu’un document sort n’en laisse pas de morceau en clair', async () => {
   const s = dossierJetable('sortie'), gros = join(d, 'scan.tif')
   writeFileSync(gros, Buffer.alloc(150 * 1024 * 1024, 'x'))

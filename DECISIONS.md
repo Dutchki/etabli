@@ -29,7 +29,9 @@ Ce qui a été choisi, et pourquoi. Une décision qui change se corrige ici.
 - **La clé vit dans un programme à part, et verrouiller, c'est le tuer.** JavaScript ne sait pas effacer une clé de la mémoire ; finir, si.
 - **Chaque document s'ouvre dans un cadre à lui**, à une adresse au hasard et dans un autre programme : un PDF vient de n'importe où, et n'a pas à voir les autres.
 - **Une seule chose à la fois, et relire avant de dire que c'est fait.** Un ajout pendant un changement de clé se perdait ; il attend maintenant.
-- **Un fichier qui s'ouvre n'est jamais effacé sans qu'on l'ait demandé.** Deux versions du même document : la plus récente reste, l'autre va à la corbeille du coffre.
+- **Un fichier qui s'ouvre n'est jamais effacé sans qu'on l'ait demandé.** Deux versions du même document : la plus récente reste, l'autre va à la corbeille du coffre. Un fichier qui n'est pas à nous, posé là à la main, reste, quoi qu'on fasse du coffre.
+- **Des mots tapés doivent ouvrir plus de fichiers qu'ils n'en laissent fermés.** Une vieille feuille ouvre peut-être un document repris d'une vieille sauvegarde ; elle aurait alors remplacé la clé de tous les autres.
+- **Le changement de clé est annoncé avant d'être fait**, dans la mémoire de l'ordinateur. Une coupure juste après l'échange ne fait donc pas croire que quelqu'un a remplacé le coffre.
 - **Un disque plein n'empêche pas de lire**, et une ouverture qui échoue ne laisse pas la clé en mémoire.
 - **Sans corbeille, l'original reste où il est.** Le mettre ailleurs « en attendant », ce serait une copie en clair de plus.
 - **Fermé à Claude, et sans réglage pour l'ouvrir.** Ce qu'il lit entre dans la conversation : une pièce d'identité n'a rien à y faire.

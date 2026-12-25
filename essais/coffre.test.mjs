@@ -24,6 +24,9 @@ const mettre = (c, nom, contenu, plus = {}) => c.ajouter({ nom, octets: Buffer.f
 /** Un fichier du coffre, abîmé d'un octet. */
 const abimer = (f) => { const b = readFileSync(f); b[b.length - 40] ^= 1; writeFileSync(f, b) }
 const fichierDe = (c, id) => c.chemin('documents', c.trouver(id).fichier)
+/** Le coffre est connu de cet ordinateur depuis longtemps. */
+const vieillir = (d) => { const f = join(d, 'vu.json'); writeFileSync(f, JSON.stringify({ ...JSON.parse(lire(f)), depuis: new Date(Date.now() - 45 * 864e5).toISOString() })) }
+const DEUX = 'barque-recolter-ruser-calomnie-frontal-nuisible-festival-homard'
 const plein = () => Object.assign(new Error('Le disque est plein : rien n’a été enregistré.'), { code: 'ENOSPC' })
 
 // ---------- les mots ----------
@@ -102,6 +105,34 @@ test('du dehors, rien ne se lit : ni nom, ni contenu, ni taille, ni dossier', as
   assert.ok(blobs().every((f) => /^[0-9a-f]{32}\.age$/.test(f)))
 })
 
+test('la feuille d’avant un changement de clé ne prend pas la place de la bonne', async () => {
+  const { c, d, racine, mots, rouvrir } = await neuf(), blobs = (r) => readdirSync(join(r, 'documents'))
+  for (const n of ['passeport', 'bail', 'diplôme']) await mettre(c, `${n}.pdf`, n)
+  cpSync(racine, join(d, 'sauvegarde'), { recursive: true })
+  const { mots: neufs } = await c.renouveler(PHRASE, DEUX)
+  await mettre(c, 'après.pdf', 'après')
+  c.fermer()
+  // Un document repris à la main dans une vieille sauvegarde, puis la vieille feuille, tapée par erreur : elle l'ouvre, lui seul.
+  const reprendre = (n) => { for (const f of blobs(join(d, 'sauvegarde')).slice(0, n)) copyFileSync(join(d, 'sauvegarde', 'documents', f), join(racine, 'documents', f)) }
+  reprendre(1)
+  const cle = lire(join(racine, 'cle.age'))
+  await rejette(new Coffre(racine, VITE).ouvrirAvecMots(mots, PHRASE), (e) => e.code === 'mots' && /que 1 fichier sur/.test(e.message))
+  assert.ok(lire(join(racine, 'cle.age')).equals(cle))
+  assert.deepEqual([(await rouvrir(DEUX)).lister().length], [4])
+  // Deux coffres mêlés, où les vieux documents sont les plus nombreux : la clé remplacée reste, à part, et suit un changement de clé.
+  reprendre(3)
+  for (const f of blobs(racine).filter((f) => !blobs(join(d, 'sauvegarde')).includes(f)).slice(0, 2)) rmSync(join(racine, 'documents', f))
+  for (const x of ['index.age', '.anciens']) rmSync(join(racine, x), { recursive: true })
+  const r = new Coffre(racine, VITE)
+  await r.ouvrirAvecMots(mots, PHRASE)
+  assert.deepEqual([r.lister().length, r.alertes.illisibles.length], [3, 2])
+  await r.renouveler(PHRASE)
+  const [gardee] = readdirSync(join(racine, '.anciens')).filter((n) => n.startsWith('cle-')), vieille = new Coffre(join(d, 'vieille'), VITE)
+  mkdirSync(join(d, 'vieille'))
+  copyFileSync(join(racine, '.anciens', gardee), join(d, 'vieille', 'cle.age'))
+  assert.equal(await vieille.motsAvec(DEUX), neufs)
+})
+
 test('une mauvaise phrase n’ouvre rien ; la bonne coûte un gigaoctet de mémoire et du temps', async () => {
   const { c, racine, rouvrir } = await neuf({ travail: undefined })
   assert.match(lire(join(racine, 'cle.age')).toString('latin1'), /^age-encryption\.org\/v1\n-> scrypt \S+ 20\n/, 'le vrai coût')
@@ -160,8 +191,16 @@ test('un coffre qui revient d’une sauvegarde garde sa corbeille, même vieille
   const r = await rouvrir()
   assert.deepEqual([r.alertes.doute?.quoi, r.lister({ corbeille: true }).length], ['version', 1])
   await r.admettre()
+  assert.equal((await rouvrir()).lister({ corbeille: true }).length, 1, 'trente jours de plus pour y chercher')
+  vieillir(d)
   const s = await rouvrir()
   assert.deepEqual([s.lister({ corbeille: true }).length, s.journal()[0].quoi], [0, 'Effacé après trente jours de corbeille'], 'ensuite, elle se vide, et le journal le dit')
+  // Sur un ordinateur neuf, qui n'a jamais vu ce coffre, de même.
+  const { c: e, racine: la } = await neuf(), x = await mettre(e, 'x.txt', 'x')
+  await e.jeter(x.id)
+  e.trouver(x.id).supprime = new Date(Date.now() - 45 * 864e5).toISOString()
+  await e.changer(() => {})
+  for (let i = 0; i < 2; i++) { const n = new Coffre(la, { ...VITE, memoire: join(d, 'neuf.json') }); await n.ouvrir(PHRASE); assert.equal(n.lister({ corbeille: true }).length, 1) }
 })
 
 // ---------- attaques et accidents ----------
@@ -221,7 +260,44 @@ test('un coffre remplacé par un autre, ou dont un document a disparu avec la li
   rmSync(join(racine, 'index.age'))
   rmSync(join(racine, '.anciens'), { recursive: true })
   r = await rouvrir()
-  assert.deepEqual([r.alertes.doute?.quoi, r.alertes.doute?.avait, r.alertes.doute?.a], ['nombre', 5, 4])
+  assert.deepEqual([r.alertes.doute?.quoi, r.alertes.doute?.avait, r.alertes.doute?.a, r.alertes.doute?.manquent], ['nombre', 5, 4, 1])
+})
+
+test('un document retiré se voit, même quand le compte y est', async () => {
+  // Qui peut écrire dans le dossier, sans aucun secret, retire un document et la liste, et en copie un autre pour faire le nombre.
+  const { c, racine, rouvrir } = await neuf(), [a, b] = [await mettre(c, 'testament.pdf', 'T'), await mettre(c, 'b.pdf', 'B')], [cible, autre] = [fichierDe(c, a.id), fichierDe(c, b.id)]
+  c.fermer()
+  copyFileSync(autre, join(racine, 'documents', `${'a'.repeat(32)}.age`))
+  for (const x of [cible, join(racine, 'index.age'), join(racine, '.anciens')]) rmSync(x, { recursive: true })
+  assert.deepEqual([(await rouvrir()).alertes.doute].map((x) => [x?.quoi, x?.manquent]), [['nombre', 1]])
+  // Ou remet un vieux dossier, sans sa liste.
+  const { c: e, d, racine: la, rouvrir: encore } = await neuf(), v = await mettre(e, 'vieux.pdf', 'V')
+  cpSync(la, join(d, 'vieux'), { recursive: true })
+  await e.jeter(v.id)
+  await e.effacer()
+  await mettre(e, 'testament.pdf', 'T')
+  e.fermer()
+  rmSync(la, { recursive: true })
+  renameSync(join(d, 'vieux'), la)
+  for (const x of ['index.age', '.anciens']) rmSync(join(la, x), { recursive: true })
+  assert.equal((await encore()).alertes.doute?.quoi, 'nombre')
+})
+
+test('un coffre qui n’a pas la bonne clé ne reçoit ni document, ni note, ni autre clé', async () => {
+  const { c, d, racine, rouvrir } = await neuf(), { id } = await mettre(c, 'carte.pdf', 'C')
+  cpSync(racine, join(d, 'vieux'), { recursive: true })
+  await c.renouveler(PHRASE)
+  c.fermer()
+  rmSync(racine, { recursive: true })
+  renameSync(join(d, 'vieux'), racine)
+  const r = await rouvrir(), refuse = (p) => rejette(p, (e) => e.code === 'doute')
+  await refuse(mettre(r, 'n.txt', 'n'))
+  await refuse(r.modifier(id, { note: 'PIN : 4242' }))
+  await refuse(r.remplacer(id, Buffer.from('PIN')))
+  await refuse(r.renouveler(PHRASE))
+  await r.modifier(id, { texte: 'les mots du document, pour la recherche' })
+  await r.admettre()
+  await r.modifier(id, { note: 'PIN : 4242' })
 })
 
 test('liste perdue ou abîmée : l’avant-dernière, puis les documents eux-mêmes', async () => {
@@ -289,7 +365,7 @@ test('« rien n’est perdu » : une note qui n’a pas pu entrer dans la liste 
 })
 
 test('la corbeille : on en ressort, on la vide, et le fichier quitte le disque', async () => {
-  const { c, rouvrir, blobs } = await neuf(), a = await mettre(c, 'a.txt', 'a'), b = await mettre(c, 'b.txt', 'b')
+  const { c, d, rouvrir, blobs } = await neuf(), a = await mettre(c, 'a.txt', 'a'), b = await mettre(c, 'b.txt', 'b')
   await c.jeter(a.id)
   await c.jeter(b.id)
   await c.reprendre(b.id)
@@ -299,6 +375,7 @@ test('la corbeille : on en ressort, on la vide, et le fichier quitte le disque',
   await c.jeter(b.id)
   c.trouver(b.id).supprime = new Date(Date.now() - 31 * 864e5).toISOString()
   await c.changer(() => {})
+  vieillir(d)
   assert.deepEqual([(await rouvrir()).lister({ corbeille: true }).length, blobs().length], [0, 1], 'après trente jours, la liste l’oublie')
   await rouvrir()
   assert.equal(blobs().length, 0)
@@ -391,12 +468,62 @@ test('un changement de clé coupé net se répare au lancement, sans jamais touc
   assert.ok(['Coffre.ancien', 'Coffre.nouveau', REMPLACE].every((n) => existsSync(join(d, n, 'cle.age'))))
 })
 
+test('ce qui est posé à la main dans le dossier du coffre se dit, et n’est jamais effacé', async () => {
+  const { c, d, racine, rouvrir } = await neuf(), poses = ['Passeport.pdf', 'Impôts/2026/avis.pdf', 'documents/contrat.pdf', '.directory', '.anciens/x.txt'], poser = () => { mkdirSync(join(racine, 'Impôts', '2026'), { recursive: true }); for (const p of poses) writeFileSync(join(racine, p), p) }
+  const { id } = await mettre(c, 'a.txt', 'a'), garde = join(d, 'garde.age')
+  copyFileSync(fichierDe(c, id), garde)
+  c.fermer()
+  poser()
+  const r = await rouvrir()
+  assert.deepEqual(r.alertes.poses.sort(), ['Impôts', 'Passeport.pdf', 'contrat.pdf'])
+  // Pendant le changement aussi ; et un fichier du coffre, remis là depuis l'ouverture, en fait partie.
+  await r.effacer((await r.jeter(id)).id)
+  copyFileSync(garde, join(racine, 'documents', `${'b'.repeat(32)}.age`))
+  await r.renouveler(PHRASE, null, (t) => { if (t === 'Relecture') { writeFileSync(join(racine, 'tard.pdf'), 'tard'); writeFileSync(join(racine, 'documents', `${'c'.repeat(32)}.age`), 'abîmé') } })
+  for (const p of [...poses, 'tard.pdf']) assert.ok(existsSync(join(racine, p)), p)
+  assert.deepEqual(readdirSync(d).sort(), ['Coffre', 'garde.age', 'vu.json'], 'et rien ne reste à côté')
+  const s = await rouvrir()
+  assert.deepEqual([s.lister().map((x) => x.nom), s.alertes.doute, s.alertes.manquent, s.alertes.poses.length], [['a.txt'], undefined, undefined, 4])
+})
+
+test('un changement de clé coupé pendant le ménage : pas de fausse alerte, et le ménage reprend', async () => {
+  const { c, d, racine, mots, rouvrir } = await neuf(), vu = join(d, 'vu.json'), vieux = join(d, REMPLACE)
+  for (let i = 0; i < 4; i++) await mettre(c, `${i}.txt`, `${i}`)
+  cpSync(racine, join(d, 'avant'), { recursive: true })
+  const avant = JSON.parse(lire(vu))
+  await c.renouveler(PHRASE, DEUX)
+  c.fermer()
+  // L'instant d'après l'échange : l'ancien coffre à moitié retiré, avec un papier posé là à la main ; la mémoire annonce le nouveau.
+  writeFileSync(vu, JSON.stringify({ ...avant, ensuite: JSON.parse(lire(vu)) }))
+  renameSync(join(d, 'avant'), vieux)
+  writeFileSync(join(vieux, '.etabli-changement-de-cle'), '')
+  writeFileSync(join(vieux, 'Bail.pdf'), 'en clair')
+  rmSync(join(vieux, 'documents', readdirSync(join(vieux, 'documents'))[0]))
+  // Un fichier illisible ailleurs dans le coffre n'empêche pas le ménage.
+  writeFileSync(join(racine, 'documents', `${'e'.repeat(32)}.age`), 'x')
+  await Coffre.reparer(racine)
+  const r = await rouvrir(DEUX)
+  assert.deepEqual([r.alertes.doute, r.lister().length, existsSync(vieux), readFileSync(join(racine, 'Bail.pdf'), 'utf8')], [undefined, 4, false, 'en clair'])
+  await rejette(new Coffre(racine, VITE).ouvrirAvecMots(mots, PHRASE), (e) => e.code === 'mots')
+  // Coupé avant même la marque : un dossier vide, ou la marque à moitié écrite, ne gêne pas le suivant.
+  mkdirSync(join(d, PREPARE))
+  writeFileSync(join(d, PREPARE, '..etabli-changement-de-cle.0a1b2c3d.tmp'), '')
+  await r.renouveler(DEUX, PHRASE)
+  assert.equal(existsSync(join(d, PREPARE)), false)
+})
+
 test('un changement de clé s’arrête quand on le demande, et ne laisse rien', async () => {
   const { c, d, racine, rouvrir } = await neuf()
   for (let i = 0; i < 4; i++) await mettre(c, `${i}.bin`, randomBytes(300000))
   const inconnu = join(racine, 'documents', `${'f'.repeat(32)}.age`), p = c.renouveler(PHRASE, null, (t) => { if (/3 sur/.test(t)) c.arreter() })
   await rejette(p, (e) => e.code === 'arret')
   assert.deepEqual([readdirSync(d).sort(), (await c.verifier()).abimes], [['Coffre', 'vu.json'], []])
+  // Demandé avant même que la phrase soit vérifiée : de même. Et l'arrêt de l'un ne vaut pas pour le suivant.
+  const tout = c.renouveler(PHRASE, DEUX)
+  c.arreter()
+  await rejette(tout, (e) => e.code === 'arret')
+  c.arreter()
+  await rouvrir()
   // Un fichier qui n'est pas à nous suit le changement, tel quel.
   writeFileSync(inconnu, 'venu d’ailleurs')
   const r = await rouvrir()
@@ -548,6 +675,36 @@ test('un document effacé se reprend dans un coffre d’avant, sans rien y chang
   assert.equal(await c.reprendreDe(avant, (await c.manquants(avant, PHRASE)).map((x) => x.id), PHRASE), 1)
   await rejette(c.manquants(d), /pas de coffre dans ce dossier/)
   assert.deepEqual(image(), copie, 'l’ancien coffre n’a pas bougé')
+})
+
+test('un fichier qui manque, ou abîmé, se reprend aussi dans un coffre d’avant', async () => {
+  for (const mal of ['absent', 'abîmé']) {
+    const { c, d, racine, rouvrir } = await neuf(), avant = join(d, 'sauvegarde'), { id } = await mettre(c, 'Bail.pdf', 'bail', { note: 'signé' })
+    await mettre(c, 'b.txt', 'b')
+    cpSync(racine, avant, { recursive: true })
+    c.fermer()
+    const r = await rouvrir()
+    if (mal === 'absent') rmSync(fichierDe(r, id)); else abimer(fichierDe(r, id))
+    r.fermer()
+    const s = await rouvrir()
+    if (mal === 'absent') {
+      await rejette(s.renouveler(PHRASE), (e) => e.code === 'manque')
+      assert.equal(existsSync(fichierDe(s, s.lister({ demande: 'b.txt' })[0].id)), true)
+    } else assert.equal((await s.verifier()).abimes.length, 1)
+    const l = await s.manquants(avant)
+    assert.deepEqual(l.map((x) => x.nom), ['Bail.pdf'], mal)
+    assert.equal(await s.reprendreDe(avant, l.map((x) => x.id)), 1)
+    assert.deepEqual([s.lister().length, s.alertes.manquent, (await s.lire(id)).octets.toString(), s.lister({ demande: 'bail' })[0].note, (await s.verifier()).abimes], [2, undefined, 'bail', 'signé', []])
+    await s.renouveler(PHRASE)
+  }
+  // Ou bien on y renonce : effacé de la liste, il n'empêche plus rien.
+  const { c, rouvrir } = await neuf(), { id } = await mettre(c, 'perdu.txt', 'x')
+  rmSync(fichierDe(c, id))
+  const r = await rouvrir()
+  await r.jeter(id)
+  await r.effacer(id)
+  await r.renouveler(PHRASE)
+  assert.deepEqual((await rouvrir()).alertes, {})
 })
 
 // ---------- autour des documents ----------

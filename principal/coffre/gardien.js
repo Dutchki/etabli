@@ -91,6 +91,9 @@ function brancher(port) {
 }
 parent.on('message', async ({ data, ports }) => {
   if (data === 'port') brancher(ports[0])
+  // On va couper : ce qui est long laisse la place à ce qui reste à enregistrer. Ou finalement non.
+  if (data === 'presser') coffre.presser()
+  if (data === 'relacher') coffre.presse = false
   // Avant de finir : une note qui s'écrit s'achève, ce qui est long s'arrête.
   if (data === 'finir') { await coffre.finir(); process.exit(0) }
 })
