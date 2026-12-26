@@ -10,14 +10,15 @@ import { nomContact, pourCandidature, pourCourrier } from './carnet.js'
 import { choisirContact, editerContact } from './contacts.js'
 import { faireExemplaire } from './exemplaires.js'
 import { enregistrerTout } from './fiche.js'
-import { actif, demander, gardien, le, poids } from './liens.js'
+import { actif, demander, exigerReconnu, gardien, le, poids } from './liens.js'
+import { garderNumerisation } from './numeriser.js'
 import { rangerPropose } from './papiers.js'
 import { securite } from './securite.js'
 import { seuils } from './seuil.js'
 
 const ONGLETS = { papiers: ['Documents', () => import('./papiers.js')], contacts: ['Contacts', () => import('./contacts.js')], secrets: ['Mots de passe', () => import('./secrets.js')] }
 /** « Nouveau » : [ce que c'est, l'onglet où il va, son nom, ce qu'on en dit]. */
-const NEUFS = [['fichiers', 'papiers', 'Fichiers de l’ordinateur', 'Chiffrés ; l’original part ensuite à la corbeille, si vous le dites'], ['note', 'papiers', 'Note', 'Un texte, écrit ici'], ['pdf', 'papiers', 'PDF', 'Réunir des papiers, remplir, signer'], ['dossier', 'papiers', 'Dossier'], null, ['contact', 'contacts', 'Contact'], ['secret', 'secrets', 'Mot de passe']]
+const NEUFS = [['fichiers', 'papiers', 'Fichiers de l’ordinateur', 'Chiffrés ; l’original part ensuite à la corbeille, si vous le dites'], ['note', 'papiers', 'Note', 'Un texte, écrit ici'], ['numerisation', 'papiers', 'Numériser', 'Du scanner au coffre, sans rien laisser sur le disque'], ['pdf', 'papiers', 'PDF', 'Réunir des papiers, remplir, signer'], ['dossier', 'papiers', 'Dossier'], null, ['contact', 'contacts', 'Contact'], ['secret', 'secrets', 'Mot de passe']]
 
 const vue = $('#vue'), barre = $('#barre'), onglets = $('#onglets')
 let infos = { delai: 5, motif: '' }, etat = null, disposition = 'grille', onglet = 'papiers', ecran = null, enAtelier = false
@@ -142,7 +143,7 @@ boutons(vue, {
 })
 boutons($('.et-barre'), {
   onglet: tenter((b) => aller(b.dataset.id)),
-  neuf: tenter(async (b) => { const [quoi, ou] = NEUFS.find((n) => n?.[0] === b.dataset.quoi); if (onglet !== ou) await aller(ou); await ecran.neuf[quoi]() }),
+  neuf: tenter(async (b) => { exigerReconnu(etat); const [quoi, ou] = NEUFS.find((n) => n?.[0] === b.dataset.quoi); if (onglet !== ou) await aller(ou); await ecran.neuf[quoi]() }),
   securite: tenter(() => securite({ infos, etat, rafraichir })),
   verrouiller: () => demander('verrouiller'),
   'fermer-atelier': tenter(() => fermerAtelier()),
@@ -165,13 +166,14 @@ addEventListener('drop', tenter(async (e) => {
   if (oui && chemins.length) await ecran.deposer(chemins, sur)
 }))
 window.coffre.surMessage((t) => message(t))
-window.coffre.surEvenement((quoi) => { if (quoi === 'preuves' && etat) tenter(rafraichir)() })
+window.coffre.surEvenement((quoi) => { if (quoi === 'preuves' && etat) tenter(rafraichir)(); if (quoi === 'cles' && !etat) seuil.changees() })
 window.coffre.surProposition(() => { if (etat && $('dialog[open]')) message('Ce que vous venez de demander viendra juste après cette fenêtre.'); else proposition() })
 for (const quoi of ['pdf', 'imprimer', 'enregistrer-sous', 'theme']) window.etabli.sur(quoi, (donnees) => direAtelier(quoi, donnees))
 document.addEventListener('close', () => setTimeout(proposition), true)
-window.coffre.avant(() => Promise.all([enregistrerTout().catch((e) => message(e.message)), garderAtelier()]))
+// Ce que l'atelier vient de recevoir du scanner, il le range lui-même s'il en a le temps ; sinon, c'est cette fenêtre.
+window.coffre.avant(async () => (await Promise.all([Promise.resolve(garderAtelier()).then(garderNumerisation).catch((e) => { message(e.message) }), enregistrerTout().catch((e) => message(e.message))]))[0])
 
 infos = await window.coffre.pret()
-if (await gardien('existe')) seuil.seuil()
+if (await gardien('existe')) await seuil.seuil()
 else seuil.accueillir()
 document.body.dataset.pret = 'oui'

@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict'
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { FICHE, FICHES, courrier, cv, dossierJetable, fausseImprimante, formulaire } from '../exemples.mjs'
+import { FICHE, FICHES, courrier, cv, dossierJetable, fausseImprimante, fauxScanner, formulaire } from '../exemples.mjs'
+import { CleSimulee, ordinateurAuxCles } from '../cle-simulee.mjs'
+import { la } from '../ordinateur.mjs'
 import { depuisTexte, normaliser as normaliserTexte } from '../../interface/outils/textes/modele.js'
 import { lancer } from './lancer.mjs'
 
-// Pas les imprimantes de l'ordinateur où l'on essaie : il n'en a peut-être pas.
-process.env.PATH = `${fausseImprimante().dossier}:${process.env.PATH}`
+// Pas l'imprimante ni le scanner de l'ordinateur où l'on essaie : il n'en a peut-être pas.
+const scanner = fauxScanner()
+process.env.PATH = `${scanner.dossier}:${fausseImprimante().dossier}:${process.env.PATH}`
 
 // De jour comme de nuit : tout texte se lit (4,5:1), rien ne dépasse, tout bouton a un nom.
 const LUISANCE = `(() => {
@@ -60,7 +63,7 @@ for (const nuit of [false, true]) {
       await juger(e.accueil, 'documents, ranger')
       await e.accueil.keyboard.press('Escape')
       await e.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(840, 600))
-      for (const r of ['outils', 'candidatures', 'documents', 'importer', 'reglages', 'accueil/modifier', 'pages', 'accueil']) { await e.aller(r); await juger(e.accueil, `${r}, petite fenêtre`) }
+      for (const r of ['outils', 'candidatures', 'documents', 'importer', 'reglages', 'accueil/modifier', 'pages', 'scanner', 'accueil']) { await e.aller(r); await juger(e.accueil, `${r}, petite fenêtre`) }
       for (const [outil, id] of [['courriers', c.id], ['cv', v.id], ['textes', x.id]]) {
         const w = await e.ouvrant(() => e.appeler('documents.ouvrir', outil, { id }))
         await w.waitForSelector(outil === 'textes' ? 'body[data-pret]' : '#sheet *')
@@ -114,9 +117,34 @@ for (const nuit of [false, true]) {
         await e.accueil.waitForSelector('dialog', { state: 'detached' })
       }
 
+      // Le scanner : aucun, puis le nôtre, puis celui d'un serveur.
+      scanner.regler({ absent: true })
+      await e.aller('scanner')
+      await juger(e.accueil, 'scanner, aucun')
       const w = await e.ouvrant(() => e.appeler('documents.ouvrir', 'pdf', { nouveau: 1 }))
       await w.waitForSelector('body[data-pret]')
       await juger(w, 'PDF vide')
+      await w.click('#depot [data-faire=numeriser]')
+      await w.waitForSelector('#nu-dit:has-text("Aucun scanner ne répond")')
+      await juger(w, 'numériser, sans scanner')
+      scanner.regler({})
+      await w.click('.nu-fenetre [data-faire=chercher]')
+      await w.waitForSelector('.nu-fenetre [data-faire=page]')
+      await juger(w, 'numériser, prêt')
+      await w.click('.nu-fenetre [data-faire=page]')
+      await w.waitForSelector('.nu-mini:not(:disabled)')
+      await juger(w, 'numériser, une page faite')
+      await e.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('/pdf/')).setContentSize(900, 620))
+      await juger(w, 'numériser, petite fenêtre')
+      await w.keyboard.press('Escape')
+      await w.click('.et-question [type=submit]')
+      await w.waitForSelector('.nu-fenetre', { state: 'detached' })
+      await e.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('/pdf/')).setContentSize(1360, 920))
+      mkdirSync(join(e.config, 'scanner'), { recursive: true })
+      conf('scanner/scanner.json', { serveur: { hote: '192.0.2.1', port: 2222, identite: 'x' }, connus: [{ id: 'serveur:x', ou: 'serveur', appareil: 'x', nom: 'Exemple 2100', modes: { couleur: 'Color', gris: 'Gray' }, finesses: [300], largeur: 215, hauteur: 297, vitre: '' }] })
+      await e.aller('accueil')
+      await e.aller('scanner')
+      await juger(e.accueil, 'scanner, sur un serveur')
       await w.evaluate(async (o) => { const { octets } = o, d = new DataTransfer(); d.items.add(new File([new Uint8Array(octets)], 'formulaire.pdf', { type: 'application/pdf' })); document.dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })) }, { octets: [...await formulaire()] })
       await w.waitForSelector('.pd-vignette:nth-child(2)')
       await w.evaluate(() => { for (const d of document.querySelectorAll('details.at-bloc:not([hidden])')) d.open = true })
@@ -140,6 +168,8 @@ for (const nuit of [false, true]) {
       await w.close()
 
       // Le coffre
+      const o = await ordinateurAuxCles(t)
+      await e.app.evaluate(({ utilityProcess }, lieux) => { const f = utilityProcess.fork.bind(utilityProcess); utilityProcess.fork = (m, [a], x) => f(m, [JSON.stringify({ ...JSON.parse(a), lieux })], x) }, o.lieux)
       let k = await e.ouvrant(() => e.appeler('coffre.ouvrir'))
       await k.waitForSelector('body[data-pret]')
       await k.evaluate(() => window.coffre.demander('vue', 'liste'))
@@ -276,9 +306,37 @@ for (const nuit of [false, true]) {
       await k.click('.et-question [type=submit]')
       await k.waitForSelector('#co-nouvelle')
       await juger(k, 'coffre, une nouvelle phrase')
+      await k.keyboard.press('Escape')
+      // Les clés : aucune, une clé USB, une clé de sécurité neuve ; et ce qu'on voit devant le coffre fermé.
+      await k.click('#co-cles [data-faire=usb]')
+      await k.waitForSelector('#co-branchees:has-text("elle apparaîtra ici")')
+      await juger(k, 'coffre, une clé USB à brancher')
+      const usb = o.usb('sdz')
+      o.usb('sdy', { montee: false })
+      await k.waitForSelector('.co-cle [name=point]')
+      await juger(k, 'coffre, une clé USB à ajouter')
+      for (const [n, t] of [['nom', 'Celle du trousseau'], ['code', 'x7kp-2mq9'], ['encore', 'x7kp-2mq9'], ['phrase', phrase]]) await k.fill(`.co-cle [name=${n}]`, t)
+      await k.click('.co-cle [type=submit]')
+      await k.waitForSelector('#co-cles [data-faire=retirer]', { timeout: 60000 })
+      await k.waitForSelector('.co-cle', { state: 'detached' })
+      await juger(k, 'coffre, une clé ajoutée')
+      await k.click('#co-cles [data-faire=fido]')
+      await k.waitForSelector('#co-fido:has-text("elle apparaîtra ici")')
+      await juger(k, 'coffre, une clé de sécurité à brancher')
+      if (la('fido2-token')) {
+        await o.fido(new CleSimulee())
+        await k.waitForSelector('.co-cle [name=encore]')
+        await petite(true)
+        await juger(k, 'coffre, une clé de sécurité neuve, petite fenêtre')
+        await petite(false)
+      }
       await k.close()
       k = await e.ouvrant(() => e.appeler('coffre.ouvrir'))
       await k.waitForSelector('.co-seuil form')
+      await k.waitForSelector('[data-seuil] [name=code]')
+      await juger(k, 'coffre verrouillé, sa clé branchée')
+      usb.retirer()
+      await k.waitForSelector('#co-indice button')
       await juger(k, 'coffre verrouillé')
       await k.click('[data-faire=secours]')
       await k.waitForSelector('[name=mots]')
@@ -286,7 +344,7 @@ for (const nuit of [false, true]) {
       // Un coffre qui n'a pas la clé de celui d'avant.
       conf('coffre.json', { cle: 'une autre', cree: il(90), version: 40, documents: 9, date: il(2) })
       await k.click('[data-faire=seuil]')
-      await k.fill('[name=phrase]', phrase)
+      await k.fill('[data-seuil] [name=phrase]', phrase)
       await k.click('button[type=submit]')
       await k.waitForSelector('[data-faire=admettre]', { timeout: 60000 })
       await juger(k, 'coffre, un doute')

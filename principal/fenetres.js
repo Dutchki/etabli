@@ -90,6 +90,8 @@ export class Fenetres {
     const maison = new URL(adresse).host
     f.webContents.on('will-navigate', (e) => { if (!e.url.startsWith(`etabli://${maison}/`)) { e.preventDefault(); ouvrirDehors(e.url) } })
     menuContextuel(f.webContents)
+    // Un vrai geste, vu d'ici : une page ne peut pas l'inventer.
+    f.webContents.on('input-event', (_e, { type }) => { if (['mouseDown', 'rawKeyDown', 'keyDown', 'gestureTap'].includes(type)) f.geste = Date.now() })
     f.loadURL(adresse)
     return f
   }

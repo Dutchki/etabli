@@ -34,9 +34,10 @@ jobs:
         run: npx --no install-electron
 
       # L'outil « age », qui ouvre le coffre sans Établi ; restic, et rclone de l'autre côté du serveur SSH d'essai ; qpdf et
-      # Ghostscript, qui refont les PDF que les gens réunissent, protègent ou allègent ; Poppler, qui relit les nôtres.
+      # Ghostscript, qui refont les PDF que les gens réunissent, protègent ou allègent ; Poppler, qui relit les nôtres ; SANE, qui a un
+      # scanner d'essai ; fido2-tools, à qui parle une clé de sécurité simulée.
       - name: Installer ce qu'emploient les essais
-        run: sudo apt-get update -q && sudo apt-get install -y age openssh-server rclone restic qpdf ghostscript poppler-utils
+        run: sudo apt-get update -q && sudo apt-get install -y age openssh-server rclone restic qpdf ghostscript poppler-utils sane-utils fido2-tools
       - name: Essais du code
         timeout-minutes: 15
         run: npm test

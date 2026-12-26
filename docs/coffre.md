@@ -8,6 +8,7 @@ Comment il est fait, ce qu'il protège, ce qu'il ne protège pas, et comment l'o
 Coffre/
   LISEZ-MOI.txt         comment l'ouvrir sans Établi
   cle.age               24 mots, chiffrés par votre phrase
+  cles/                 les mêmes 24 mots, pour chaque clé USB ou de sécurité que vous avez ajoutée
   index.age             la liste des documents, chiffrée par les 24 mots
   documents/….age       un fichier par document, sous un nom au hasard, chiffré par les 24 mots
   .anciens/             les vingt dernières listes, chiffrées de même ; et une clé d'avant, si la feuille
@@ -19,7 +20,7 @@ Coffre/
 - **Les 24 mots** : une clé de 256 bits tirée au hasard, écrite comme dans [BIP-39](https://github.com/bitcoin/bips/blob/master/bip-0039.mediawiki), sans accents. Changer la phrase ne rechiffre que `cle.age`.
 - **Aucune clé publique** : rien, dans ce format, n'est à la portée d'un ordinateur quantique. Et comme il faut la clé pour écrire, personne ne peut fabriquer un faux document.
 - **Les tailles sont arrondies** ([Padmé](https://petsymposium.org/popets/2019/popets-2019-0056.pdf), 16 Ko au moins) : elles ne disent que l'ordre de grandeur. Les noms, les dossiers, les notes et les dates d'expiration sont dans les fichiers chiffrés.
-- **Ce que le dossier laisse voir** : combien il y a de documents, leur ordre de grandeur, quand chacun y est entré (la date de son fichier), combien de fois la liste a changé (les noms de `.anciens`), et quand la phrase a changé (la date de `cle.age`).
+- **Ce que le dossier laisse voir** : combien il y a de documents, leur ordre de grandeur, quand chacun y est entré (la date de son fichier), combien de fois la liste a changé (les noms de `.anciens`), quand la phrase a changé (la date de `cle.age`), et combien de clés USB ou de sécurité l'ouvrent. Le nom que vous leur donnez, lui, est dans la liste chiffrée.
 - **Un fichier posé là à la main n'est pas chiffré.** La fenêtre du coffre le dit. Établi ne l'efface jamais, même en changeant la clé.
 - **Un document n'est dit rangé qu'une fois relu** sur le disque et comparé. Ce qui change le coffre attend son tour : un ajout ne croise jamais un changement de clé.
 - **La liste porte l'empreinte (SHA-256) de chaque document** et un numéro qui augmente. Un document abîmé ou échangé se voit.
@@ -30,6 +31,28 @@ Coffre/
 - **Un PDF commencé dans l'atelier du coffre** est chiffré à mesure : ce qui est posé sur les pages, et ses pages quand elles ne sont pas déjà celles d'un papier du coffre. Il suit le document qu'il a fait, à la corbeille comme ailleurs. Si vous effacez un papier dont il montre encore les pages, elles restent, cachées, avec lui : la fenêtre le dit.
 - **La version d'avant d'un texte, d'un contact ou d'un mot de passe modifié** va à la corbeille du coffre, une seule par ouverture de sa fiche, et c'est le gardien qui y veille ; si elle a une preuve de date, elle reste parmi les documents, sous son nom et la date.
 - **La corbeille du coffre** garde un document trente jours ; trente de plus quand le coffre revient d'une sauvegarde ou arrive sur un autre ordinateur.
+
+## Avec une clé et un code, au lieu de la phrase
+
+**Sécurité → « Ouvrir avec une clé et un code ».** Une clé branchée à l'ordinateur et son code donnent les 24 mots, comme la phrase. Elle s'ajoute, elle ne remplace rien : la phrase et la feuille de secours ouvrent toujours, et une clé perdue n'enferme rien. Pour en ajouter une, la phrase est redemandée.
+
+| | Une clé USB ordinaire | Une clé de sécurité (YubiKey, ou une autre à la norme FIDO2) |
+| --- | --- | --- |
+| Ce qu'elle garde | Un petit fichier : 256 bits tirés au hasard | Un secret qu'elle ne donne jamais |
+| Ce qui ouvre le coffre | Ce fichier et le code, ensemble | Un calcul qu'elle fait elle-même, une fois son code tapé et sa surface touchée |
+| Si on vous vole l'ordinateur | Sans elle, il n'y a rien à deviner | De même |
+| Si on vous vole la clé | Sans le coffre, elle ne sert à rien | De même |
+| Si on vous vole les deux | **Il ne reste que le code**, à essayer sans limite, au prix d'un gigaoctet et de quelques secondes par essai | Huit essais, puis elle se bloque |
+| Se copie-t-elle ? | **Oui**, en un instant, sans que cela se voie | Non |
+
+- **Le code d'une clé USB** fait huit caractères au moins. Ce que quelqu'un essaierait d'abord est refusé : une date, un numéro de téléphone, une suite, un motif du clavier, une répétition, un prénom, une ville, un mot de passe courant. C'est un garde-fou : il ne connaît ni votre chat, ni votre rue. Des lettres valent mieux que des chiffres seuls : huit chiffres au hasard tiennent des années face à un seul ordinateur, mais pas face à cent.
+- **Le code d'une clé de sécurité** est le sien, le même partout où elle en demande un. Établi le lui donne la première fois si elle n'en a pas.
+- **Retirée, le coffre se verrouille**, s'il a été ouvert avec elle. Une case permet de s'en passer.
+- **Deux clés valent mieux qu'une** : celle de tous les jours, et une autre dans un tiroir. Chacune a son propre fichier dans `cles/`.
+- **Ce que voit la clé de sécurité** : un nom, `coffre.etabli.invalid`, qui n'est à personne. Aucun site ne pourra lui demander ce secret à la place d'Établi.
+- Le gardien lui parle par les outils de Debian (`fido2-tools`), sans terminal : le code leur est tapé, jamais donné en argument ni écrit. Il faut une clé qui sache garder un secret derrière son code (`hmac-secret` et `credProtect`) : pour une YubiKey, une version 5.2 ou plus récente.
+- Il cherche ce qui est branché dans `/proc` et `/sys`, comme le système le tient. D'une clé USB, il ne cherche que son propre fichier, à son nom : le reste n'est ni lu, ni listé. Un petit programme y va pour lui : une clé USB qui ne répond plus ne retient ni la phrase, ni le verrouillage.
+- **Une clé d'avant un changement de clé**, revenue avec une vieille copie du dossier, n'ouvre rien et n'écrit rien.
 
 ## Où est la clé quand il est ouvert
 
@@ -54,11 +77,14 @@ Rien ne sort sans un geste fait dans la fenêtre du coffre :
 
 Dans l'autre sens, les documents d'Établi, un destinataire ou un PDF commencé peuvent y entrer : le coffre les propose, et c'est vous qui acceptez, dans sa fenêtre.
 
+**Une feuille numérisée** (« Nouveau » → « Numériser ») va du scanner à la fenêtre du coffre par la mémoire seulement, puis au gardien, qui la chiffre : ni image, ni PDF en clair sur le disque, ni ici, ni sur l'ordinateur où le scanner est branché. Entre les deux, elle passe par SSH. Le programme principal la voit passer, morceau par morceau, et n'en garde rien. Si le coffre se verrouille au milieu, les pages déjà faites y sont rangées d'abord. Ce qui reste sur la vitre, en revanche, n'est plus sous sa garde.
+
 ## Changer la phrase, ou la clé
 
-- **Changer la phrase** suffit si vous voulez seulement une autre phrase. Les vieilles copies du coffre s'ouvrent encore avec l'ancienne, et donnent les 24 mots, qui n'ont pas changé.
+- **Changer la phrase** suffit si vous voulez seulement une autre phrase. Les vieilles copies du coffre s'ouvrent encore avec l'ancienne, et donnent les 24 mots, qui n'ont pas changé. Les clés USB et de sécurité continuent d'ouvrir le coffre.
+- **Retirer une clé** suffit si vous l'avez seulement perdue. Mais une vieille copie du dossier s'ouvre encore avec elle et son code : si quelqu'un a pu avoir les deux, changez la clé du coffre.
 - **Retaper les 24 mots** quand la phrase est perdue demande une phrase neuve. Une feuille d'avant un changement de clé est refusée : elle prendrait la place de la bonne.
-- **Changer la clé** rechiffre tout avec d'autres mots. C'est ce qu'il faut si la feuille de secours est perdue, ou si quelqu'un a pu voir la phrase : dans ce cas, prenez aussi la nouvelle phrase proposée. Le nouveau coffre se prépare à côté, il est relu en entier, puis il prend la place de l'ancien d'un coup. Les sauvegardes d'avant, elles, gardent l'ancienne clé.
+- **Changer la clé** rechiffre tout avec d'autres mots. C'est ce qu'il faut si la feuille de secours est perdue, si une clé USB a pu être copiée, ou si quelqu'un a pu voir la phrase : dans ce cas, prenez aussi la nouvelle phrase proposée. Les clés USB et de sécurité sont alors à ajouter de nouveau. Le nouveau coffre se prépare à côté, il est relu en entier, puis il prend la place de l'ancien d'un coup. Les sauvegardes d'avant, elles, gardent l'ancienne clé.
 
 ## Ce qu'il ne protège pas
 
@@ -68,7 +94,8 @@ Dans l'autre sens, les documents d'Établi, un destinataire ou un PDF commencé 
 - **Un mot de passe tapé au mauvais endroit.** Établi ne sait pas si le site où vous le collez est le bon.
 - **Ce qui en sort** : une copie enregistrée, ou un document ouvert dans une autre application, n'est plus sous sa garde.
 - **La mise à jour d'Établi elle-même.** Qui pourrait publier une version piégée pourrait lire le coffre à la prochaine ouverture. Les paquets sont signés, et la clé n'est que sur le compte GitHub du projet : c'est ce compte qu'il faut protéger.
-- **La phrase et la feuille de secours perdues toutes les deux.** Il n'y a pas de porte de derrière.
+- **Une clé USB copiée par quelqu'un qui a aussi le coffre.** Il n'a plus que le code à trouver. C'est la différence avec une clé de sécurité.
+- **La phrase et la feuille de secours perdues toutes les deux.** Il n'y a pas de porte de derrière. Il reste une clé qui ouvre ? Sécurité → « Changer la phrase » accepte alors son code : faites-le tout de suite, et imprimez une feuille.
 
 ## L'ouvrir sans Établi
 
@@ -79,6 +106,15 @@ age -d cle.age
 ```
 
 Demande votre phrase, écrite en entier, en minuscules et sans accents, avec un tiret entre deux mots. Affiche les 24 mots. Avec la feuille de secours, cette étape est inutile : elle les porte déjà.
+
+Avec une clé USB, le mot de passe est ce qui suit le dernier « : » de son fichier, un tiret, puis votre code. Avec une clé de sécurité, il faut le greffon [`age-plugin-fido2prf`](https://github.com/FiloSottile/typage), du même auteur (`go install filippo.io/typage/fido2prf/cmd/age-plugin-fido2prf@latest`) :
+
+```bash
+age -d cles/usb-….age
+age -d -i cles/fido-….txt cles/fido-….age
+```
+
+Avec les 24 mots :
 
 ```bash
 age -d index.age

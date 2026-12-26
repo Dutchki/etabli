@@ -12,6 +12,7 @@ import { Dossier, HISTORIQUE, ecrireFichier, ecrireJSON, horodatage } from './do
 import { Fenetres, corriger, ouvrirDehors } from './fenetres.js'
 import { Fiche } from './fiche.js'
 import { creerMenu } from './menu.js'
+import { Numerisation } from './numerisation.js'
 import { Pages } from './pages.js'
 import { effacer, reste, vide } from './presse-papiers.js'
 import { SCHEMAS, servirInterface } from './protocole.js'
@@ -121,14 +122,15 @@ async function demarrer() {
     surFermeture: (outil) => { if (outil === 'pdf') rangement = bibliotheque.rangerSources({ age: 2 * 60 * 1000 }).catch(() => {}) },
   })
 
-  const coffre = new FenetreCoffre({ dossier, fenetres, reglages, prevenir: (quoi) => fenetres.diffuser(quoi), chercher: (...x) => net.fetch(...x) })
+  const numerisation = new Numerisation(app.getPath('userData'))
+  const coffre = new FenetreCoffre({ dossier, fenetres, reglages, numerisation, prevenir: (quoi) => fenetres.diffuser(quoi), chercher: (...x) => net.fetch(...x) })
   const sauvegardes = new AtelierSauvegardes({ dossier, config: app.getPath('userData'), prevenir: () => fenetres.diffuser('sauvegardes'), ouvrirAdresse: ouvrirDehors, chercher: (...x) => net.fetch(...x) })
   protocol.handle('etabli', servirInterface)
   corriger(session.defaultSession)
   session.defaultSession.setPermissionRequestHandler((_wc, demande, repondre) => repondre(demande === 'clipboard-sanitized-write'))
   nativeTheme.on('updated', () => fenetres.diffuser('theme', nativeTheme.shouldUseDarkColors))
 
-  brancherActions({ dossier, bibliotheque, candidatures, rangement: rangementDocs, fiche, pages, reglages, fenetres, coffre, sauvegardes, version: VERSION, jeter })
+  brancherActions({ dossier, bibliotheque, candidatures, rangement: rangementDocs, fiche, pages, reglages, fenetres, coffre, sauvegardes, numerisation, version: VERSION, jeter })
   fenetres.ecouterPages()
   Menu.setApplicationMenu(creerMenu(fenetres, coffre))
   recevoir(fenetres, fichiersDe(process.argv))

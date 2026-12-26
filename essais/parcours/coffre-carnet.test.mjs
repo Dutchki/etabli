@@ -11,7 +11,7 @@ import { lancer } from './lancer.mjs'
 const d = dossierJetable('carnet'), SECRET = 'Tr3s-Secret-Unique!'
 let e, c, phrase
 const gardien = (action, ...donnees) => c.dans(`window.coffre.gardien(${JSON.stringify(action)}, ${JSON.stringify(donnees)}).then((r) => { if (r.erreur) throw new Error(r.erreur); return r.valeur })`)
-const clic = (selecteur, texte) => c.dans(`[...document.querySelectorAll(${JSON.stringify(selecteur)})].find((x) => x.textContent.includes(${JSON.stringify(texte)})).click()`)
+const clic = (selecteur, texte) => c.des(`[...document.querySelectorAll(${JSON.stringify(selecteur)})].find((x) => x.textContent.includes(${JSON.stringify(texte)}))`, 'x.click()')
 const pressePapiers = () => e.app.evaluate(({ clipboard }) => clipboard.readText())
 const noms = () => c.dans(`[...document.querySelectorAll('.ct-noms b')].map((x) => x.textContent)`)
 const fermer = async () => { await c.cliquer('dialog[open] [data-faire=fermer]'); await c.quand('!document.querySelector("dialog")') }
@@ -66,7 +66,7 @@ test('un contact se crée, se complète, se retrouve à une ville ou à un numé
   // Ses valeurs se copient d'un clic ; sa carte sort, si on le dit.
   await clic('.ct-noms button', 'Jeanne')
   await clic('#carte dd', '3 quai')
-  await c.dans(`[...document.querySelectorAll('#carte dd')].find((x) => x.textContent.includes('3 quai')).querySelector('[data-faire=copier]').click()`)
+  await c.des(`[...document.querySelectorAll('#carte dd')].find((x) => x.textContent.includes('3 quai'))?.querySelector('[data-faire=copier]')`, 'x.click()')
   await e.quand(async () => await pressePapiers() === '3 quai de l’Atelier\n69100 Villeurbanne', 'l’adresse copiée')
   await c.enregistrerSous(join(d, 'jeanne.vcf'))
   await c.cliquer('#carte [data-faire=sortir]')

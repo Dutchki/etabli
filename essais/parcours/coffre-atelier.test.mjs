@@ -21,7 +21,7 @@ const octetsDe = async (nom) => Buffer.from(await c.dans(`(async () => { const l
 const texteDe = (octets) => { const f = join(dossierJetable('lu'), 'x.pdf'); writeFileSync(f, octets); return execFileSync('pdftotext', ['-layout', f, '-'], { encoding: 'utf8' }) }
 const combien = async (octets) => (await PDFDocument.load(octets)).getPageCount()
 /** L'action d'une ligne de la liste, dans son menu « Plus ». */
-const surLigne = (nom, action) => c.dans(`[...document.querySelectorAll('#liste .et-ligne')].find((x) => x.querySelector('b').textContent === ${JSON.stringify(nom)}).querySelector('[data-faire=${action}]').click()`)
+const surLigne = (nom, action) => c.des(`[...document.querySelectorAll('#liste .et-ligne')].find((x) => x.querySelector('b').textContent === ${JSON.stringify(nom)})?.querySelector('[data-faire=${action}]')`, 'x.click()')
 const pret = async (n) => { await quandA('document.body?.dataset.pret === "oui"', 30000); if (n) await quandA(`document.querySelectorAll('.pd-vignette').length === ${n}`) }
 const ecrire = async (texte, x, y) => {
   await a(`document.querySelector('.pd-outils [data-outil=texte]').click()`)
@@ -41,8 +41,6 @@ const enregistrer = async ({ ou, nom, dossier }) => {
   await c.cliquer('.en-fenetre [type=submit]')
   return propose
 }
-/** La liste se refait un instant après l'atelier refermé : son bouton n'y est pas encore. */
-const cliquerQuand = async (s) => { await c.quand(`document.querySelector(${JSON.stringify(s)})`); await c.cliquer(s) }
 const revenir = async () => { await c.cliquer('[data-faire=fermer-atelier]'); await c.quand('!document.querySelector(".co-atelier") && !document.querySelector("#vue").hidden') }
 
 before(async () => {
@@ -141,7 +139,7 @@ test('un formulaire du coffre se remplit avec la fiche, prend une autre page du 
 })
 
 test('le verrouillage garde ce qui vient d’être posé ; et le PDF commencé se reprend, ou se jette', { timeout: 120000 }, async () => {
-  await cliquerQuand('[data-faire=continuer]')
+  await c.cliquer('[data-faire=continuer]')
   await pret(3)
   await quandA(`document.querySelector('.annotationLayer input[name=nom]')?.value === 'Camille MARTIN'`)
   await ecrire('Écrit au dernier moment', 100, 420)
@@ -152,16 +150,16 @@ test('le verrouillage garde ce qui vient d’être posé ; et le PDF commencé s
   for (const p of avant.fenetre) assert.ok(!existsSync(`/proc/${p}`) || /State:\s+Z/.test(readFileSync(`/proc/${p}/status`, 'utf8')), 'le cadre s’est arrêté avec la fenêtre')
   await c.ouvrir(phrase)
   await c.dit('PDF commencés')
-  await cliquerQuand('[data-faire=continuer]')
+  await c.cliquer('[data-faire=continuer]')
   await pret(3)
   await quandA('[...document.querySelectorAll(".pd-page .pd-pose--texte")].some((x) => x.textContent.includes("Écrit au dernier moment"))')
   await revenir()
-  await cliquerQuand('[data-faire=jeter-travail]')
+  await c.cliquer('[data-faire=jeter-travail]')
   await c.dit('est jeté')
   assert.equal((await gardien('travaux')).enCours.length, 0)
   await c.dans(`[...document.querySelectorAll('.et-message button')].find((b) => b.textContent === 'Annuler').click()`)
   await e.quand(async () => (await gardien('travaux')).enCours.length === 1, 'le retour')
-  await cliquerQuand('[data-faire=jeter-travail]')
+  await c.cliquer('[data-faire=jeter-travail]')
   await c.quand('!document.querySelector("[data-travail]")')
 })
 
@@ -207,11 +205,11 @@ test('un cadre piégé qui s’attribue d’autres pages dans son travail ne les
   assert.equal(await a(`window.etabli.appeler('documents.creer', 'pdf', { titre: 'Piège', donnees: { sources: ${JSON.stringify([photo, secret].map((cle, i) => ({ id: `z${i}`, cle, nom: 'x', pages: 1 })))}, pages: [], poses: [] } }).then((r) => r.erreur ?? 'rangé')`), 'rangé')
   for (const cle of [photo, secret]) assert.match(await demander(cle), /ne sont pas de ce travail/)
   await revenir()
-  await cliquerQuand('[data-faire=continuer]')
+  await c.cliquer('[data-faire=continuer]')
   await pret()
   for (const cle of [photo, secret]) assert.match(await demander(cle), /ne sont pas de ce travail/, 'rouvert, il n’en a pas plus')
   await revenir()
-  await cliquerQuand('[data-faire=jeter-travail]')
+  await c.cliquer('[data-faire=jeter-travail]')
   await c.quand('!document.querySelector("[data-travail]")')
   await gardien('jeter', id)
 })
@@ -281,7 +279,7 @@ test('un PDF commencé dans Établi va prendre un papier du coffre, et y reste ;
   await c.cliquer('dialog[open] [type=submit]')
   // Le coffre ouvert, le même PDF y est, et sa liste de papiers se montre d'elle-même.
   await c.quand('document.querySelector(".et-prendre[open] [data-cle]")', 60000)
-  await c.dans(`[...document.querySelectorAll('.et-prendre li')].find((x) => x.textContent.includes('bail.pdf')).querySelector('input').click()`)
+  await c.des(`[...document.querySelectorAll('.et-prendre li')].find((x) => x.textContent.includes('bail.pdf'))?.querySelector('input')`, 'x.click()')
   await c.cliquer('.et-prendre [data-faire=prendre]')
   await pret(3)
   const s = dossierJetable('sortie')

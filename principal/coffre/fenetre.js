@@ -31,10 +31,10 @@ const pause = (ms) => new Promise((ok) => { setTimeout(ok, ms) })
 export const DELAIS = [2, 5, 10, 15, 30, 60]
 
 export class FenetreCoffre {
-  constructor({ dossier, fenetres, reglages, prevenir, chercher }) {
+  constructor({ dossier, fenetres, reglages, numerisation, prevenir, chercher }) {
     this.horodatage = new Horodatage(chercher)
     this.propositions = []
-    Object.assign(this, { dossier, fenetres, reglages, prevenir, racine: dossier.chemin('Coffre'), fenetre: null, gardien: null, deverrouille: false, reste: false, presence: new Presence(), arrets: 0, permis: new Set(), sorties: new Set() })
+    Object.assign(this, { dossier, fenetres, reglages, numerisation, prevenir, racine: dossier.chemin('Coffre'), fenetre: null, gardien: null, deverrouille: false, reste: false, presence: new Presence(), arrets: 0, permis: new Set(), sorties: new Set() })
     // Une copie ouverte ailleurs reste en mémoire vive : /run/user/<id> n'est jamais sur le disque.
     this.voir = join(process.env.XDG_RUNTIME_DIR || join('/run/user', String(process.getuid())), 'etabli-coffre')
     ipcMain.handle('coffre', async (e, action, ...donnees) => {
@@ -100,12 +100,12 @@ export class FenetreCoffre {
       if (!f.isDestroyed()) f.destroy()
     } finally { this.enFermeture = false }
   }
-  /** La fenêtre a une seconde et demie pour ranger ce qui y est tapé ; le gardien lâche d'abord ce qui est long. Rend vrai s'il en reste. */
+  /** La fenêtre a une seconde et demie pour ranger ce qui y est tapé, davantage si elle a dit qu'il en reste (des pages numérisées, qui pèsent) ; le gardien lâche d'abord ce qui est long. Rend vrai s'il en reste. */
   async rangerAvant() {
     const f = this.fenetre
     if (!this.deverrouille || !f || f.isDestroyed()) return false
     try { this.gardien?.postMessage('presser') } catch { /* il vient de s'arrêter */ }
-    await new Promise((ok) => { this.sauve = ok; f.webContents.send('coffre:avant'); setTimeout(ok, 1500) })
+    this.numerisees = await new Promise((ok) => { this.sauve = ok; f.webContents.send('coffre:avant'); setTimeout(ok, this.reste ? 8000 : 1500) }) > 0
     return this.reste
   }
 
@@ -120,6 +120,7 @@ export class FenetreCoffre {
     g.on('message', (m) => {
       if (this.gardien !== g) return // verrouillé entre-temps
       if (m === 'ouvert') this.ouvert()
+      if (m === 'retiree') this.verrouiller('La clé qui avait ouvert le coffre a été retirée.')
       if (m === 'occupe') this.presence.annonce()
       if (m === 'long') this.presence.geste() // ce que la personne a lancé, et qui doit finir : une nouvelle clé, une vérification
       if (m?.demande) this.porter(g, m)
@@ -200,13 +201,14 @@ export class FenetreCoffre {
     this.rendreVeille()
     const p = this.veille = spawn('systemd-inhibit', ['--what=sleep', '--mode=delay', '--who=Établi', '--why=Verrouiller le coffre', 'cat'], { stdio: ['pipe', 'ignore', 'ignore'] })
     p.on('error', () => {}) // un système sans systemd
-    p.stdin.on('error', () => {})
+    p.stdin?.on('error', () => {})
   }
-  rendreVeille() { this.veille?.stdin.end(); this.veille = null }
+  rendreVeille() { this.veille?.stdin?.end(); this.veille = null }
 
   /** Arrête le gardien : la clé n'est plus nulle part. Une note qui s'écrit a quelques secondes pour finir ; une ouverture en cours, aucune. */
   async eteindre() {
     clearInterval(this.ronde)
+    if (this.numerise) this.numerisation.arreter()
     const g = this.gardien, etait = this.deverrouille
     this.gardien = null
     this.deverrouille = false
@@ -230,7 +232,9 @@ export class FenetreCoffre {
     try { await this.couper(motif) } finally { this.enVerrouillage = false }
   }
   async couper(motif) {
-    this.motif = await this.rangerAvant() ? `${motif} Vérifiez ce que vous veniez d’écrire : ce n’est peut-être pas enregistré.`.trim() : motif
+    this.numerisees = false
+    const reste = await this.rangerAvant()
+    this.motif = [motif, this.numerisees && 'Les pages que vous numérisiez y sont rangées, à la date du jour.', reste && 'Vérifiez ce que vous veniez d’écrire : ce n’est peut-être pas enregistré.'].filter(Boolean).join(' ')
     await Promise.all([this.eteindre(), this.arreterFenetre()])
     this.recharger()
   }
@@ -261,7 +265,8 @@ export class FenetreCoffre {
   // ---------- ce que la fenêtre peut demander ici ----------
   actions = {
     activite: () => { this.presence.annonce() },
-    sauve: () => { this.sauve?.() },
+    /** `pages` : combien de documents numérisés il a fallu ranger pour elle. */
+    sauve: (pages) => { this.sauve?.(+pages || 0) },
     /** Ce qui est tapé et pas encore rangé : y en a-t-il ? */
     reste: (oui) => { this.reste = !!oui },
     verrouiller: () => { this.verrouiller() },
@@ -334,6 +339,22 @@ export class FenetreCoffre {
     disponibles: () => this.etabli?.disponibles() ?? [],
     prendre: (quoi) => this.etabli.prendre(quoi),
     fiche: () => this.etabli?.fiche() ?? {},
+
+    // ---------- le scanner ----------
+    /**
+     * Une page passe par ici, du scanner à la fenêtre, sans être écrite ni gardée : chaque morceau est remis à zéro une fois parti. Le
+     * gardien, lui, n'a toujours pas de réseau : il ne reçoit que le document fini, à chiffrer.
+     */
+    scanners: () => this.numerisation.connus(),
+    chercherScanners: () => this.numerisation.chercher(),
+    numeriser: async ({ n, ...o }) => {
+      const wc = this.fenetre.webContents, dire = (x) => { if (!wc.isDestroyed()) wc.send('coffre:numerisation', { n, ...x }) }
+      if (!this.deverrouille) throw new Error('Le coffre est verrouillé.')
+      this.numerise = true
+      try { const r = await this.numerisation.numeriser(o, (m) => { dire({ morceau: m }); m.fill(0); this.presence.annonce() }); dire({ fin: true }); return r } finally { this.numerise = false }
+    },
+    arreterNumerisation: () => { if (this.numerise) this.numerisation.arreter() },
+    relierScanner: () => { this.fenetres.ouvrirAccueil('scanner') },
 
     // ---------- le carnet ----------
     /** Le contact choisi, pour le document d'Établi dont c'était la demande (`id`) : lui seul le reçoit. La fenêtre n'y a laissé que ce qui lui sert. */

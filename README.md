@@ -9,7 +9,8 @@ Vos outils et vos documents au même endroit, sous Linux : des textes, des courr
 - **Chaque document a son PDF à côté**, à son nom. Chaque PDF déjà fait est gardé avec le contenu qui a servi à le faire.
 - **Quatre façons de voir ses documents** : en grille, avec la première page de chacun ; en arbre ; en colonnes ; en liste. Les dossiers vont l'un dans l'autre ; un filtre (« CV », « Identité ») passe à travers tous.
 - **De l'écriture à la signature sans changer de place** : un texte fini s'ouvre dans l'atelier PDF, se signe, s'imprime, et s'enregistre où vous voulez.
-- **Un coffre** pour vos papiers, votre carnet d'adresses et vos mots de passe : chiffré, verrouillé tout seul, fermé à Claude.
+- **Un coffre** pour vos papiers, votre carnet d'adresses et vos mots de passe : chiffré, verrouillé tout seul, fermé à Claude. Il s'ouvre avec une phrase, ou avec une clé USB ou une YubiKey et son code.
+- **Du papier au PDF** : un scanner, branché ici ou à un autre ordinateur de la maison, et chaque feuille devient une page. Dans le coffre, sans passer par le disque.
 - **À chacun son exemplaire** : une marque de cinq millimètres, qui se relit sur une photocopie ou une photo, dit à qui vous aviez donné un document qui reparaît.
 - **Des sauvegardes chiffrées**, chaque heure : sur l'ordinateur, un disque, un serveur à la maison, Proton Drive. Établi les relit, et les restaure vraiment une fois par mois.
 - **Un dossier en un seul fichier** : d'une candidature, « Réunir en un seul PDF » prend la lettre, le CV et le reste, dans l'ordre.
@@ -100,6 +101,20 @@ Ce qu'il ne fait pas : changer le texte déjà écrit dans un PDF, remplir un fo
 
 Les fichiers apportés sont copiés dans `PDF/.sources`, en clair, tant qu'un assemblage les emploie. Supprimer l'assemblage les met à la corbeille.
 
+## Numériser
+
+**Numériser**, sur l'accueil ; dans l'atelier PDF, avec les autres pages ; ou dans le coffre, « Nouveau ». Une feuille après l'autre : chacune se montre en grand, se tourne, se retire. Le papier un peu gris devient blanc et l'encre plus nette, sauf sur une photo, un fond coloré ou une page qui y perdrait. Pour la garder exactement comme le scanner la voit, décochez « Rendre le papier blanc ».
+
+**Un scanner branché à cet ordinateur** se trouve tout seul, s'il est de ceux que connaît [SANE](http://www.sane-project.org) (`sane-utils` ; pour un appareil HP en USB, aussi `libsane-hpaio`).
+
+**Branché à un autre ordinateur**, un petit serveur par exemple : Outils → « Choisir le scanner ». Établi donne une ligne à taper là-bas, et reprend celle qu'elle affiche.
+
+```bash
+wget -qO- https://etabli.aslak.fr/serveur | sudo bash -s -- scanner '<la clé d’Établi>'
+```
+
+`wget -qO-` télécharge le [script de liaison](paquet/serveur), et `sudo bash` l'exécute avec les droits d'administration. Il installe de quoi numériser s'il en manque, et crée un compte à part, `etabli-scanner`, avec la clé d'Établi : elle ne peut là-bas que numériser une page. Ni terminal, ni fichiers. La page part par SSH, sans être écrite là-bas. Il faut Debian ou Ubuntu, et un serveur SSH. Pour la retirer, la même ligne avec `scanner --retirer`.
+
 ## Le coffre
 
 Vos papiers, votre carnet d'adresses, vos mots de passe : **Coffre**, sur l'accueil ou dans Outils, ou Ctrl+Maj+K.
@@ -110,6 +125,8 @@ Vos papiers, votre carnet d'adresses, vos mots de passe : **Coffre**, sur l'accu
 
 | Pour | Comment |
 | --- | --- |
+| L'ouvrir sans taper la phrase | Sécurité → « Ajouter une clé USB », ou « une clé de sécurité » (YubiKey) : elle et son code suffisent. Retirée, il se verrouille |
+| Y mettre une feuille de papier | Nouveau → Numériser |
 | Retrouver un papier | Cherchez son nom, sa note, ou un mot du PDF |
 | Le remplir, le signer, le réunir à d'autres | « Modifier » : l'atelier PDF s'ouvre dans le coffre. Ce qu'il fait revient au coffre, et n'en sort que si vous le dites |
 | L'envoyer à quelqu'un | « En faire un exemplaire pour quelqu'un » : une petite marque, une référence cachée, un filigrane « Copie réservée à… », au choix |
@@ -127,7 +144,7 @@ Vos papiers, votre carnet d'adresses, vos mots de passe : **Coffre**, sur l'accu
 
 Dans un courrier, un CV ou un PDF, cochez **« Exemplaire suivi »** avant d'enregistrer : le coffre s'ouvre, et propose d'en faire un pour son destinataire. Ce que la marque supporte, ce qu'elle ne dit pas, et comment la vérifier : [docs/exemplaires.md](docs/exemplaires.md).
 
-Le coffre est au format [age](https://age-encryption.org) : l'outil du même nom l'ouvre sans Établi. Comment il est fait, ce qu'il ne protège pas et comment l'ouvrir ainsi : [docs/coffre.md](docs/coffre.md).
+Le coffre est au format [age](https://age-encryption.org) : l'outil du même nom l'ouvre sans Établi. Comment il est fait, ce que change une clé, ce qu'il ne protège pas et comment l'ouvrir ainsi : [docs/coffre.md](docs/coffre.md).
 
 ## Les sauvegardes
 
@@ -183,7 +200,7 @@ dossiers.json   ce que vous avez rangé dans quel dossier
 .historique/    chaque PDF fait, avec son contenu, et les versions d'avant
 ```
 
-Pour changer d'ordinateur, copiez ce dossier au même endroit, ou reprenez une [sauvegarde](#les-sauvegardes). Établi ne se connecte que pour demander sa dernière version, vers les endroits où vous avez choisi de sauvegarder, et pour prouver la date d'un document si vous le demandez : une empreinte part alors, jamais le document. Le correcteur orthographique marche hors connexion.
+Pour changer d'ordinateur, copiez ce dossier au même endroit, ou reprenez une [sauvegarde](#les-sauvegardes). Établi ne se connecte que pour demander sa dernière version, vers les endroits où vous avez choisi de sauvegarder, vers l'ordinateur où est votre scanner, et pour prouver la date d'un document si vous le demandez : une empreinte part alors, jamais le document. Le correcteur orthographique marche hors connexion.
 
 ## Ajouter une page HTML
 

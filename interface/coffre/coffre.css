@@ -8,6 +8,9 @@
 .co-seuil form > * + * { margin-top: var(--px-4); }
 .co-etat { min-height: 22px; color: var(--text-muted); font-size: 14.5px; }
 .co-etat--faux { color: var(--text-accent-actif); font-weight: var(--poids-medium); }
+.co-cle form > * + *, .co-formulaire > * + * { margin-top: var(--px-4); }
+.co-deux { display: grid; grid-template-columns: 1fr 1fr; gap: var(--px-4); }
+.co-cle .co-aide { margin-top: var(--px-1); color: var(--text-muted); font-size: 13.5px; }
 .co-points { padding-left: 1.2em; list-style: disc; }
 .co-points li + li { margin-top: var(--px-1); }
 

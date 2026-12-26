@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:net'
 import { userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
@@ -14,6 +13,7 @@ import { Retrouver } from '../principal/sauvegardes/retrouver.js'
 import { clePublique, commandeServeur, lireAdresse, lireLigne } from '../principal/sauvegardes/serveur.js'
 import { dossierJetable } from './exemples.mjs'
 import { SANS_RESTIC as RESTIC, arbre, la, ordinateur } from './ordinateur.mjs'
+import { serveurSsh } from './ssh.mjs'
 
 // Les sauvegardes hors de cet ordinateur : un vrai serveur SSH, avec la commande forcée de paquet/serveur, et un faux Proton Drive.
 const SSHD = existsSync('/usr/sbin/sshd') && la('rclone', 'ssh', 'ssh-keygen') ? false : 'sshd ou rclone n’est pas installé'
@@ -30,20 +30,10 @@ test('les adresses et la ligne du serveur : ce qui passe, ce qui est refusé', (
 })
 
 // ---------- un serveur ----------
-const portLibre = () => new Promise((ok) => { const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)) }) })
 /** Un vrai serveur SSH, avec la même commande forcée que celle de paquet/serveur. */
 async function serveur(publique, t) {
-  const d = dossierJetable('serveur'), port = await portLibre(), depots = join(d, 'depot')
-  mkdirSync(depots)
-  execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', join(d, 'hote')])
-  writeFileSync(join(d, 'cles'), `restrict,command="rclone serve restic --stdio --append-only ${depots}" ${publique}\n`, { mode: 0o600 })
-  writeFileSync(join(d, 'conf'), [`Port ${port}`, 'ListenAddress 127.0.0.1', `HostKey ${join(d, 'hote')}`, `AuthorizedKeysFile ${join(d, 'cles')}`, `PidFile ${join(d, 'pid')}`, 'StrictModes no', 'UsePAM no', 'PasswordAuthentication no', 'PermitRootLogin yes', 'LogLevel ERROR', ''].join('\n'))
-  const lancer = () => { if (process.getuid() === 0) mkdirSync('/run/sshd', { recursive: true }); execFileSync('/usr/sbin/sshd', ['-f', join(d, 'conf')]) }
-  const arreter = () => { try { process.kill(+readFileSync(join(d, 'pid'), 'utf8')) } catch { /* déjà arrêté */ } }
-  lancer()
-  t.after(arreter)
-  const [genre, blob] = readFileSync(join(d, 'hote.pub'), 'utf8').split(' ')
-  return { d, port, depots, lancer, arreter, ligne: `etabli-serveur:${port}:${genre}:${blob}` }
+  const depots = dossierJetable('depot')
+  return { depots, ...await serveurSsh(t, `restrict,command="rclone serve restic --stdio --append-only ${depots}" ${publique}`) }
 }
 test('un serveur : tout y va, et rien ne peut en être supprimé d’ici', { skip: RESTIC || SSHD, timeout: 180000 }, async (t) => {
   const m = await ordinateur(), publique = await clePublique(m.lieux.config), srv = await serveur(publique, t)
@@ -71,10 +61,7 @@ test('un serveur : tout y va, et rien ne peut en être supprimé d’ici', { ski
   await new Promise((ok) => { setTimeout(ok, 300) })
   m.ecrire('fiche.json', '{"nom":"Encore"}')
   assert.equal((await m.s.passer({ seulement: ['serveur'] })).serveur.code, 'absent')
-  rmSync(join(srv.d, 'hote')); rmSync(join(srv.d, 'hote.pub'))
-  execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', join(srv.d, 'hote')])
-  srv.lancer()
-  await new Promise((ok) => { setTimeout(ok, 300) })
+  srv.changerIdentite()
   const b = await m.s.passer({ seulement: ['serveur'] })
   assert.deepEqual([b.serveur.code, /n’est pas celui que vous aviez relié/.test(b.serveur.erreur)], ['identite', true])
 })

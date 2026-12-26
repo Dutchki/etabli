@@ -3,6 +3,7 @@
 import { lisible } from '../commun/chemins.js'
 import { confirmer, message, saisir, tenter } from '../commun/dialogue.js'
 import { $, boutons, fin, html, pluriel, poser } from '../commun/html.js'
+import { rubriqueCles } from './cles.js'
 import { creerSignature } from './exemplaires.js'
 import { SORTES, demander, gardien, le, longuement, poids } from './liens.js'
 import { GARDER, nouvellePhrase } from './phrase.js'
@@ -36,10 +37,11 @@ export async function securite({ infos, etat, rafraichir }) {
       <section><h3>Feuille de secours</h3><p>${etat.feuille ? fin(`Faite ${le(etat.feuille)}`) : 'Pas encore faite.'} Elle rouvre le coffre si vous oubliez votre phrase.</p>
         <div class="et-actions"><button class="et-lien" type="button" data-faire="feuille">Imprimer la feuille</button><button class="et-lien" type="button" data-faire="moities">L’imprimer en deux moitiés</button></div>
         <p class="co-etat">Deux moitiés, à deux endroits : celui qui en trouve une n’en fait rien. Mais il vous faut les deux.</p></section>
+      <section id="co-cles"></section>
       <section><h3>Verrouillage</h3><label class="as-champ"><span class="as-champ__libelle">Sans activité pendant</span><select class="as-champ__saisie" id="co-delai">${DELAIS.map((m) => html`<option value="${m}" ${m === infos.delai ? 'selected' : ''}>${m} minutes</option>`)}</select></label>
         <p class="co-etat">Et tout de suite quand l’écran se verrouille, quand l’ordinateur se met en veille, ou quand cette fenêtre se ferme.</p></section>
       <section><h3>Phrase et clé</h3><div class="et-actions"><button class="et-lien" type="button" data-faire="phrase">Changer la phrase</button><button class="et-lien" type="button" data-faire="cle">Changer la clé</button></div>
-        <p class="co-etat">Changer la clé rechiffre tout : l’ancienne feuille de secours n’ouvre plus rien, ni un vieux fichier de clé copié ailleurs. À faire si la feuille est perdue, ou si quelqu’un a pu voir votre phrase.</p></section>
+        <p class="co-etat">Changer la clé rechiffre tout : l’ancienne feuille de secours n’ouvre plus rien, ni un vieux fichier de clé copié ailleurs, ni une clé USB ou de sécurité. À faire si la feuille est perdue, ou si quelqu’un a pu voir votre phrase.</p></section>
       <section><h3>Votre signature</h3><p>${signature ? html`<b>${signature.nom}</b>, créée ${fin(le(signature.cree))} Son empreinte, à donner à qui veut s’assurer qu’elle est la vôtre : <span class="co-empreinte">${signature.empreinte}</span>` : 'Pas encore créée. Elle prouve qu’un exemplaire n’a pas changé depuis que vous l’avez donné.'}</p>
         <div class="et-actions">${signature ? html`<button class="et-lien" type="button" data-faire="certificat">Enregistrer le certificat</button><button class="et-lien et-lien--doux" type="button" data-faire="signature">En faire une autre</button>` : html`<button class="et-lien" type="button" data-faire="signature">La créer</button>`}</div>
         <p class="co-etat">Seule une signature « qualifiée » vaut d’office celle de votre main. Elle passe par un prestataire agréé, qui vérifie qui vous êtes : celle-ci ne la remplace pas.</p></section>
@@ -50,6 +52,7 @@ export async function securite({ infos, etat, rafraichir }) {
         <p class="co-etat">Un programme malveillant lancé sous votre compte peut lire l’écran et le clavier pendant que le coffre est ouvert. Aucun coffre logiciel ne protège de cela.</p></section>
       <section><h3>Journal</h3><ul class="et-liste co-journal">${journal.slice(0, 100).map((x) => html`<li class="et-ligne"><div><b>${x.quoi}</b>${x.nom && html`<br><small>${x.nom}</small>`}</div><span class="et-ligne__date">${le(x.date, { heure: true })}</span></li>`)}</ul></section></div>`)
   document.body.append(d)
+  await rubriqueCles($('#co-cles', d), { rafraichir })
 
   const imprimer = async (deux) => {
     const phrase = await secret('Feuille de secours', 'Votre phrase', 'Continuer', 'Elle est redemandée : un coffre laissé ouvert ne donne pas sa clé.')
@@ -64,25 +67,30 @@ export async function securite({ infos, etat, rafraichir }) {
     feuille: tenter(() => imprimer(false)),
     moities: tenter(() => imprimer(true)),
     phrase: tenter(async () => {
-      const ancienne = await secret('Changer la phrase', 'Votre phrase d’aujourd’hui', 'Continuer')
-      if (!ancienne) return
+      // Oubliée, mais une clé est branchée : son code en tient lieu.
+      const { cles } = await gardien('clesBranchees'), laquelle = (c) => (c.genre === 'usb' ? `la clé USB « ${c.nom} »` : 'la clé de sécurité')
+      const r = await saisir({ titre: 'Changer la phrase', libelle: 'Votre phrase d’aujourd’hui', oui: 'Continuer', secret: true, ...(cles.length ? { choix: cles.map((c, i) => ({ nom: `Je l’ai oubliée : prendre le code de ${laquelle(c)}`, valeur: String(i) })) } : {}) })
+      if (!r) return
+      const cle = r.choisi ? cles[+r.texte] : null, code = cle && await secret('Changer la phrase', `Le code de ${laquelle(cle)}`, 'Continuer'), ancienne = r.texte ?? r
+      if (cle && !code) return
       const neuve = await nouvellePhrase({ titre: 'Changer la phrase', dit: 'Huit mots tirés au hasard. Écrivez-les sur un papier, le temps de les retenir.', oui: 'Changer la phrase' })
       if (!neuve) return
       message('Un instant…')
-      await gardien('changerPhrase', ancienne, neuve)
-      message('Votre phrase est changée. Les sauvegardes d’avant s’ouvrent encore avec l’ancienne.')
+      await (code ? longuement(message, 'changerPhraseAvecCle', cle, code, neuve) : gardien('changerPhrase', ancienne, neuve))
+      message('Votre phrase est changée. Les sauvegardes d’avant s’ouvrent encore avec l’ancienne, et vos clés ouvrent toujours le coffre.')
     }),
     cle: tenter(async () => {
       const phrase = await secret('Changer la clé', 'Votre phrase d’aujourd’hui', 'Continuer')
       if (!phrase) return
       const neuve = await nouvellePhrase({ titre: 'Changer la clé', dit: ['Tout va être rechiffré avec une autre clé, et cette phrase-ci. Écrivez-la sur un papier, le temps de la retenir.', 'Ne gardez celle d’aujourd’hui que si personne n’a pu la voir : elle ouvrirait encore le coffre.'], oui: 'Tout rechiffrer', garder: 'Garder ma phrase' })
       if (!neuve) return
+      const avait = (await gardien('cles')).cles.length > 0
       try {
         await avancement('Changement de la clé', 'Chaque document est relu, rechiffré, puis relu encore. L’ancien coffre n’est remplacé qu’à la fin.', (dire) => longuement(dire, 'renouveler', phrase, neuve === GARDER ? null : neuve))
       } catch (e) { if (e.code !== 'arret') throw e; return message('Arrêté : rien n’a changé.') }
       await rafraichir()
       d.close()
-      message('La clé est changée. Faites une nouvelle feuille de secours, et détruisez l’ancienne.')
+      message(`La clé est changée. Faites une nouvelle feuille de secours, et détruisez l’ancienne.${avait ? ' Vos clés USB et de sécurité sont à ajouter de nouveau.' : ''}`)
     }),
     signature: tenter(async () => { if (await creerSignature(signature?.nom)) { d.close(); message('Votre signature est créée. Elle s’ajoute à un exemplaire quand vous le cochez.') } }),
     certificat: tenter(async () => { const ou = await demander('ou', `${signature.nom}.cer`); if (ou) { await gardien('certificat', ou); message('Le certificat est enregistré. Il ne contient pas votre clé.', ['Montrer', () => demander('montrer', ou.chemin)]) } }),

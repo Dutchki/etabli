@@ -32,6 +32,9 @@ export const OUTILS = [
 export const COFFRE = { titre: 'Coffre', dit: 'Vos papiers importants, votre carnet d’adresses et vos mots de passe, chiffrés. Il se verrouille seul.' }
 export const boutonsCoffre = ({ existe, ouvert }) => html`${lien('coffre', existe ? 'Ouvrir' : 'Créer le coffre')}${ouvert && html`<button class="et-lien et-lien--doux" type="button" data-faire="verrouiller-coffre">Verrouiller</button>`}`
 
+/** Une feuille, puis l'autre : un PDF. */
+export const SCANNER = { titre: 'Scanner', dit: 'Une feuille après l’autre, du scanner à un PDF ou au coffre. Il est branché à cet ordinateur, ou à un autre de la maison.' }
+
 export const SAUVEGARDES = { titre: 'Sauvegardes', dit: 'Une copie chiffrée de tout Établi, chaque heure : sur cet ordinateur, un disque, un serveur à la maison, Proton Drive.' }
 /** Où elles en sont, en une ligne. */
 export function direSauvegardes(s) {
@@ -55,6 +58,7 @@ export function elements({ docs, suivi, pages, coffre, sauvegardes }) {
       return { id: o.id, genre: 'outil', titre: o.titre, large: 1, rendre: () => tuile('Outil', o.titre, etat(l, o.un, o.plusieurs), html`${lien(o.faire, o.neuf)}${toutVoir(`documents/${o.id}`)}`, l.length ? vers(`documents/${o.id}`) : html`data-faire="${o.faire}"`) }
     }),
     { id: 'coffre', genre: 'outil', titre: COFFRE.titre, large: 1, rendre: () => tuile('Outil', COFFRE.titre, !coffre.existe ? 'Un endroit chiffré pour vos papiers, vos contacts et vos mots de passe' : coffre.ouvert ? 'Ouvert' : 'Verrouillé', boutonsCoffre(coffre), html`data-faire="coffre"`) },
+    { id: 'scanner', genre: 'outil', titre: SCANNER.titre, large: 1, rendre: () => tuile('Outil', SCANNER.titre, 'De la feuille au PDF', html`${lien('numeriser', 'Numériser')}<a class="et-lien et-lien--doux" href="#scanner">Régler</a>`, html`data-faire="numeriser"`) },
     { id: 'sauvegardes', genre: 'outil', titre: SAUVEGARDES.titre, large: 1, rendre: () => tuile('Outil', SAUVEGARDES.titre, direSauvegardes(sauvegardes), sauvegardes.reglees ? html`${lien('sauvegarder', 'Sauvegarder')}${toutVoir('sauvegardes')}` : html`<a class="et-lien" href="#sauvegardes">Commencer</a>`, vers('sauvegardes')) },
     { id: 'candidatures', genre: 'page', titre: 'Suivi des candidatures', large: 1, rendre: () => tuile('Page', 'Suivi des candidatures', c.length ? [pluriel(c.length, 'fiche'), discussion && `${discussion} en discussion`, retard && `${pluriel(retard, 'relance')} en retard`].filter(Boolean).join(' · ') : 'Aucune fiche pour l’instant', html`${lien('nouvelle-candidature', 'Nouvelle fiche')}${toutVoir('candidatures')}`, vers('candidatures')) },
     ...pages.map((p) => ({ id: `page:${p.id}`, genre: 'page', titre: p.titre, large: 1, rendre: () => tuile('Page', p.titre, p.fichiers ? pluriel(p.fichiers, 'fichier produit', 'fichiers produits') : `Version du ${dateCourte(p.modifiee.slice(0, 10))}`, html`<button class="et-lien" type="button" data-faire="page" data-id="${p.id}">Ouvrir</button>`, html`data-faire="page" data-id="${p.id}"`) })),

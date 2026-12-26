@@ -2,6 +2,17 @@
 
 La version d'un paquet est la date de son dernier commit (UTC), par exemple `2026.12.24.1900`.
 
+## 26 décembre 2026, une feuille, une clé
+
+- **Numériser** : une feuille après l'autre, du scanner à un PDF, dans l'atelier ou directement dans le coffre. Chaque page se montre à mesure, se tourne, se retire. Rien n'en est écrit en clair.
+- **Un scanner branché à un autre ordinateur** de la maison sert comme s'il était ici : une ligne à y taper, par SSH, avec une clé qui ne peut que numériser.
+- **Coffre : l'ouvrir avec une clé USB et un code**, au lieu de la phrase. Établi pose un petit fichier dessus, et ne touche à rien d'autre.
+- **Coffre : l'ouvrir avec une clé de sécurité** (YubiKey, ou une autre à la norme FIDO2) et son code. Elle ne se copie pas, et se bloque après huit codes faux.
+- **La clé retirée, le coffre se verrouille.** La phrase et la feuille de secours ouvrent toujours ; et si la phrase est oubliée, une clé et son code permettent d'en mettre une autre.
+- **Mots de passe** : ceux qui servent à plusieurs endroits se lisent toujours dans le même ordre.
+
+Deux relectures ont cherché à prendre tout cela en défaut : une clé USB qui se fige, une clé d'avant un changement de clé, des pages numérisées juste avant un verrouillage, un serveur hostile. Ce qu'elles ont trouvé est corrigé avant d'être publié, et chaque cas a son essai. Chaque écriture sur le disque, quand on ajoute, retire ou change une clé, a été coupée net, puis refusée : rien ne s'est perdu.
+
 ## 26 décembre 2026, écrire, ranger, signer au même endroit
 
 - **Documents se voit de quatre façons** : en grille, avec la première page de chacun ; en arbre ; en colonnes, avec l'aperçu et les actions à droite ; en liste. Les dossiers vont l'un dans l'autre, et existent même vides. Le coffre a les mêmes.

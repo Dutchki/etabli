@@ -14,10 +14,11 @@ const RUBRIQUES = {
   importer: () => import('../importer/vue.js'),
   reglages: () => import('../reglages/vue.js'),
   sauvegardes: () => import('../sauvegardes/vue.js'),
+  scanner: () => import('../scanner/vue.js'),
 }
 
 /** Ce qui n'a pas sa place dans la barre se range sous une rubrique. */
-const SOUS = { candidatures: 'pages', sauvegardes: 'outils' }
+const SOUS = { candidatures: 'pages', sauvegardes: 'outils', scanner: 'outils' }
 
 let actuelle = null // { nom, vue } : `vue` peut avoir actualiser(quoi), finir(), quitter()
 let tour = 0

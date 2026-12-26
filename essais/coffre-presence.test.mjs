@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
-import { MINUTE, Presence } from '../principal/coffre/presence.js'
+import { MINUTE, Presence, Travail } from '../principal/coffre/presence.js'
 
 // Qui dit que la personne est là ? Le processus principal, sur ce qu'il voit lui-même. Le temps, ici, passe quand on le dit.
 const vrai = Date.now
@@ -32,6 +32,14 @@ test('ce qu’une page annonce compte, un quart d’heure au plus après le dern
   // Un délai plus long que le quart d'heure est respecté.
   passer(0.2)
   assert.deepEqual([p.partie(30), p.partie(5)], [0, 15])
+})
+
+test('un long travail garde le coffre ouvert tant qu’il avance, et pas s’il reste sur place', () => {
+  const p = new Presence(), t = new Travail(true), suivre = (minutes) => { for (let i = 0; i < minutes * 6; i++) { if (t.dit() === 'long') p.geste(); if (p.partie(5)) return i / 6; passer(1 / 6) } return minutes }
+  for (let i = 0; i < 12; i++) { t.avance(); assert.equal(suivre(5), 5, 'une heure de travail, un document après l’autre') }
+  const tenu = suivre(60)
+  assert.ok(tenu > 9 && tenu < 16, `arrêté : verrouillé au bout de ${tenu} minutes`)
+  assert.equal(new Travail().dit(), 'occupe')
 })
 
 test('le curseur et l’inactivité du système disent aussi qu’elle est là, si la fenêtre du coffre a la main', () => {

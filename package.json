@@ -41,6 +41,7 @@
   },
   "desktopName": "etabli.desktop",
   "dependencies": {
+    "@scure/base": "2.5.1",
     "age-encryption": "0.3.1"
   }
 }

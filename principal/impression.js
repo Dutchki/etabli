@@ -52,9 +52,10 @@ export async function imprimer(octets, { imprimante, exemplaires = 1, pages = ''
   return new Promise((ok, ko) => {
     const p = spawn('lp', [...a, '--', '-'], { ...OPTIONS(), stdio: ['pipe', 'pipe', 'pipe'], timeout: 120000 })
     let dit = '', plainte = ''
+    p.on('error', () => ko(new Error('Le programme d’impression ne répond pas.')))
+    if (!p.stdout) return // il n'a pas pu être lancé : « error » le dira
     p.stdout.on('data', (x) => { dit += x })
     p.stderr.on('data', (x) => { plainte += x })
-    p.on('error', () => ko(new Error('Le programme d’impression ne répond pas.')))
     p.on('close', (code) => { const id = /request id is (\S+)/.exec(dit)?.[1]; if (code === 0 && id) ok(id); else ko(new Error(`L’imprimante a refusé ce document${plainte.trim() ? ` : ${plainte.trim().replace(/^lp:\s*/, '').slice(0, 160)}` : '.'}`)) })
     p.stdin.on('error', () => {}) // il s'est arrêté avant la fin : « close » dira pourquoi
     p.stdin.end(octets)

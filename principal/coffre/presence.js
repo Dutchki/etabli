@@ -9,6 +9,17 @@ const ATTENTE = 15
 /** Les gestes qu'Electron rapporte et qui viennent du système. Un défilement, lui, peut être renvoyé par un cadre. */
 const GESTES = new Set(['mouseDown', 'mouseMove', 'mouseWheel', 'touchStart', 'keyDown', 'rawKeyDown'])
 
+/**
+ * Ce que le gardien est en train de faire. Une nouvelle clé, une vérification (`long`) valent un geste, pour qu'elles s'achèvent, mais
+ * seulement tant qu'elles avancent : retenues par un disque qui ne répond plus, elles ne gardent pas le coffre ouvert.
+ */
+export class Travail {
+  constructor(long = false) { this.long = long; this.avance() }
+  avance() { this.depuis = Date.now() }
+  /** Ce qu'il faut en dire au processus principal : « long », « occupe », ou rien. */
+  dit() { return Date.now() - this.depuis > 10 * MINUTE ? '' : this.long ? 'long' : 'occupe' }
+}
+
 export class Presence {
   constructor() { this.geste() }
   geste() { this.vrai = this.dernier = Date.now() }

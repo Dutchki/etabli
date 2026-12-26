@@ -11,21 +11,23 @@ import { runInNewContext } from 'node:vm'
 import { capacites, imprimantes, imprimer } from '../impression.js'
 import { Ateliers } from './ateliers.js'
 import { Carnet } from './carnet.js'
+import { Cles } from './cles.js'
 import { Coffre, MONTRABLE, sortir, typeDe } from './coffre.js'
 import { Exemplaires } from './exemplaires.js'
 import { couper, normaliser, recoller, tirer } from './mots.js'
+import { Travail } from './presence.js'
 
 // S'il plantait, rien de sa mémoire n'irait sur le disque : ni dans une image, ni chez qui les ramasse (apport, systemd-coredump).
 try { writeFileSync('/proc/self/coredump_filter', '0') } catch { /* un système qui n'en a pas */ }
 
-const { racine, memoire, voir, travail } = JSON.parse(process.argv[2])
+const { racine, memoire, voir, travail, lieux } = JSON.parse(process.argv[2])
 const coffre = new Coffre(racine, { memoire, ...(travail ? { travail } : {}) })
 const parent = process.parentPort
 // Le réseau des preuves de date : le gardien n'en a pas, il demande au processus principal. Il n'envoie que des empreintes.
 const demandes = new Map()
 let numero = 0
 const exemplaires = new Exemplaires(coffre, (quoi, ...donnees) => new Promise((ok, ko) => { demandes.set(++numero, { ok, ko }); parent.postMessage({ demande: numero, quoi, donnees }) }))
-const carnet = new Carnet(coffre), ateliers = new Ateliers(coffre)
+const carnet = new Carnet(coffre), ateliers = new Ateliers(coffre), cles = new Cles(coffre, lieux)
 // Un changement de clé coupé net par un verrouillage ou une panne : il se termine, ou s'efface, avant toute réponse.
 const pret = Coffre.reparer(racine).catch(() => {})
 
@@ -43,6 +45,21 @@ async function suivre() {
 }
 let dehors = null // la ligne de la fenêtre
 /**
+ * Les clés, chaque seconde. Fermé : la fenêtre sait s'il y en a une de branchée. Ouvert : si celle qui l'a ouvert n'est plus là, le coffre
+ * se verrouille, sauf si l'on a dit que non.
+ */
+let vues = '' // ce que la fenêtre en sait
+async function guetter() {
+  try {
+    if (coffre.ouvert) { if (coffre.index.retrait !== false && await cles.perdue()) { cles.tenue = null; parent.postMessage('retiree') } } else {
+      const l = JSON.stringify(await cles.dehors())
+      if (vues && l !== vues) { vues = l; dehors?.postMessage({ evenement: 'cles' }) }
+    }
+  } catch { /* la prochaine fois */ }
+  setTimeout(guetter, 1000)
+}
+setTimeout(guetter, 1000)
+/**
  * Ce que la fenêtre ne peut pas dire d'un papier : qu'il est l'exemplaire de quelqu'un, un contact, un mot de passe, un travail de
  * l'atelier, qu'il a sa preuve, ni depuis quand il est là.
  */
@@ -59,6 +76,20 @@ const actions = {
   creer: (phrase) => ouvrir(() => coffre.creer(phrase)),
   ouvrir: (phrase) => ouvrir(() => coffre.ouvrir(phrase)),
   ouvrirAvecMots: (mots, phrase) => ouvrir(() => coffre.ouvrirAvecMots(mots, phrase)),
+
+  // ---------- les clés (cles.js) ----------
+  clesBranchees: async () => { const l = await cles.dehors(); vues = JSON.stringify(l); return l },
+  ouvrirAvecCle: (cle, code, avance) => ouvrir(() => cles.ouvrir({ genre: cle.genre, id: String(cle.id) }, String(code), avance)),
+  cles: async () => ({ cles: await cles.lister(), retrait: coffre.index.retrait !== false }),
+  clesPossibles: () => cles.possibles(),
+  monterCle: (source) => cles.monter(String(source)),
+  changerPhraseAvecCle: (cle, code, neuve, avance) => avecPhrase(() => cles.changerPhrase({ genre: cle.genre, id: String(cle.id) }, String(code), neuve, avance)),
+  regarderFido: () => cles.regarderFido(),
+  ajouterCle: (genre, champs, avance) => avecPhrase(() => (genre === 'usb' ? cles.ajouterUsb(champs, avance) : cles.ajouterFido(champs, avance))),
+  renoncerCle: () => cles.renoncer(),
+  retirerCle: (id) => cles.retirer(String(id)),
+  /** Cochée alors que la clé est déjà partie, la case ne verrouille pas sous les yeux de qui la coche. */
+  verrouRetrait: async (oui) => { if (oui === true && await cles.perdue()) cles.tenue = null; await coffre.changer((index) => { index.retrait = oui === true }) },
 
   etat: () => coffre.etat(),
   lister: (options) => coffre.lister(options),
@@ -160,7 +191,7 @@ const actions = {
     parent.postMessage({ montrer: c })
   },
 }
-const LONGUES = new Set(['verifier', 'renouveler', 'importerContacts', 'garderExport'])
+const LONGUES = new Set(['verifier', 'renouveler', 'importerContacts', 'garderExport', 'ouvrirAvecCle', 'ajouterCle', 'changerPhraseAvecCle'])
 /**
  * D'un programme à l'autre, des octets partent avec tout le bloc de mémoire où ils sont : Node range les petits à plusieurs dans le
  * même. Ceux d'un document ont donc le leur, sans rien autour.
@@ -170,11 +201,11 @@ const seuls = (v) => (v?.octets?.buffer && v.octets.byteLength !== v.octets.buff
 function brancher(port) {
   dehors = port
   port.on('message', async ({ data: { id, action, donnees = [] } }) => {
-    const vivre = () => parent.postMessage(LONGUES.has(action) ? 'long' : 'occupe'), vivant = setInterval(vivre, 5000)
+    const travail = new Travail(LONGUES.has(action)), vivre = () => { const t = travail.dit(); if (t) parent.postMessage(t) }, vivant = setInterval(vivre, 5000)
     try {
       if (!Object.hasOwn(actions, action)) throw new Error('Action inconnue.')
       await pret
-      const dire = (etape) => { vivre(); port.postMessage({ id, etape }) }
+      const dire = (etape) => { travail.avance(); vivre(); port.postMessage({ id, etape }) }
       port.postMessage({ id, valeur: seuls(await actions[action](...donnees, ...(LONGUES.has(action) ? [dire] : []))) })
     } catch (e) {
       port.postMessage({ id, erreur: e?.message ?? String(e), code: e?.code ?? null })

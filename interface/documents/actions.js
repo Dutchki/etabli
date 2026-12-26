@@ -105,13 +105,13 @@ export function brancher(racine, trouver) {
 }
 
 // ---------- « Nouveau » ----------
-const NEUFS = [['textes', 'Texte', 'Une page blanche, à écrire'], ['courriers', 'Courrier', 'L’adresse, l’objet et les formules sont en place'], ['cv', 'CV', 'Depuis votre fiche, avec un modèle'], ['pdf', 'PDF', 'Réunir des fichiers, remplir, signer']]
+const NEUFS = [['textes', 'Texte', 'Une page blanche, à écrire'], ['courriers', 'Courrier', 'L’adresse, l’objet et les formules sont en place'], ['cv', 'CV', 'Depuis votre fiche, avec un modèle'], ['pdf', 'PDF', 'Réunir des fichiers, remplir, signer'], ['numeriser', 'Numériser', 'Une feuille ou plusieurs, du scanner à un PDF']]
 /** Tout ce qu'on peut créer, au même endroit. `dossiers` : y ajouter de quoi créer un dossier et apporter un fichier. */
 export const menuNouveau = ({ dossiers = false } = {}) => html`<details class="et-menu et-menu--neuf"><summary class="as-bouton">Nouveau</summary><div class="et-menu__volet">
   ${NEUFS.map(([outil, nom, dit]) => html`<button type="button" data-faire="neuf" data-outil="${outil}">${nom}<small>${dit}</small></button>`)}
   ${dossiers && html`<hr><button type="button" data-faire="dossier-neuf">Dossier</button><button type="button" data-faire="apporter">Fichier de l’ordinateur<small>Une copie, rangée ici</small></button>`}</div></details>`
 /** Commence un document ; `dossier` : là où il se rangera à son premier enregistrement. */
-export const neuf = (outil, dossier = '') => (outil === 'cv' ? tenter(nouveauCV)({ dossier }) : nouveau(outil, { dossier }))
+export const neuf = (outil, dossier = '') => (outil === 'cv' ? tenter(nouveauCV)({ dossier }) : outil === 'numeriser' ? nouveau('pdf', { dossier, numeriser: 1 }) : nouveau(outil, { dossier }))
 
 // ---------- les dossiers ----------
 /** Tout ce qui se range, chacun avec son dossier, le plus récent d'abord : { tous: [{ cle, genre, nom, date, dossier, recherche, doc | fichier }], crees, rangement }. */

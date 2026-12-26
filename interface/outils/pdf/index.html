@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="../../asalas/css/asalas.css">
 <link rel="stylesheet" href="../../commun/etabli.css">
 <link rel="stylesheet" href="../../commun/atelier.css">
+<link rel="stylesheet" href="../../commun/numeriser.css">
 <link rel="stylesheet" href="../../polices/polices.css">
 <link rel="stylesheet" href="pdf.css">
 <link rel="stylesheet" href="poses.css">
@@ -34,7 +35,7 @@
   <div id="avis"></div>
 
   <details class="at-bloc" open><summary>Pages <small id="r-pages"></small></summary><div>
-    <div class="et-actions"><button class="as-bouton as-bouton--ouvert as-bouton--petit pd-coffre" type="button" data-faire="coffre">Prendre dans le coffre</button><button class="as-bouton as-bouton--ouvert as-bouton--petit" type="button" data-faire="ajouter">Ajouter des fichiers</button><button class="et-lien" type="button" data-faire="etabli">Prendre dans Établi</button><button class="et-lien pd-ordinaire" type="button" data-faire="coffre">Prendre dans le coffre</button><button class="et-lien" type="button" data-faire="blanche">Page blanche</button></div>
+    <div class="et-actions"><button class="as-bouton as-bouton--ouvert as-bouton--petit pd-coffre" type="button" data-faire="coffre">Prendre dans le coffre</button><button class="as-bouton as-bouton--ouvert as-bouton--petit" type="button" data-faire="ajouter">Ajouter des fichiers</button><button class="et-lien" type="button" data-faire="etabli">Prendre dans Établi</button><button class="et-lien" type="button" data-faire="numeriser">Numériser</button><button class="et-lien pd-ordinaire" type="button" data-faire="coffre">Prendre dans le coffre</button><button class="et-lien" type="button" data-faire="blanche">Page blanche</button></div>
     <ul class="pd-grille" id="grille" role="listbox" aria-multiselectable="true" aria-label="Pages, dans l’ordre du PDF"></ul>
     <div class="pd-choix" id="choix"></div>
   </div></details>
@@ -76,7 +77,7 @@
     <div class="pd-depot" id="depot">
       <p class="pd-depot__titre">Déposez ici vos PDF et vos photos</p>
       <p>Réunissez-les, mettez les pages dans l’ordre, remplissez, signez. Vos fichiers d’origine ne changent pas.</p>
-      <div class="et-actions"><button class="as-bouton pd-coffre" type="button" data-faire="coffre">Prendre dans le coffre</button><button class="as-bouton pd-ordinaire" type="button" data-faire="ajouter">Choisir des fichiers</button><button class="as-bouton as-bouton--ouvert pd-coffre" type="button" data-faire="ajouter">Choisir des fichiers</button><button class="as-bouton as-bouton--ouvert pd-ordinaire" type="button" data-faire="etabli">Prendre dans Établi</button></div>
+      <div class="et-actions"><button class="as-bouton pd-coffre" type="button" data-faire="coffre">Prendre dans le coffre</button><button class="as-bouton pd-ordinaire" type="button" data-faire="ajouter">Choisir des fichiers</button><button class="as-bouton as-bouton--ouvert pd-coffre" type="button" data-faire="ajouter">Choisir des fichiers</button><button class="as-bouton as-bouton--ouvert pd-ordinaire" type="button" data-faire="etabli">Prendre dans Établi</button><button class="et-lien" type="button" data-faire="numeriser">Numériser</button></div>
     </div>
     <ol class="pd-feuilles" id="feuilles"></ol>
   </div>

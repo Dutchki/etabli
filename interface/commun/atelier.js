@@ -16,7 +16,8 @@ import { refermer } from './menu.js'
  * @param {object} [options.sorties]  ce que l'outil sait de son PDF :
  *   `nom()` ; `renommer(nom)`, un nom choisi en l'enregistrant ; `pret()`, faux si la personne préfère d'abord le compléter ;
  *   `faits()`, le PDF qu'il assemble lui-même, ou null si on renonce ; `suite()`, des actions à proposer après ; `quoi`, « Le courrier » ;
- *   `reelle()`, à imprimer à sa taille exacte ; `pages()` ; `original()`, le nom du fichier qu'il peut remplacer
+ *   `reelle()`, à imprimer à sa taille exacte ; `pages()` ; `original()`, le nom du fichier qu'il peut remplacer ;
+ *   `restes()`, avant de fermer : ce qui n'est pas encore dans le document
  */
 export class Atelier {
   constructor(outil, contenu, { id = null, surEtat = () => {}, recevoir, avant, dossier = '', sorties = {} } = {}) {
@@ -28,11 +29,13 @@ export class Atelier {
     this.bientot = attendre(() => this.enregistrer(), 700)
     sur('documents', () => this.regarder().catch(() => {}))
     sur('avant-fermeture', async () => {
+      let perdu = ''
       try {
         document.activeElement?.blur?.()
+        await this.sorties.restes?.().catch((e) => { perdu = e.message })
         do { this.souci = ''; await this.enregistrer() } while (this.change && !this.souci) // ce qu'on tape encore pendant qu'il écrit
         for (let t; t !== this.sortant;) { t = this.sortant; await t; await new Promise((ok) => { setTimeout(ok) }) } // un PDF qui s'écrit
-      } finally { appeler('fenetre.prete', this.change ? this.souci : '') }
+      } finally { appeler('fenetre.prete', perdu || (this.change ? this.souci : '')) }
     })
     sur('faire', (quoi) => this.faire(quoi))
     refermer()

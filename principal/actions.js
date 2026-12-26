@@ -7,6 +7,7 @@ import { userInfo } from 'node:os'
 import { basename, dirname, extname, join, sep } from 'node:path'
 import { Candidatures } from './candidatures.js'
 import { ecrireACote, provisoireDe } from './coffre/coffre.js'
+import { lireAdresse, lireLigne } from './ssh.js'
 import { fichiersDe } from './coffre/originaux.js'
 import { PANNES, ecrireFichier, ecrireJSON, existe, lireJSON, nomSur } from './dossier.js'
 import { valider } from '../interface/accueil/disposition.js'
@@ -31,7 +32,7 @@ export const POUR_PDF = /\.(pdf|jpe?g|png|webp)$/i
 const APPORTES = 'Apportés'
 const enOctets = (x) => { if (!(x instanceof Uint8Array) || !x.length) throw new Error('Ce fichier est vide.'); return Buffer.from(x.buffer, x.byteOffset, x.byteLength) }
 
-export function brancherActions({ dossier, bibliotheque, candidatures, rangement, fiche, pages, reglages, fenetres, coffre, sauvegardes, version, jeter }) {
+export function brancherActions({ dossier, bibliotheque, candidatures, rangement, fiche, pages, reglages, fenetres, coffre, sauvegardes, numerisation, version, jeter }) {
   const services = { dossier, bibliotheque, candidatures, fiche, pages }
   const change = (quoi, e) => fenetres.diffuser(quoi, null, e?.sender.id)
   const fenetreDe = (e) => fenetres.toutes().find((f) => f.webContents === e.sender)
@@ -52,6 +53,7 @@ export function brancherActions({ dossier, bibliotheque, candidatures, rangement
   const versionSure = (v) => { if (!/^[0-9a-f]{8,64}$/.test(v ?? '')) throw new Error('Cette version n’existe pas.'); return v }
 
   let analyse = [] // la dernière analyse d'import : ses lignes, avec leur contenu
+  let numerise = 0 // la fenêtre qui numérise, s'il y en a une
   const presenter = async (fichiers, { recherche = false } = {}) => {
     const lignes = analyser(fichiers, { connus: await dejaLa(services) })
     if (recherche) for (const l of lignes) if (l.type === 'page') l.coche = false
@@ -369,6 +371,37 @@ export function brancherActions({ dossier, bibliotheque, candidatures, rangement
     'fichiers.supprimer': async (e, relatif) => { await jeter(dansDossier(join('Fichiers', relatif))); change('fichiers') },
 
     // ---------- imprimer ----------
+    // ---------- le scanner ----------
+    'numerisation.connus': () => numerisation.connus(),
+    'numerisation.chercher': () => numerisation.chercher(),
+    /**
+     * Une page, qui arrive à la fenêtre par morceaux (« etabli:numerisation »), puis « fin ». Seulement après un vrai geste, et au vu de
+     * tous, dans la barre de titre : cette fenêtre lit des PDF venus d'ailleurs, et ce qui est resté sur la vitre ne regarde aucun d'eux.
+     */
+    'numerisation.page': async (e, { n, ...o }) => {
+      const wc = e.sender, f = fenetreDe(e), dire = (x) => { if (!wc.isDestroyed()) wc.send('etabli:numerisation', { n, ...x }) }, retenir = (x) => x.preventDefault()
+      if (Date.now() - (f?.geste ?? 0) > 10000) throw new Error('Cliquez sur « Numériser » pour commencer.')
+      if (numerise) throw new Error('Une page est déjà en train d’être numérisée.')
+      // La fenêtre fermée, plus personne n'attend cette page.
+      const partie = () => numerisation.arreter()
+      numerise = wc.id
+      wc.once('destroyed', partie)
+      f.on('page-title-updated', retenir)
+      f.setTitle('Numérisation en cours')
+      try { const r = await numerisation.numeriser(o, (m) => dire({ morceau: m })); dire({ fin: true }); return r } finally {
+        numerise = 0
+        if (!wc.isDestroyed()) { wc.removeListener('destroyed', partie); f.removeListener('page-title-updated', retenir); f.setTitle(wc.getTitle()) }
+      }
+    },
+    /** Celle qui l'a demandée peut l'arrêter, et elle seule : ni une autre, ni celle du coffre, n'est coupée. */
+    'numerisation.arreter': (e) => { if (numerise === e.sender.id) numerisation.arreter() },
+    /** Ce qu'on tape sur l'autre ordinateur ; et le serveur des sauvegardes, s'il y en a un : c'est souvent le même. */
+    'numerisation.commande': async () => ({ commande: await numerisation.commande(), sauvegardes: (await sauvegardes.serveurRelie())?.hote ?? null }),
+    'numerisation.lire': (e, ligne) => { const r = lireLigne(ligne); return { adresse: r.proposee ?? '' } },
+    /** Sans adresse ni ligne : celui des sauvegardes, dont on connaît déjà l'identité. */
+    'numerisation.relier': async (e, adresse, ligne) => numerisation.relier(ligne ? { hote: lireAdresse(adresse), ...lireLigne(ligne) } : await sauvegardes.serveurRelie()),
+    'numerisation.delier': () => numerisation.delier(),
+
     'impression.imprimantes': () => imprimantes(),
     'impression.capacites': (e, nom) => capacites(String(nom)),
     /** La fenêtre à l'écran, ce qu'un outil vient d'assembler, ou un fichier de Documents. */
@@ -429,7 +462,7 @@ export function brancherActions({ dossier, bibliotheque, candidatures, rangement
     if (e.senderFrame?.parent || !e.senderFrame?.url.startsWith('etabli://app/')) return { erreur: 'Demande refusée.' }
     if (!Object.hasOwn(actions, action)) return { erreur: `Action inconnue : ${action}` }
     // La fenêtre d'un document ouvre des PDF venus d'ailleurs : elle n'a rien à demander ici.
-    if (/^(coffre|sauvegardes)\./.test(action) && e.sender !== fenetres.accueil?.webContents) return { erreur: 'Demande refusée.' }
+    if (/^((coffre|sauvegardes)\.|numerisation\.(commande|lire|relier|delier)$)/.test(action) && e.sender !== fenetres.accueil?.webContents) return { erreur: 'Demande refusée.' }
     try {
       return { valeur: await actions[action](e, ...arguments_) }
     } catch (erreur) {

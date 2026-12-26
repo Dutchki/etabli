@@ -1,57 +1,143 @@
 #!/usr/bin/env bash
 # ------------------------------------------------------------------
-#  Prépare ce serveur à recevoir les sauvegardes d'Établi. Établi donne la
-#  ligne à taper, avec le nom du dépôt et sa clé publique :
+#  Prépare ce serveur pour Établi : à recevoir ses sauvegardes, ou à lui
+#  prêter le scanner qui y est branché. Établi donne la ligne à taper :
 #    wget -qO- __URL__/serveur | sudo bash -s -- <dépôt> '<clé publique>'
+#    wget -qO- __URL__/serveur | sudo bash -s -- scanner '<clé publique>'
 #
-#  Crée un compte à part, « etabli-sauvegardes », sans mot de passe, et lui
-#  donne la clé d'Établi. Cette clé ne peut faire ici qu'une seule chose :
-#  ajouter à la sauvegarde. Ni terminal, ni suppression, ni autre dossier :
-#  un ordinateur piraté n'effacerait pas les sauvegardes d'avant.
+#  Pour chacun, crée un compte à part, « etabli-sauvegardes » ou
+#  « etabli-scanner », sans mot de passe, et lui donne la clé d'Établi.
+#  Cette clé ne peut faire ici qu'une seule chose. Pour les sauvegardes :
+#  y ajouter ; un ordinateur piraté n'effacerait pas celles d'avant. Pour le
+#  scanner : numériser une page, qui part par SSH sans être écrite ici.
+#  Ni terminal, ni suppression, ni autre dossier.
 #
-#  Debian ou Ubuntu, avec un serveur SSH. Installe rclone s'il manque.
-#  Relancer cette ligne ne gêne rien. La configuration de SSH n'est pas touchée.
-#  Pour retirer l'accès, sans toucher aux sauvegardes :
+#  Debian ou Ubuntu, avec un serveur SSH. Installe rclone, ou sane-utils,
+#  s'il manque. Relancer cette ligne ne gêne rien. La configuration de SSH
+#  n'est pas touchée. Pour retirer l'accès, sans toucher aux sauvegardes :
 #    wget -qO- __URL__/serveur | sudo bash -s -- --retirer
+#    wget -qO- __URL__/serveur | sudo bash -s -- scanner --retirer
 # ------------------------------------------------------------------
 set -euo pipefail
+QUOI=sauvegardes
 COMPTE=etabli-sauvegardes
-MAISON="${ETABLI_MAISON:-/var/lib/etabli-sauvegardes}"   # la variable sert aux essais
+MAISON="${ETABLI_MAISON:-/var/lib/etabli-sauvegardes}"   # ces variables servent aux essais
+OUTIL="${ETABLI_OUTIL:-/usr/local/lib/etabli/scanner}"
 B=$'\e[1m'; R=$'\e[1;31m'; N=$'\e[0m'
 [ -t 1 ] || { B=""; R=""; N=""; }
 dire() { printf '%s\n' "$*"; }
 stop() { printf '%sErreur :%s %s\n' "$R" "$N" "$*" >&2; exit 1; }
 
+# Un programme qui manque : le ou les paquets qui l'apportent.
+installer() {
+  local commande="$1" pourquoi="$2" adresse="$3"; shift 3
+  command -v apt-get >/dev/null || stop "il manque $commande, à installer d'abord : $adresse"
+  dire "Installation de $1, $pourquoi…"
+  apt-get update -q </dev/null >/dev/null 2>&1 || true
+  local bruit; bruit=$(DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$@" </dev/null 2>&1) || { tail -5 <<<"$bruit" >&2; stop "$1 ne s'est pas installé : sudo apt install $*"; }
+}
+
+# Ce qui manque ici pour numériser, un paquet par ligne.
+paquets_scanner() {
+  local v usb="${ETABLI_USB:-/sys/bus/usb/devices}" files="${ETABLI_FILES:-/etc/cups/printers.conf}" l=()
+  la() { [[ "$(dpkg-query -W -f='${db:Status-Abbrev}' "$1" 2>/dev/null)" == ?i* ]]; }
+  command -v scanimage >/dev/null || l+=(sane-utils)
+  # Ceux de HP ont leur propre pilote.
+  for v in "$usb"/*/idVendor; do
+    [ "$(cat "$v" 2>/dev/null)" = 03f0 ] || continue
+    ! command -v dpkg-query >/dev/null || la libsane-hpaio || l+=(libsane-hpaio)
+    break
+  done
+  [ "${#l[@]}" != 0 ] || return 0
+  # « ipp-usb », proposé avec eux, garde l'imprimante pour lui : une file d'impression qui lui parle déjà par USB s'arrêterait.
+  ! grep -qsE '^DeviceURI (usb|hp):' "$files" || la ipp-usb || ! apt-cache show ipp-usb >/dev/null 2>&1 || l+=(ipp-usb-)
+  printf '%s\n' "${l[@]}"
+}
+
+# Ce que la clé d'Établi peut faire pour le scanner, et rien d'autre. Ce qu'elle demande n'est jamais lu comme une commande.
+# « $1 » : le fichier où il note les scanners qu'il a trouvés.
+outil_scanner() { sed "s|__VUS__|$1|" <<'OUTIL'
+#!/usr/bin/env bash
+# Posé par la ligne d'Établi (__URL__/serveur). La clé SSH d'Établi ne lance ici que ce programme : il dit quels
+# scanners sont là, ou numérise une page. Elle part par SSH, et n'est pas écrite sur ce disque.
+#
+# Il ne numérise qu'avec un scanner qu'il a trouvé lui-même. Certains pilotes prennent aussi une adresse : sans cela,
+# qui aurait volé la clé ferait envoyer d'ici des demandes à d'autres appareils, ou à d'autres programmes.
+set -u
+export LC_ALL=C.UTF-8
+T=$'\t' VUS='__VUS__'
+IFS='|' read -r quoi mode finesse largeur hauteur vitre appareil <<<"${SSH_ORIGINAL_COMMAND:-}"
+case "$quoi" in
+  scanners)
+    la=$(scanimage -f "%d$T%v$T%m$T%t%n" 2>/dev/null </dev/null | grep -vE "^($T|\$|(v4l|net)(:|$T))" | head -20)
+    # Ceux d'avant restent : endormi, un scanner ne répond pas, et il est toujours à nous.
+    { cut -f1 <<<"$la"; cat "$VUS" 2>/dev/null; } | awk 'NF && !vu[$0]++' | head -40 > "$VUS.$$" && mv "$VUS.$$" "$VUS" || rm -f "$VUS.$$"
+    [ -z "$la" ] || while IFS= read -r ligne; do
+      a=${ligne%%"$T"*}
+      printf '== %s\n' "$ligne"
+      timeout 40 scanimage -d "$a" -A 2>/dev/null </dev/null | head -c 60000
+    done <<<"$la" ;;
+  numeriser)
+    mot='^[[:alnum:]][][[:alnum:] ()&._,-]{0,60}$'; mm='^[0-9]{2,3}(\.[0-9])?$'
+    if [[ "$mode" =~ $mot && "$finesse" =~ ^[0-9]{2,4}$ && "$largeur" =~ $mm && "$hauteur" =~ $mm && ( -z "$vitre" || "$vitre" =~ $mot ) && "$appareil" =~ ^[[:alnum:]][[:print:]]{0,200}$ ]]; then
+      grep -qxF -e "$appareil" "$VUS" 2>/dev/null || { echo "Appareil inconnu ici." >&2; exit 3; }
+      exec scanimage -d "$appareil" --format=pnm ${vitre:+--source "$vitre"} --mode "$mode" --resolution "$finesse" -l 0 -t 0 -x "$largeur" -y "$hauteur" </dev/null
+    fi
+    echo "Demande refusée." >&2; exit 2 ;;
+  *) echo "Établi ne peut ici que numériser." >&2; exit 2 ;;
+esac
+OUTIL
+}
+
 # Tout est dans une fonction : avec « wget … | bash », bash lit ainsi le script
 # en entier avant de lancer quoi que ce soit.
 main() {
   [ "$(id -u)" = 0 ] || stop "il faut les droits d'administration : la ligne commence par « wget », et passe par « sudo bash »."
-  if [ "${1:-}" = --retirer ]; then
+  if [ "${1:-}" = scanner ]; then QUOI=scanner; COMPTE=etabli-scanner; MAISON="${ETABLI_MAISON:-/var/lib/etabli-scanner}"; fi
+  if [ "${1:-}" = --retirer ] || [ "${2:-}" = --retirer ]; then
     rm -f "$MAISON/.ssh/authorized_keys"
-    dire "Établi n'a plus accès à ce serveur. Ses sauvegardes sont toujours dans $MAISON/depots."
+    if [ "$QUOI" = scanner ]; then
+      # Il n'y a rien à garder : son compte et son programme partent aussi, même au milieu d'une page.
+      if ! id "$COMPTE" >/dev/null 2>&1 && [ ! -e "$OUTIL" ]; then dire "Établi n'avait pas d'accès au scanner de ce serveur : il n'y a rien à retirer."; return; fi
+      ! command -v pkill >/dev/null || pkill -KILL -u "$COMPTE" 2>/dev/null || true
+      rm -f "$OUTIL" "$MAISON"/vus/liste*
+      rmdir "$MAISON/vus" "$MAISON/.ssh" "$MAISON" "$(dirname "$OUTIL")" 2>/dev/null || true
+      local i; for i in 1 2 3 4 5; do id "$COMPTE" >/dev/null 2>&1 || break; userdel "$COMPTE" 2>/dev/null || sleep 0.5; done
+      dire "Établi n'a plus accès au scanner de ce serveur, et son programme est retiré."
+      if id "$COMPTE" >/dev/null 2>&1; then dire "Son compte, lui, est encore là : sudo userdel $COMPTE"; else dire "Son compte aussi."; fi
+    else dire "Établi n'a plus accès à ce serveur. Ses sauvegardes sont toujours dans $MAISON/depots."; fi
     return
   fi
 
   # Ce qui est donné à la ligne finit dans un fichier que lit SSH : rien d'autre qu'un nom et une clé n'y entre.
   local depot="${1:-}" cle="${2:-}"
-  [[ "$depot" =~ ^[0-9a-f]{12}$ ]] || stop "cette ligne n'est pas complète : recopiez celle qu'affiche Établi."
+  [ "$QUOI" = scanner ] || [[ "$depot" =~ ^[0-9a-f]{12}$ ]] || stop "cette ligne n'est pas complète : recopiez celle qu'affiche Établi."
   [[ "$cle" =~ ^ssh-ed25519\ [A-Za-z0-9+/]+=*(\ [A-Za-z0-9@._-]+)?$ ]] && ssh-keygen -l -f - <<<"$cle" >/dev/null 2>&1 \
     || stop "cette clé n'est pas celle d'Établi : recopiez la ligne en entier, apostrophes comprises."
 
   local sshd; sshd=$(command -v sshd || ls /usr/sbin/sshd 2>/dev/null || true)
   [ -n "$sshd" ] || stop "ce serveur n'a pas SSH : sudo apt install openssh-server"
-  if ! command -v rclone >/dev/null; then
-    command -v apt-get >/dev/null || stop "il manque rclone, à installer d'abord : https://rclone.org/install/"
-    dire "Installation de rclone, qui reçoit les sauvegardes…"
-    apt-get update -q </dev/null >/dev/null 2>&1 || true
-    local bruit; bruit=$(DEBIAN_FRONTEND=noninteractive apt-get install -y -q rclone </dev/null 2>&1) || { tail -5 <<<"$bruit" >&2; stop "rclone ne s'est pas installé : sudo apt install rclone"; }
+  if [ "$QUOI" = sauvegardes ]; then
+    command -v rclone >/dev/null || installer rclone "qui reçoit les sauvegardes" https://rclone.org/install/ rclone
+  else
+    local paquets=(); mapfile -t paquets < <(paquets_scanner)
+    [ "${#paquets[@]}" = 0 ] || { installer scanimage "de quoi numériser" http://www.sane-project.org "${paquets[@]}"; udevadm control --reload 2>/dev/null && udevadm trigger --subsystem-match=usb 2>/dev/null || true; }
+    install -d -m 755 "$(dirname "$OUTIL")"
+    outil_scanner "$MAISON/vus/liste" > "$OUTIL.tmp"; chmod 755 "$OUTIL.tmp"; mv "$OUTIL.tmp" "$OUTIL"
   fi
 
   # Le compte. Son mot de passe est « * » : aucun ne correspond. Son dossier et sa clé sont à root : il ne peut rien y changer.
   id "$COMPTE" >/dev/null 2>&1 || useradd --system --home-dir "$MAISON" --no-create-home --shell /bin/sh "$COMPTE"
   usermod -p '*' "$COMPTE"
-  install -d -m 755 -o root -g root "$MAISON" "$MAISON/.ssh" "$MAISON/depots"
-  install -d -m 700 -o "$COMPTE" -g "$(id -gn "$COMPTE")" "$MAISON/depots/$depot"
+  install -d -m 755 -o root -g root "$MAISON" "$MAISON/.ssh"
+  if [ "$QUOI" = sauvegardes ]; then
+    install -d -m 755 -o root -g root "$MAISON/depots"
+    install -d -m 700 -o "$COMPTE" -g "$(id -gn "$COMPTE")" "$MAISON/depots/$depot"
+  else
+    install -d -m 700 -o "$COMPTE" -g "$(id -gn "$COMPTE")" "$MAISON/vus"
+    # Les groupes à qui Debian donne les scanners ; ceux de HP sont aussi des imprimantes.
+    local g; for g in scanner lp; do ! getent group "$g" >/dev/null || usermod -aG "$g" "$COMPTE"; done
+  fi
   # Comment SSH est réglé pour ce compte, tel que SSH le comprend. (Il refuse de répondre sans ce dossier.) On le demande
   # pour chaque port et chaque adresse de ce serveur : un bloc « Match » peut n'en viser qu'une.
   [ -d /run/sshd ] || install -d -m 755 /run/sshd
@@ -63,21 +149,22 @@ main() {
     for a in 127.0.0.1 $(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9.]+$' || true); do
       if ! reglages=$(voir "$a" "$p" 2>/dev/null); then
         rm -f "$MAISON/.ssh/authorized_keys"
-        stop "SSH ne dit pas comment il est réglé : $(voir "$a" "$p" 2>&1 >/dev/null | tail -1). Établi ne serait pas sûr de n'avoir ici que le droit d'ajouter. Corrigez /etc/ssh/sshd_config (sudo sshd -t dit ce qui ne va pas), puis relancez cette ligne."
+        stop "SSH ne dit pas comment il est réglé : $(voir "$a" "$p" 2>&1 >/dev/null | tail -1). Établi ne serait pas sûr de n'avoir ici que ce droit-là. Corrigez /etc/ssh/sshd_config (sudo sshd -t dit ce qui ne va pas), puis relancez cette ligne."
       fi
-      # Une commande imposée à tous passerait avant celle de la clé : Établi pourrait alors tout effacer, ou ne rien faire.
+      # Une commande imposée à tous passerait avant celle de la clé : Établi pourrait alors tout faire, ou rien.
       forcee=$(regle forcecommand)
       if [ -n "$forcee" ] && [ "$forcee" != none ]; then
         rm -f "$MAISON/.ssh/authorized_keys"
-        stop "SSH impose ici la même commande à tout le monde (ForceCommand $forcee) : Établi n'y serait pas limité à ajouter. Dans /etc/ssh/sshd_config, mettez ce réglage dans un « Match User » qui n'est pas $COMPTE, puis relancez cette ligne."
+        stop "SSH impose ici la même commande à tout le monde (ForceCommand $forcee) : Établi n'y serait pas limité à ce qu'il doit faire. Dans /etc/ssh/sshd_config, mettez ce réglage dans un « Match User » qui n'est pas $COMPTE, puis relancez cette ligne."
       fi
     done
   done
 
-  local cles="$MAISON/.ssh/authorized_keys" blob; blob=$(cut -d' ' -f2 <<<"$cle")
+  local cles="$MAISON/.ssh/authorized_keys" blob droit; blob=$(cut -d' ' -f2 <<<"$cle")
+  if [ "$QUOI" = scanner ]; then droit="$OUTIL"; else droit="$(command -v rclone) serve restic --stdio --append-only --config /dev/null $MAISON/depots/$depot"; fi
   touch "$cles"
   { grep -vF "$blob" "$cles" || true
-    printf 'restrict,command="%s serve restic --stdio --append-only --config /dev/null %s/depots/%s" %s\n' "$(command -v rclone)" "$MAISON" "$depot" "$cle"
+    printf 'restrict,command="%s" %s\n' "$droit" "$cle"
   } > "$cles.tmp"
   chmod 644 "$cles.tmp"; chown root:root "$cles.tmp"; mv "$cles.tmp" "$cles"
 
@@ -106,7 +193,13 @@ main() {
   [ -n "$identite" ] || stop "ce serveur SSH n'a pas de clé d'identité qu'Établi connaisse : sudo ssh-keygen -A"
   adresse=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -m1 -E '^[0-9.]+$' || true)
   dire ""
-  dire "${B}Ce serveur est prêt.${N} Les sauvegardes iront dans $MAISON/depots/$depot, chiffrées."
+  if [ "$QUOI" = sauvegardes ]; then dire "${B}Ce serveur est prêt.${N} Les sauvegardes iront dans $MAISON/depots/$depot, chiffrées."
+  else
+    dire "Recherche du scanner…"
+    local la; la=$(runuser -u "$COMPTE" -- env SSH_ORIGINAL_COMMAND=scanners "$OUTIL" 2>/dev/null | sed -n 's/^== [^\t]*\t\([^\t]*\)\t\([^\t]*\).*/\1 \2/p' | tr '_' ' ' | paste -sd, | sed 's/,/, /g' || true)
+    dire "${B}Ce serveur est prêt.${N} ${la:+Scanner trouvé : $la.}"
+    [ -n "$la" ] || dire "Aucun scanner ne répond pour l'instant : allumez-le, ou appuyez sur son bouton s'il s'est endormi. Établi le cherchera de son côté."
+  fi
   dire "Dans Établi, collez cette ligne :"
   dire ""
   dire "etabli-serveur:$port:$(cut -d' ' -f1 <<<"$identite"):$(cut -d' ' -f2 <<<"$identite")${adresse:+@$adresse}"

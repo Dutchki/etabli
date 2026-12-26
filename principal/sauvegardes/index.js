@@ -154,6 +154,9 @@ export class AtelierSauvegardes {
     return this.accueillir({ id: 'serveur', genre: 'serveur', nom: hote, hote, port, identite }) // essayé avant d'être retenu
   }
 
+  /** Le serveur déjà relié, s'il y en a un : { hote, port, identite }. */
+  async serveurRelie() { const e = (await this.reglages.lire())?.endroits?.find((x) => x.genre === 'serveur'); return e ? { hote: e.hote, port: e.port, identite: e.identite } : null }
+
   // ---------- Proton ----------
   async etatProton() {
     const p = await this.s.proton(await this.reglages.lire(), '0')

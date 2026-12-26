@@ -1,6 +1,7 @@
 // Le coffre : des documents chiffrés, dont ni le nom, ni la taille exacte, ni le nombre de corbeille ne se lisent du dehors.
 //
 //   Coffre/cle.age               24 mots, la clé de tout le reste, chiffrés par la phrase
+//   Coffre/cles/                 les mêmes 24 mots, pour une clé USB ou une clé de sécurité, et son code (cles.js)
 //   Coffre/index.age             la liste : noms, dossiers, notes, empreintes ; chiffrée par les 24 mots
 //   Coffre/documents/….age       un document par fichier, sous un nom au hasard ; de même
 //   Coffre/.anciens/             les listes d'avant, de même
@@ -48,8 +49,9 @@ export const PREPARE = '.coffre-en-preparation', REMPLACE = '.coffre-remplace'
 const MARQUE = '.etabli-changement-de-cle'
 /** Ce qui est à nous dans le dossier d'un coffre. Le reste y a été posé à la main : on n'y touche pas. */
 const A_NOUS = {
-  '': /^(cle\.age|index\.age|LISEZ-MOI\.txt|\.anciens|documents|\.etabli-changement-de-cle|\.(cle\.age|index\.age|LISEZ-MOI\.txt|\.etabli-changement-de-cle)\.[0-9a-f]{8}\.tmp)$/,
+  '': /^(cle\.age|cles|index\.age|LISEZ-MOI\.txt|\.anciens|documents|\.etabli-changement-de-cle|\.(cle\.age|index\.age|LISEZ-MOI\.txt|\.etabli-changement-de-cle)\.[0-9a-f]{8}\.tmp)$/,
   documents: /^[0-9a-f]{32}\.age(\.tmp)?$/,
+  cles: /^((usb|fido)-[0-9a-f]{16}\.age|fido-[0-9a-f]{16}\.txt|\.(usb|fido)-[0-9a-f]{16}\.(age|txt)\.[0-9a-f]{8}\.tmp)$/,
   '.anciens': /^((index|abimee|cle)-\d+\.age|\.(index|abimee|cle)-\d+\.age\.[0-9a-f]{8}\.tmp)$/,
 }
 
@@ -80,6 +82,9 @@ récent, avec son greffon age-plugin-batchpass : ceux du site les ont tous les d
   export AGE_PASSPHRASE='les 24 mots'
   for f in documents/*.age; do d="sortie/$(basename "$f" .age)"; mkdir -p "$d"; age -d -j batchpass "$f" | tar x -C "$d"; done
 
+Le dossier « cles » garde les mêmes 24 mots, une fois par clé USB ou de sécurité ajoutée au
+coffre. Il ne sert pas ici : la phrase, ou la feuille de secours, suffit.
+
 Ne renommez et ne supprimez rien ici : passez par Établi. Pour sauvegarder, copiez tout le dossier.
 `
 
@@ -98,13 +103,15 @@ const INTERROMPU = () => dire('Interrompu.', 'arret')
 const AUTRES = { ENOENT: 'Ce dossier n’est plus là : rien n’a été enregistré.', ENOTDIR: 'Ce dossier n’est plus là : rien n’a été enregistré.', EEXIST: 'Un autre fichier vient de prendre ce nom : rien n’a été enregistré. Recommencez.' }
 const enClair = (e) => { const t = PANNES[e.code] ?? AUTRES[e.code] ?? (e.syscall && `Le disque a refusé (${e.code}) : rien n’a été enregistré.`); throw t ? dire(t, e.code) : e }
 
-async function chiffrer(contenu, secret, travail) {
+export async function chiffrer(contenu, secret, travail) {
   const e = new Encrypter()
   e.setPassphrase(secret)
   e.setScryptWorkFactor(travail)
   return e.encrypt(contenu)
 }
+/** `secret` : une phrase ; ou un déchiffreur déjà prêt, pour une clé de sécurité. */
 async function dechiffrer(contenu, secret) {
+  if (secret instanceof Decrypter) return secret.decrypt(contenu)
   const d = new Decrypter()
   d.addPassphrase(secret)
   return d.decrypt(contenu)
@@ -113,22 +120,23 @@ async function dechiffrer(contenu, secret) {
  * Un fichier du dossier, ouvert, et rien d'autre à sa place : ni un lien, ni un tube, ni un fichier démesuré, ni un fichier
  * dont le déchiffrement prendrait des minutes. Un dossier piégé n'empêche pas de lire le reste.
  */
-async function ouvrirBrut(chemin, { taille = LISTE_ACCEPTEE, travail = TRAVAIL_ACCEPTE } = {}) {
+async function ouvrirBrut(chemin, { taille = LISTE_ACCEPTEE, travail = TRAVAIL_ACCEPTE, entete = null } = {}) {
   const f = await open(chemin, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
     const s = await f.stat(), debut = Buffer.alloc(200)
     if (s.isFile() && s.size <= taille) await f.read(debut, 0, 200, 0)
-    if (!(+/^age-encryption\.org\/v1\n-> scrypt \S+ (\d{1,2})\n/.exec(debut.toString('latin1'))?.[1] <= travail)) throw dire('Ce fichier n’est pas un fichier du coffre.', 'abime')
+    const t = debut.toString('latin1')
+    if (entete ? !entete.test(t) : !(+/^age-encryption\.org\/v1\n-> scrypt \S+ (\d{1,2})\n/.exec(t)?.[1] <= travail)) throw dire('Ce fichier n’est pas un fichier du coffre.', 'abime')
     return f
   } catch (e) { await f.close(); throw e }
 }
 /** Un fichier court (la clé, la liste), déchiffré d'un coup. Rend aussi ses octets chiffrés. */
-async function dechiffrerFichier(chemin, secret, options) {
+export async function dechiffrerFichier(chemin, secret, options) {
   const f = await ouvrirBrut(chemin, options)
   try { const chiffre = await f.readFile(); return { chiffre, clair: Buffer.from(await dechiffrer(new Uint8Array(chiffre.buffer, chiffre.byteOffset, chiffre.byteLength), secret)).toString('utf8') } } finally { await f.close() }
 }
 /** Les octets d'un fichier ordinaire, tels quels ; null s'il n'y en a pas. */
-async function octetsDe(chemin) {
+export async function octetsDe(chemin) {
   const s = await lstat(chemin).catch(() => null)
   return s?.isFile() && s.size <= LISTE_ACCEPTEE ? readFile(chemin).catch(() => null) : null
 }
@@ -146,12 +154,12 @@ async function retirer(dossier, racine) {
     for (const n of await readdir(dossier).catch(() => [])) if (n.startsWith(`.${MARQUE}.`) && A_NOUS[''].test(n)) await rm(join(dossier, n))
     return rmdir(dossier).catch(() => {})
   }
-  for (const sous of ['documents', '.anciens', '']) {
+  for (const sous of ['documents', '.anciens', 'cles', '']) {
     for (const n of await readdir(join(dossier, sous)).catch(() => [])) {
       const c = join(dossier, sous, n), vers = join(racine, sous)
       if (n === MARQUE) continue
       if (!A_NOUS[sous].test(n)) { await mkdir(vers, { recursive: true, mode: 0o700 }); await rename(c, await cheminLibre(vers, n.slice(0, n.length - extname(n).length), extname(n))) }
-      else if (!sous && (n === 'documents' || n === '.anciens')) await rmdir(c).catch(async (e) => { if (!(await lstat(c)).isSymbolicLink()) throw e; await rm(c) })
+      else if (!sous && ['documents', '.anciens', 'cles'].includes(n)) await rmdir(c).catch(async (e) => { if (!(await lstat(c)).isSymbolicLink()) throw e; await rm(c) })
       else await rm(c, { force: true })
     }
   }
@@ -278,14 +286,19 @@ export class Coffre {
     })
   }
 
-  /** `surs` : les mots viennent du fichier de la clé, et non d'une feuille qui est peut-être celle d'un autre coffre. */
-  async ouvrirAvec(mots, surs) {
+  /**
+   * `surs` : les mots viennent du fichier de la clé, et non d'une feuille qui est peut-être celle d'un autre coffre ; `cle` : celle qui les a
+   * donnés, au lieu de la phrase (cles.js).
+   */
+  async ouvrirAvec(mots, surs, cle = '') {
     try {
-      const { index, chiffre, ancien } = await this.lireIndex(mots, surs)
+      const { index, chiffre, ancien } = await this.lireIndex(mots, surs, cle)
       Object.assign(this, { mots, index, surDisque: chiffre && empreinte(chiffre), abimee: ancien, alertes: ancien ? { index: 'La liste était abîmée : elle a été refaite à partir de celle d’avant, et des documents.' } : {} })
       await this.rapprocher()
       const connu = await this.comparerMemoire(ancien), tel = structuredClone(this.index), { index: refaite, doute, manquent } = this.alertes
-      this.noter(connu ? 'Ouvert' : 'Ouvert, pour la première fois sur cet ordinateur')
+      const c = cle && this.index.cles?.find((x) => x.id === cle)
+      if (c) c.servie = maintenant()
+      this.noter(connu ? (cle ? 'Ouvert avec une clé' : 'Ouvert') : 'Ouvert, pour la première fois sur cet ordinateur', c?.nom ?? '')
       // Un coffre qui revient d'ailleurs garde sa corbeille trente jours de plus : on y cherche peut-être quelque chose.
       if (!refaite && !doute && Date.now() - Date.parse(this.depuis) > CORBEILLE) this.purger()
       try { await this.ecrireIndex() } catch (e) {
@@ -303,12 +316,18 @@ export class Coffre {
     } catch (e) { this.fermer(); throw e }
   }
 
-  async lireIndex(mots, surs) {
+  async lireIndex(mots, surs, cle = '') {
     const essayer = async (c) => { const { chiffre, clair } = await dechiffrerFichier(c, mots); return { chiffre, index: JSON.parse(clair) } }
-    try { return { ...await essayer(this.chemin('index.age')), ancien: false } } catch { /* elle manque, ou ne s'ouvre pas */ }
+    let autre = false // la liste est entière, mais ce ne sont pas ses mots
+    try { return { ...await essayer(this.chemin('index.age')), ancien: false } } catch (e) { autre = /no identity matched/.test(e.message) /* sinon elle manque, ou elle est abîmée */ }
+    // Une clé d'avant un changement, restée dans un dossier recopié par-dessus un autre, n'ouvre que ce qui l'est aussi. Ce n'est pas la
+    // bonne, et la phrase, elle, ouvre toujours la bonne liste.
+    const pasElle = () => dire('Cette clé n’est pas celle de ces documents.', 'mots')
+    if (cle && autre) throw pasElle()
     // Des mots tapés vont remplacer la clé : ils doivent ouvrir plus de fichiers qu'ils n'en laissent fermés. La feuille d'avant
     // un changement de clé ouvre peut-être un document repris d'une vieille sauvegarde, et perdrait tous les autres.
     const { oui, non } = await this.compter(mots)
+    if (cle && oui <= non) throw pasElle()
     if (surs ? !oui && (non || (await this.fichiers()).length) : oui <= non) throw dire(surs ? 'Votre phrase est la bonne, mais la clé qu’elle ouvre n’est pas celle de ces documents. Reprenez tout le coffre dans une sauvegarde.' : oui ? `Ces 24 mots n’ouvrent que ${oui} fichier${oui > 1 ? 's' : ''} sur ${oui + non} : ce sont ceux d’une feuille d’avant. Rien n’a changé.` : 'Ces 24 mots n’ouvrent rien ici : ce sont ceux d’un autre coffre, ou d’une feuille d’avant.', 'mots')
     // La dernière gardée, puis les documents eux-mêmes, qui portent leur description.
     const chiffre = await octetsDe(this.chemin('index.age'))
@@ -359,7 +378,7 @@ export class Coffre {
     for (const quoi of ['retrouves', 'illisibles', 'manquent', 'poses']) delete this.alertes[quoi]
     const cites = new Set(this.index.documents.map((d) => d.fichier)), la = new Set(await this.fichiers()), illisibles = [], restent = []
     // Ce qu'une écriture coupée net a laissé.
-    for (const [d, motif] of [['documents', /^[0-9a-f]{32}\.age\.tmp$/], ['', /^\.(cle|index)\.age\.[0-9a-f]{8}\.tmp$/], ['.anciens', /^\.(index|abimee)-\d+\.age\.[0-9a-f]{8}\.tmp$/]]) for (const n of await readdir(this.chemin(d)).catch(() => [])) if (motif.test(n)) await rm(this.chemin(d, n), { force: true }).catch(() => {})
+    for (const [d, motif] of [['documents', /^[0-9a-f]{32}\.age\.tmp$/], ['', /^\.(cle|index)\.age\.[0-9a-f]{8}\.tmp$/], ['.anciens', /^\.(index|abimee)-\d+\.age\.[0-9a-f]{8}\.tmp$/], ['cles', /^\.(usb|fido)-[0-9a-f]{16}\.(age|txt)\.[0-9a-f]{8}\.tmp$/]]) for (const n of await readdir(this.chemin(d)).catch(() => [])) if (motif.test(n)) await rm(this.chemin(d, n), { force: true }).catch(() => {})
     for (const f of this.index.effaces) if (la.has(f) && !cites.has(f)) { await rm(this.chemin('documents', f), { force: true }).catch(() => restent.push(f)); la.delete(f) }
     this.index.effaces = restent
     let retrouves = 0
@@ -381,7 +400,7 @@ export class Coffre {
     }
     const manquent = this.index.documents.filter((d) => !la.has(d.fichier)).map((d) => d.id)
     // Posés là à la main : ils ne sont pas chiffrés, et on le dit. Les noms qui commencent par un point sont ceux des bureaux et des synchronisations.
-    const poses = (await Promise.all(['', 'documents'].map(async (d) => (await readdir(this.chemin(d)).catch(() => [])).filter((n) => !n.startsWith('.') && !A_NOUS[d].test(n))))).flat()
+    const poses = (await Promise.all(['', 'documents', 'cles'].map(async (d) => (await readdir(this.chemin(d)).catch(() => [])).filter((n) => !n.startsWith('.') && !A_NOUS[d].test(n))))).flat()
     Object.assign(this.alertes, { ...(retrouves ? { retrouves } : {}), ...(illisibles.length ? { illisibles } : {}), ...(manquent.length ? { manquent } : {}), ...(poses.length ? { poses } : {}) })
   }
 
@@ -507,7 +526,7 @@ export class Coffre {
     if (hache.digest('hex') !== sha256) throw dire('Ce document n’est pas celui qui avait été rangé : son empreinte a changé.', 'abime')
   }
   /** Se relit-il ? null, ou ce qui ne va pas. */
-  async souci(d) { try { for await (const _ of this.morceaux(d)) this.poursuivre(); this.abimes.delete(d.id); return null } catch (e) { if (e.code === 'arret') throw e; this.abimes.add(d.id); return e.message } }
+  async souci(d, long = true) { try { for await (const _ of this.morceaux(d)) if (long) this.poursuivre(); this.abimes.delete(d.id); return null } catch (e) { if (e.code === 'arret') throw e; this.abimes.add(d.id); return e.message } }
 
   /** Range un fichier du disque, sans l'y toucher ; ou des octets ; ou un flux. `ajoute` : sa date, s'il revient d'ailleurs avec elle. */
   ajouter({ chemin, octets, flux, taille, nom, ...champs }, { id = idNeuf() } = {}) {
@@ -525,7 +544,7 @@ export class Coffre {
           const pareil = index.documents.find((d) => d.sha256 === depose.sha256 && d.taille === n && !d.supprime && referenceDe(d) === referenceDe(f))
           if (!pareil) { index.documents.push({ ...f, ...depose, taille: n }); this.etapes.set(f.id, depose.sha256); if (!f.atelier) this.noter('Ajouté', titreDe(f)); return { id: f.id, nom: f.nom, sha256: depose.sha256 } }
           // Déjà là ? Encore faut-il qu'il se relise : sinon, celui-ci prend sa place.
-          const souci = await this.souci(pareil)
+          const souci = await this.souci(pareil, !octets)
           index.effaces.push(souci ? pareil.fichier : depose.fichier)
           const prouve = prouveMieux(f, pareil)
           if (prouve) { pareil.preuve = f.preuve; this.noter('Preuve de date reprise', pareil.nom) }
@@ -746,13 +765,16 @@ export class Coffre {
   secours(phrase) { return this.chacun(() => this.exigerPhrase(phrase)) }
   feuilleFaite() { return this.changer((index) => { index.feuille = maintenant(); this.noter('Feuille de secours faite') }) }
 
-  changerPhrase(ancienne, neuve) {
+  changerPhrase(ancienne, neuve) { return this.remplacerPhrase(neuve, () => this.exigerPhrase(ancienne), 'Phrase changée') }
+  /** `prouver` rend les 24 mots, à qui les a : par la phrase d'avant, ou par une clé et son code (cles.js). */
+  remplacerPhrase(neuve, prouver, dit) {
     return this.chacun(async () => {
+      this.exiger()
       exigerTiree(neuve)
-      await this.exigerPhrase(ancienne)
+      if (await prouver() !== this.mots) throw new Error('La clé du disque n’est pas celle du coffre ouvert.')
       await this.ecrireCle(neuve)
       // La phrase est changée, et c'est cela qu'il faut dire, même si le journal n'a pas pu l'écrire.
-      await this.appliquer(() => this.noter('Phrase changée')).catch(sansPlace)
+      await this.appliquer(() => this.noter(dit)).catch(sansPlace)
     })
   }
 
@@ -784,7 +806,7 @@ export class Coffre {
         await ecrireFichier(neuf.chemin(MARQUE), `${date}\n`)
         await mkdir(neuf.chemin('documents'), { mode: 0o700 })
         await ecrireFichier(neuf.chemin('LISEZ-MOI.txt'), LISEZ_MOI)
-        Object.assign(neuf, { mots: enMots(nouvelleCle()), index: { ...structuredClone(this.index), documents: [], effaces: [], feuille: null }, surDisque: null })
+        Object.assign(neuf, { mots: enMots(nouvelleCle()), index: { ...structuredClone(this.index), documents: [], effaces: [], feuille: null, cles: [] }, surDisque: null }) // une clé ouvre les anciens mots : elles se rajoutent
         for (const [i, d] of tous.entries()) {
           avance(`Document ${i + 1} sur ${tous.length}`)
           const depose = await neuf.deposer(fiche(d), d.taille, this.morceaux(d))
@@ -870,7 +892,7 @@ export class Coffre {
 
 const listeVide = () => ({ coffre: 1, version: 0, precedent: '', cree: maintenant(), documents: [], effaces: [], journal: [] })
 /** Ce qui vient d'être fait est fait, même si le journal n'a pas trouvé de place pour le dire. */
-const sansPlace = (e) => { if (!PANNES[e.code]) throw e }
+export const sansPlace = (e) => { if (!PANNES[e.code]) throw e }
 /** Le nom de la version d'avant : « Codes (avant).txt ». */
 const avant = (nom) => { const x = extname(nom); return `${nom.slice(0, nom.length - x.length)} (avant)${x}` }
 /** Celui d'une version qui a sa preuve de date : « Codes (version du 25 décembre 2026).txt ». */

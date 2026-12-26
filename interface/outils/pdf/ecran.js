@@ -36,6 +36,7 @@ const atelier = new (auCoffre ? AtelierCoffre : Atelier)('pdf', () => ({ ...resu
   avant: garder,
   recevoir: (d) => { S = normaliser(d); ouvrirSources().then(tout) },
   sorties: {
+    restes: () => restes(),
     quoi: 'Ce travail', faits: assembler, nom: () => resume(S).nomFichier, renommer: (nom) => { S.nom = nom; remplir(); resumer(); atelier.touche() },
     reelle: () => surA4, pages: () => S.pages.length, original: () => original,
     suite: () => (candidature ? [['Noter l’envoi', tenter(async () => {
@@ -221,6 +222,34 @@ const prendre = tenter(async () => {
 })
 /** Dans la fenêtre du coffre, c'est elle qui montre ce qu'on peut prendre, dans le coffre ou dans Établi : l'atelier ne reçoit que ce qui est choisi. */
 const prendreDe = (ou) => tenter(async () => { const l = await appeler('coffre.choisir', ou); if (l.length) await apporter(l) })
+/** Des feuilles, du scanner à ce PDF. Dans le coffre, c'est sa fenêtre qui les numérise. */
+let aNumeriser = null // { elles, faites } : les pages, tant qu'elles ne sont que dans la fenêtre du scanner ; et le temps de les ajouter
+const numeriserIci = tenter(async () => {
+  const moi = aNumeriser = { elles: null, faites: null }
+  /** La fenêtre du scanner ne se ferme qu'une fois ses pages ici : si elles ne peuvent pas y entrer, elle les a toujours. */
+  const prendre = async (r) => {
+    const [n] = await (moi.faites = apporter([r]))
+    if (!n) throw new Error('Ces pages n’ont pas pu entrer dans ce PDF.')
+    moi.elles = null
+    feuilles.montrer(n.id)
+  }
+  try {
+    if (!auCoffre) return await (await import('../../commun/numeriser.js')).numeriser({ garder: prendre, ranger: false, surPages: (x) => { moi.elles = x } })
+    const r = await appeler('coffre.numeriser')
+    // Tant que cet atelier ne dit pas les avoir, la fenêtre du coffre les garde.
+    if (r) { await prendre(r); await appeler('coffre.recues') }
+  } finally { if (aNumeriser === moi) aNumeriser = null }
+})
+/** Fermer au milieu : les pages déjà faites entrent dans le PDF, comme si l'on avait terminé. */
+const restes = async () => {
+  const moi = aNumeriser
+  await moi?.faites
+  const octets = moi?.elles?.pdf()
+  if (!octets) return
+  const { nomDuJour } = await import('../../commun/numeriser.js')
+  if (!(await apporter([{ nom: `${nomDuJour()}.pdf`, type: 'application/pdf', octets }])).length) throw new Error('Les pages numérisées n’ont pas pu entrer dans ce PDF.')
+  moi.elles?.clore()
+}
 /** Les papiers du coffre n'en sortent pas : c'est ce PDF qui y va, avec ses pages et tout ce qui est posé dessus. */
 const continuerAuCoffre = tenter(async () => {
   if (!await appeler('documents.coffre')) throw new Error('Il n’y a pas encore de coffre. Créez-le depuis l’accueil.')
@@ -474,6 +503,7 @@ boutons(document.body, {
   accueil: () => appeler(auCoffre ? 'coffre.fermer' : 'app.accueil'),
   ajouter: choisirFichiers,
   etabli: auCoffre ? prendreDe('etabli') : prendre,
+  numeriser: numeriserIci,
   coffre: auCoffre ? prendreDe('coffre') : continuerAuCoffre,
   blanche: tenter(async () => { const [n] = await apporter([{ nom: 'Page blanche.pdf', octets: await travailler('blanche') }]); if (n) feuilles.montrer(n.id) }),
   gauche: () => { faire(() => tourner(S, [...choisies], -90)); feuilles.montrer([...choisies][0]) },
@@ -581,3 +611,4 @@ await tenter(async () => {
   if (candidature) await prendre()
 })()
 document.body.dataset.pret = 'oui' // les essais attendent ce moment
+if (demande.numeriser) numeriserIci()

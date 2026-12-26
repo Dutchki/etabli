@@ -15,15 +15,17 @@ export async function coffreDe(e, { vue = 'liste' } = {}) {
     return Promise.race([ou.executeJavaScript(code, true), new Promise((_ok, ko) => { setTimeout(() => ko(new Error('la fenêtre du coffre ne répond pas')), 4000) })])
   }, [code, cadre])
   const quand = (condition, delai = 15000, cadre = false) => e.quand(() => dans(`!!(${condition})`, cadre).catch(() => false), condition, delai)
+  /** Attend que ce qu'on vise soit là, puis agit : une liste se remplit un instant après son titre. `x` : une expression qui le trouve. */
+  const des = async (x, faire) => { await quand(x); return dans(`((x) => { ${faire} })(${x})`) }, un = (s) => `document.querySelector(${JSON.stringify(s)})`
   const dit = (texte, delai) => quand(`document.body?.innerText.includes(${JSON.stringify(texte)})`, delai) // une page qui se charge n'a pas encore de corps
   const c = {
-    dans, quand, dit,
+    dans, quand, dit, des,
     texte: () => dans('document.body.innerText'),
-    cliquer: (s) => dans(`document.querySelector(${JSON.stringify(s)}).click()`),
-    ecrire: (s, t) => dans(`(() => { const c = document.querySelector(${JSON.stringify(s)}); c.focus(); c.value = ${JSON.stringify(t)}; c.dispatchEvent(new Event('input', { bubbles: true })) })()`),
+    cliquer: (s) => des(un(s), 'x.click()'),
+    ecrire: (s, t) => des(un(s), `x.focus(); x.value = ${JSON.stringify(t)}; x.dispatchEvent(new Event('input', { bubbles: true }))`),
     mots: () => dans('[...document.querySelectorAll(".co-mots li")].map((x) => x.textContent).join("-")'),
     /** Ouvre un document de la liste, et attend sa fenêtre : le gardien a peut-être autre chose à finir. */
-    ligne: async (nom) => { await dans(`[...document.querySelectorAll('.et-ligne__texte')].find((x) => x.textContent.includes(${JSON.stringify(nom)})).click()`); await quand('document.querySelector(".co-document[open]")') },
+    ligne: async (nom) => { await des(`[...document.querySelectorAll('.et-ligne__texte')].find((x) => x.textContent.includes(${JSON.stringify(nom)}))`, 'x.click()'); await quand('document.querySelector(".co-document[open]")') },
     programmes: () => e.app.evaluate(({ BrowserWindow, app }) => ({
       fenetre: [...new Set(BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith('etabli://coffre')).webContents.mainFrame.framesInSubtree.map((x) => x.osProcessId))],
       gardien: app.getAppMetrics().find((m) => m.type === 'Utility' && m.serviceName?.startsWith('node.'))?.pid,

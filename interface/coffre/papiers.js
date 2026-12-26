@@ -170,6 +170,15 @@ export async function monter(racine, ctx) {
     neuf: {
       fichiers: async () => ajouter(await demander('choisir'), ex.ou || null),
       dossier: async () => { if (choix !== 'dossiers') { choix = 'dossiers'; await rafraichir() } await desDossiers['dossier-neuf']() },
+      numerisation: async () => {
+        const { numeriserIci } = await import('./numeriser.js'), dossier = ex.ou
+        let id = null
+        await numeriserIci({ dossier, garder: async (r) => { ({ id } = await gardien('ecrire', r.nom, r.octets, { type: r.type, genre: genreChoisi(), dossier })) } })
+        if (!id) return
+        await ctx.rafraichir()
+        await ouvrirDocument(id, { noms: noms(), rafraichir: ctx.rafraichir, ouvrirAtelier: ctx.ouvrirAtelier, nommer: true })
+        message('Rangé dans le coffre. Donnez-lui un nom, un dossier : tout s’enregistre à mesure.')
+      },
       pdf: () => ctx.ouvrirAtelier({ dossier: ex.ou }),
       note: async () => {
         const nom = await saisir({ titre: 'Écrire une note', libelle: 'Son nom', valeur: '', aide: 'Des codes de secours, un numéro de contrat, ce qu’il faut retrouver un jour.', oui: 'Écrire' })

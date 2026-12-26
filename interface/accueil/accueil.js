@@ -32,6 +32,7 @@ export async function monter(vue, parametre) {
     'nouveau-courrier': () => nouveau('courriers'),
     'nouveau-cv': tenter(() => nouveauCV()),
     'nouveau-pdf': () => nouveau('pdf'),
+    numeriser: () => nouveau('pdf', { numeriser: 1 }),
     'nouvelle-candidature': () => { location.hash = 'candidatures/nouvelle' },
     aller: (b) => { location.hash = b.dataset.ou },
     page: tenter((b) => appeler('pages.ouvrir', b.dataset.id)),

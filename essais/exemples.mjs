@@ -1,7 +1,7 @@
 // Des données inventées, pour les essais. Rien de réel ici : numéros réservés à la fiction (06 39 98 …),
 // adresses en exemple.fr, entreprises imaginaires.
 
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { crc32, deflateRawSync } from 'node:zlib'
@@ -147,6 +147,38 @@ export function fausseImprimante() {
   const d = dossierJetable('imprimante'), poser = (nom, t) => writeFileSync(join(d, nom), `#!/bin/bash\n${t}\n`, { mode: 0o755 })
   poser('lpstat', 'case "$1" in -e) printf "Salon\\nBureau_2\\n";; -d) echo "system default destination: Salon";; -p) printf "printer Salon is idle.  enabled since Thu\\nprinter Bureau_2 disabled since Thu -\\n\\tPaused\\n";; esac')
   poser('lpoptions', 'if [ "$3" = -l ]; then if [ "$2" = Salon ]; then printf "PageSize/Media Size: *A4 Letter\\nColorModel/Output Mode: CMYGray KGray *RGB\\n"; else printf "Duplex/2-Sided Printing: *None DuplexNoTumble DuplexTumble\\nColorModel/Mode: *Gray\\n"; fi; elif [ "$2" = Salon ]; then echo "copies=1 printer-info=\'Imprimante d’essai\' printer-state=3"; else echo "copies=1 printer-state=5"; fi')
-  poser('lp', `n=$(ls "${d}" | grep -c '^travail-.*pdf$'); printf '%s\\n' "$@" > "${d}/travail-$n.txt"; cat > "${d}/travail-$n.pdf"; echo "request id is Salon-7 (1 file(s))"`)
+  poser('lp', `n=$(ls "${d}" | grep -c '^travail-.*pdf$'); printf '%s\\n' "$@" > "${d}/travail-$n.txt"; cat > "${d}/en-cours"; mv "${d}/en-cours" "${d}/travail-$n.pdf"; echo "request id is Salon-7 (1 file(s))"`)
   return { dossier: d, travaux: () => readdirSync(d).filter((x) => /^travail-\d+\.pdf$/.test(x)).sort().map((x) => ({ arguments: readFileSync(join(d, x.replace('.pdf', '.txt')), 'utf8').trimEnd().split('\n'), octets: readFileSync(join(d, x)) })) }
+}
+
+/**
+ * Un faux `scanimage` : un scanner à plat, « Exemple 2100 », qui envoie une feuille un peu grise avec des lignes d'encre, jamais deux fois
+ * la même. À mettre en tête du PATH. `regler({ souci, lent, coupe, absent })` : ce qu'il répond ensuite ; `demandes()` : ce qu'on lui a demandé.
+ */
+export function fauxScanner() {
+  const d = dossierJetable('scanner'), reglages = join(d, 'reglages.json'), journal = join(d, 'demandes'), regler = (x = {}) => writeFileSync(reglages, JSON.stringify(x))
+  regler()
+  writeFileSync(join(d, 'package.json'), '{}') // sans lui, Node lirait ce programme comme ceux du dossier où l'on essaie
+  writeFileSync(join(d, 'scanimage'), `#!${process.execPath}
+const { appendFileSync, readFileSync, writeSync } = require('node:fs'), a = process.argv.slice(2), r = JSON.parse(readFileSync(${JSON.stringify(reglages)}, 'utf8'))
+appendFileSync(${JSON.stringify(journal)}, JSON.stringify(a) + '\\n')
+if (r.souci) { console.error('scanimage: ' + r.souci); process.exit(1) }
+if (a[0] === '-f') { if (!r.absent) console.log('exemple:/usb/1\\tHewlett-Packard\\tExemple_2100_series\\tall-in-one'); process.exit(0) }
+if (a.includes('-A')) { console.log('    --mode Lineart|Gray|Color [Color]\\n    --resolution 75|150|300|600dpi [75]\\n    -x 0..215.9mm [215.9]\\n    -y 0..297mm [297]'); process.exit(0) }
+const de = (o) => a[a.indexOf(o) + 1], ppp = +de('--resolution'), l = Math.round(+de('-x') / 25.4 * ppp), h = Math.round(+de('-y') / 25.4 * ppp), c = de('--mode') === 'Color' ? 3 : 1, tout = r.coupe ? Math.round(h / 2) : h
+const rang = readFileSync(${JSON.stringify(journal)}, 'utf8').split('\\n').length
+const dors = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+writeSync(1, 'P' + (c === 3 ? 6 : 5) + '\\n# SANE data follows\\n' + l + ' ' + h + '\\n255\\n')
+for (let y = 0; y < tout; y += 64) {
+  const n = Math.min(64, tout - y), o = Buffer.alloc(l * c * n)
+  for (let j = 0; j < n; j++) for (let x = 0; x < l; x++) {
+    const mm = (y + j) / ppp * 25.4, mx = x / ppp * 25.4, encre = mm > 25 && mm < 200 && mm % 8 < 1.6 && mx > 22 && mx < (mm % 40 < 8 ? 80 + (rang * 7) % 100 : 188) && (mx * 7 | 0) % 11 < 8, tampon = mx > 140 && mx < 180 && mm > 220 && mm < 245 && ((mx + mm) % 4 < 0.8 || mx < 141 || mx > 179 || mm < 221 || mm > 244)
+    const v = 226 + ((x * 13 + (y + j) * 7) % 7) - 3
+    for (let k = 0; k < c; k++) o[(j * l + x) * c + k] = encre ? 45 : tampon ? (k === 0 ? 190 : 80) : v
+  }
+  for (let i = 0; i < o.length;) try { i += writeSync(1, o, i) } catch (e) { if (e.code !== 'EAGAIN') process.exit(1); dors(2) }
+  if (r.lent) dors(r.lent)
+}
+`, { mode: 0o755 })
+  return { dossier: d, regler, demandes: () => (existsSync(journal) ? readFileSync(journal, 'utf8').trim().split('\n').map((x) => JSON.parse(x)) : []) }
 }

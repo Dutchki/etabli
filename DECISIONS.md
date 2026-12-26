@@ -2,6 +2,27 @@
 
 Ce qui a été choisi, et pourquoi. Une décision qui change se corrige ici.
 
+## 26 décembre 2026, le scanner et les clés
+
+- **SANE, et rien d'autre.** C'est ce que Debian emploie pour tous les scanners. Une application web de plus sur le serveur aurait marché aussi ; mais une page numérisée y serait passée en clair, dans un dossier et sur le réseau.
+- **Par SSH, avec une clé à part de celle des sauvegardes.** Chacune ne peut qu'une chose. Une clé volée numériserait ce qui est sur la vitre ; elle ne lirait aucune sauvegarde.
+- **La page est montrée à mesure**, comme sur la vitre. Une minute d'attente devant une fenêtre vide ferait croire que rien ne marche.
+- **Le scanner ne part que dans les dix secondes qui suivent un vrai geste** dans la fenêtre, vu par le processus principal, et la barre de titre dit qu'il tourne. Un PDF piégé, qui aurait pris la main sur la fenêtre où il s'ouvre, ne pourrait donc pas numériser en cachette ce qui est resté sur la vitre ; il pourrait encore profiter d'un clic, au vu de tous. Dans le coffre, l'atelier n'a pas ce droit du tout : c'est la fenêtre du coffre qui numérise.
+- **Le papier blanchi par défaut.** Ses teintes sont étirées : ce qui s'en distingue à peine, un trait de crayon très pâle, peut partir avec lui. L'aperçu le montre, et la case se décoche. Une photo, un fond coloré, une page où quelque chose est plus clair que le fond n'y passent pas.
+- **Un serveur ne numérise qu'avec un scanner qu'il a trouvé lui-même.** Des pilotes prennent aussi une adresse : une clé volée aurait pu faire envoyer de là-bas des demandes à d'autres appareils.
+- **Une clé s'ajoute à la phrase, elle ne la remplace pas.** Une clé se perd, se casse, reste au travail. La phrase et la feuille ouvrent toujours.
+- **Une clé USB ordinaire, tout en disant ce qu'elle vaut.** Elle se copie : à qui l'a eue en main, il ne reste que le code. D'où huit caractères au moins, sans date ni suite, et le même coût par essai que la phrase. Sans elle, en revanche, l'ordinateur volé ne donne rien à deviner.
+- **Pas besoin de la formater.** Un petit fichier suffit, et elle sert encore à autre chose. L'effacer n'aurait rien protégé de plus.
+- **Un petit programme à part va lire la clé USB**, et y écrire. Une clé qui s'use peut ne plus jamais répondre, et le système retient alors qui l'interroge, même tué : le gardien aurait gardé la clé du coffre en mémoire, et la phrase n'aurait plus ouvert.
+- **Une clé qui ne donne pas les mots de la liste est refusée**, sans rien écrire. La phrase, elle, ouvre ce qu'elle peut : c'est le dernier recours. Une clé n'en est pas un.
+- **Son numéro de série n'est pas mêlé au secret.** Celui qui copie la clé le copie aussi ; et des clés le changent d'une prise à l'autre.
+- **La clé de sécurité fait le calcul elle-même** (`hmac-secret`), avec le format et les règles de la bibliothèque `age` : son greffon ouvre le coffre sans Établi. Il ne marche qu'avec le code (`credProtect` 3) : une clé qui ne sait pas l'imposer est refusée.
+- **Les outils de Debian lui parlent**, pas le navigateur : dans une application, Chromium n'a pas de fenêtre pour demander le code. Et pas de bibliothèque à compiler.
+- **Retirée, le coffre se verrouille.** C'est le geste le plus simple pour partir. Une case le change.
+- **Avec la clé et son code, on peut mettre une autre phrase.** Qui les a tient déjà les 24 mots. Le refuser n'aurait rien protégé, et aurait tout perdu pour qui a oublié sa phrase, le jour où la clé se casse.
+- **En ajouter une demande la phrase** : un coffre laissé ouvert ne donne pas de clé à qui passe.
+- **Changer la clé du coffre les retire toutes.** Elles donnent les anciens mots, et une clé de sécurité ne se refait pas sans qu'on la touche.
+
 ## 26 décembre 2026, écrire, ranger, signer au même endroit
 
 - **La grille d'abord.** On reconnaît une page à sa forme avant de lire son nom. L'arbre, les colonnes et la liste sont à un clic, et le choix reste.

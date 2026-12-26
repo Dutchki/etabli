@@ -32,10 +32,12 @@ contextBridge.exposeInMainWorld('coffre', {
   demander: (action, ...donnees) => ipcRenderer.invoke('coffre', action, ...donnees),
   chemins: (fichiers) => Array.from(fichiers, (f) => webUtils.getPathForFile(f)).filter(Boolean),
   /** Le coffre va se verrouiller : `action` enregistre ce qui reste, puis il se verrouille. */
-  avant: (action) => { ipcRenderer.on('coffre:avant', async () => { try { await action() } finally { ipcRenderer.invoke('coffre', 'sauve') } }) },
+  avant: (action) => { ipcRenderer.on('coffre:avant', async () => { let pages = 0; try { pages = await action() } finally { ipcRenderer.invoke('coffre', 'sauve', +pages || 0) } }) },
   surMessage: (action) => { ipcRenderer.on('coffre:dire', (_e, texte) => action(texte)) },
   /** Le gardien annonce quelque chose : une preuve de date arrivée. */
   surEvenement: (action) => { evenements.push(action) },
   /** Le reste d'Établi propose quelque chose (fenetre.js, `proposer`). */
   surProposition: (action) => { ipcRenderer.on('coffre:proposition', () => action()) },
+  /** Une page qui arrive du scanner, par morceaux. Rend de quoi ne plus écouter. */
+  surNumerisation: (action) => { const recevoir = (_e, x) => action(x); ipcRenderer.on('coffre:numerisation', recevoir); return () => ipcRenderer.removeListener('coffre:numerisation', recevoir) },
 })

@@ -602,7 +602,8 @@ test('la phrase changée est dite changée, même si le journal n’a pas pu l�
 
 test('verrouiller pendant une sortie n’en laisse pas de morceau en clair ; une note, elle, finit de s’écrire', async () => {
   const { c, d, rouvrir } = await neuf(), gros = randomBytes(12 * 1024 * 1024), { id } = await mettre(c, 'scan.tif', gros), note = await mettre(c, 'note.txt', 'avant'), vers = join(d, 'sorti.tif')
-  const sortie = assert.rejects(c.exporter(id, vers), (e) => e.code === 'arret'), ecrite = c.remplacer(note.id, Buffer.from('après'))
+  // Ce que la fenêtre range en dernier : une note, et un document qui y est déjà.
+  const sortie = assert.rejects(c.exporter(id, vers), (e) => e.code === 'arret'), ecrite = Promise.all([c.ajouter({ nom: 'encore.txt', octets: Buffer.from('avant'), type: 'text/plain' }), c.remplacer(note.id, Buffer.from('après'))])
   for (const fin = Date.now() + 3000; !existsSync(provisoireDe(vers)) && Date.now() < fin;) await new Promise((ok) => { setTimeout(ok, 1) })
   await c.finir()
   await Promise.all([sortie, ecrite])

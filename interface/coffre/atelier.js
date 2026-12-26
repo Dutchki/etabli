@@ -11,7 +11,8 @@ import { couchesPropres } from '../outils/pdf/donnees.js'
 import { dessinerCouches } from '../outils/pdf/poses.js'
 import { choisirContact } from './contacts.js'
 import { direSorti, imprimerPapier, sortirOriginal } from './dehors.js'
-import { actif, demander, gardien } from './liens.js'
+import { actif, demander, exigerReconnu, gardien, reste } from './liens.js'
+import { garderRemises, numeriserIci, oublierRemises, rangement, recues } from './numeriser.js'
 import { choisirPapiers } from './prendre.js'
 
 const sansFin = (nom) => String(nom).replace(/\.(pdf|jpe?g|png|webp)$/i, '')
@@ -26,6 +27,7 @@ export const atelierOuvert = () => !!ouvert
  * @returns {Promise<boolean>}  faux si celui d'avant reste ouvert : ses derniers changements n'ont pas pu être rangés, et on ne veut pas les perdre
  */
 export async function ouvrirAtelier(depart, ctx) {
+  exigerReconnu(ctx.etat())
   if (ouvert && !await ouvert.fermer()) return false
   const a = ouvert = new Seance(ctx)
   try { await a.commencer(depart) } catch (e) { if (ouvert === a) ouvert = null; throw e }
@@ -65,7 +67,11 @@ class Seance {
   }
 
   /** Ce que l'atelier y a posé, tel qu'il l'écrit ; et les pages auxquelles il a droit, telles que cette fenêtre les lui a données. */
-  ranger(nom, donnees, resultat) { return gardien('garderTravail', this.id, { nom, donnees, resultat, cles: [...this.cles] }) }
+  async ranger(nom, donnees, resultat) {
+    const fini = rangement()
+    await gardien('garderTravail', this.id, { nom, donnees, resultat, cles: [...this.cles] })
+    fini()
+  }
   pages(cle) { if (!this.cles.has(cle)) throw new Error('Ces pages ne sont pas de ce travail.'); return gardien('pages', this.id, cle) }
 
   // ---------- le cadre ----------
@@ -108,15 +114,19 @@ class Seance {
   async refermer() {
     if (!this.cadre) return true
     await this.garder(8000)
+    // Des pages numérisées qu'il n'a jamais prises : elles ne se perdent pas avec lui.
+    const seules = await garderRemises().catch(() => { this.reste = true; return [] })
     if (this.reste && !await confirmer({ chemin: 'coffre', titre: 'Fermer sans enregistrer', texte: 'Vos derniers changements n’ont pas pu être rangés dans le coffre : ils seraient perdus. Faites de la place sur le disque, puis réessayez.', oui: 'Fermer quand même', non: 'Rester ici', danger: true, prudent: true })) return false
     removeEventListener('message', this.recevoir)
     this.hote?.remove()
     this.cadre = null
     if (ouvert === this) ouvert = null
-    demander('reste', false).catch(() => {})
+    reste('atelier', false)
+    oublierRemises()
     this.ctx.surOuverture(false)
     await this.ctx.rafraichir()
-    if (this.resultat && this.change) message('Vos derniers changements restent dans l’atelier, pas encore dans le document : rouvrez-le pour l’enregistrer.')
+    if (seules.length) message(`Les pages numérisées n’étaient pas encore dans ce PDF. Elles sont dans le coffre : « ${seules[0]} »`)
+    else if (this.resultat && this.change) message('Vos derniers changements restent dans l’atelier, pas encore dans le document : rouvrez-le pour l’enregistrer.')
     return true
   }
 
@@ -147,11 +157,11 @@ class Seance {
 }
 
 /** Ce qui ouvre une petite fenêtre devant lui. */
-const MONTRENT = new Set(['coffre.choisir', 'coffre.contact', 'coffre.enregistrer', 'coffre.imprimer', 'coffre.fermer'])
+const MONTRENT = new Set(['coffre.choisir', 'coffre.numeriser', 'coffre.contact', 'coffre.enregistrer', 'coffre.imprimer', 'coffre.fermer'])
 /** Tout ce que l'atelier peut demander. `this` : la séance. */
 const REPONSES = {
   'coffre.activite': () => actif(),
-  'coffre.reste'(oui) { this.reste = !!oui; demander('reste', !!oui).catch(() => {}) },
+  'coffre.reste'(oui) { this.reste = !!oui; reste('atelier', this.reste) },
   'coffre.depart'() { const { recus, choisir } = this; this.recus = []; return { ...(this.donnees ? { id: this.id, donnees: this.donnees } : { id: null, recus }), choisir } },
   'fenetre.prete'() { this.garde?.() },
   'coffre.fermer'() { return this.fermer() },
@@ -165,6 +175,9 @@ const REPONSES = {
   async 'pdf.source'(cle) { return (await this.pages(cle)).octets },
   async 'pdf.garder'(octets) { const { cle } = await gardien('page', this.id, octets, { papiers: [...this.papiers] }); this.cles.add(cle); return { cle } },
   async 'coffre.choisir'(ou) { const l = await choisirPapiers(ou === 'etabli' ? 'etabli' : 'coffre'); for (const { de } of l) if (de?.coffre) this.papiers.add(de.coffre); return l },
+  /** Des feuilles, du scanner à ce PDF : la fenêtre du coffre les numérise, et il ne reçoit que ce qu'on garde. */
+  'coffre.numeriser'() { return numeriserIci({ dossier: this.dossier, prudent: true }) },
+  'coffre.recues'() { recues() },
   async 'coffre.contact'() { const c = await choisirContact({ dit: 'L’atelier reçoit ce que vous choisissez : son nom, ses adresses, ses numéros. Rien ne quitte le coffre.', adresses: false, mefiant: true }); return c && { titre: c.titre, valeurs: valeursDe(c.contact) } },
   /** Quelques pages, dans un autre travail, qui a les siennes à lui. */
   async 'coffre.extraire'({ nom, donnees }) {

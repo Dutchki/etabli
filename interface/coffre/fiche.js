@@ -3,7 +3,7 @@
 
 import { confirmer, message, tenter } from '../commun/dialogue.js'
 import { attendre } from '../commun/html.js'
-import { demander } from './liens.js'
+import { reste as direReste } from './liens.js'
 
 let tenue = null, enOuverture = false
 /** Avant un verrouillage : ce qui est tapé et pas encore rangé, texte ou fiche, l'est. */
@@ -24,9 +24,8 @@ export const uneSeule = (ouvrir) => async (...a) => {
  */
 export function tenir(d, { dit, enregistrer, partie = () => {} }) {
   const reste = new Map() // ce qui a changé, et combien de fois : ce qui change pendant un enregistrement reste à ranger
-  let suite = Promise.resolve(), dernier = false
-  /** Le reste d'Établi sait s'il reste quelque chose à ranger, sans savoir quoi : il le dira si un verrouillage l'a perdu. */
-  const signaler = () => { const oui = reste.size > 0; if (oui !== dernier) demander('reste', dernier = oui).catch(() => {}) }
+  let suite = Promise.resolve()
+  const signaler = () => direReste('fiche', reste.size > 0)
   // Un enregistrement à la fois. Ce qui est tapé pendant l'un part dans le suivant ; ce qui a échoué reste à ranger.
   const garder = () => (suite = suite.catch(() => {}).then(async () => {
     if (!reste.size) return

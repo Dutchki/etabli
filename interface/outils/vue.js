@@ -4,7 +4,7 @@ import { appeler } from '../commun/api.js'
 import { tenter } from '../commun/dialogue.js'
 import { $, boutons, html, pluriel, poser } from '../commun/html.js'
 import { brancher, ligne, nouveau, nouveauCV } from '../documents/actions.js'
-import { COFFRE, OUTILS, SAUVEGARDES, direSauvegardes } from '../accueil/elements.js'
+import { COFFRE, OUTILS, SAUVEGARDES, SCANNER, direSauvegardes } from '../accueil/elements.js'
 import { sauvegarder } from '../sauvegardes/actions.js'
 
 export async function monter(vue) {
@@ -24,6 +24,9 @@ export async function monter(vue) {
     <section class="ou-outil"><h2 class="et-rubrique">${COFFRE.titre} ${coffre.existe && html`<small>${coffre.ouvert ? 'ouvert' : 'verrouillé'}</small>`}</h2>
       <p class="ou-outil__dit">${COFFRE.dit}</p>
       <p class="ou-outil__neuf et-actions"><button class="as-bouton as-bouton--ouvert as-bouton--petit" type="button" data-faire="coffre">${coffre.existe ? 'Ouvrir le coffre' : 'Créer le coffre'}</button>${coffre.ouvert && html`<button class="et-lien" type="button" data-faire="verrouiller-coffre">Verrouiller</button>`}</p></section>
+    <section class="ou-outil"><h2 class="et-rubrique">${SCANNER.titre}</h2>
+      <p class="ou-outil__dit">${SCANNER.dit}</p>
+      <p class="ou-outil__neuf et-actions"><button class="as-bouton as-bouton--ouvert as-bouton--petit" type="button" data-faire="numeriser">Numériser</button><a class="et-lien" href="#scanner">Choisir le scanner</a></p></section>
     <section class="ou-outil"><h2 class="et-rubrique">${SAUVEGARDES.titre} ${sauvegardes.reglees && html`<small>${direSauvegardes(sauvegardes)}</small>`}</h2>
       <p class="ou-outil__dit">${SAUVEGARDES.dit}</p>
       <p class="ou-outil__neuf et-actions"><a class="as-bouton as-bouton--ouvert as-bouton--petit" href="#sauvegardes">${sauvegardes.reglees ? 'Voir les sauvegardes' : 'Commencer'}</a>${sauvegardes.reglees && html`<button class="et-lien" type="button" data-faire="sauvegarder">Sauvegarder maintenant</button>`}</p></section>`)
@@ -34,6 +37,7 @@ export async function monter(vue) {
     'nouveau-courrier': () => nouveau('courriers'),
     'nouveau-cv': tenter(() => nouveauCV()),
     'nouveau-pdf': () => nouveau('pdf'),
+    numeriser: () => nouveau('pdf', { numeriser: 1 }),
     coffre: tenter(() => appeler('coffre.ouvrir')),
     'verrouiller-coffre': tenter(() => appeler('coffre.verrouiller')),
     sauvegarder,

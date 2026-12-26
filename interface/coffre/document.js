@@ -24,7 +24,7 @@ export function lireTexte(octets) {
 }
 
 /** `noms` : les dossiers qui existent ; `ouvrirAtelier` : l'atelier PDF du coffre (atelier.js). */
-export const ouvrirDocument = uneSeule(async (id, { noms, rafraichir, ouvrirAtelier }) => {
+export const ouvrirDocument = uneSeule(async (id, { noms, rafraichir, ouvrirAtelier, nommer = false }) => {
   const doc = (await gardien('lister', {})).find((x) => x.id === id)
   if (!doc) throw new Error('Ce document n’est plus dans le coffre.')
   const note = doc.type === 'text/plain' && doc.taille < 1024 * 1024
@@ -124,4 +124,5 @@ export const ouvrirDocument = uneSeule(async (id, { noms, rafraichir, ouvrirAtel
   })
   donnes().catch(() => {})
   d.showModal()
+  if (nommer) { f.nom.focus(); f.nom.setSelectionRange(0, doc.nom.replace(/\.[^.]+$/, '').length) } // son nom d'arrivée ne dit rien de lui
 })

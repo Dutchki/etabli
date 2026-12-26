@@ -8,6 +8,20 @@ export const gardien = async (action, ...donnees) => rendre(await window.coffre.
 export const longuement = async (dire, action, ...donnees) => rendre(await window.coffre.gardien(action, donnees, dire))
 export const demander = async (action, ...donnees) => rendre(await window.coffre.demander(action, ...donnees))
 
+/**
+ * Ce qui n'est pas encore rangé, et chez qui : une fiche, l'atelier, des pages numérisées. Le reste d'Établi sait seulement s'il en reste :
+ * il le dira si un verrouillage l'a perdu.
+ */
+const enReste = new Set()
+let ditReste = false
+export function reste(qui, oui) {
+  enReste[oui ? 'add' : 'delete'](qui)
+  if (ditReste !== enReste.size > 0) demander('reste', ditReste = enReste.size > 0).catch(() => {})
+}
+
+/** Un coffre dont la clé n'est pas celle qu'Établi connaît ici ne reçoit rien tant qu'on n'a pas dit que c'était voulu : autant le savoir avant de commencer. */
+export function exigerReconnu(etat) { if (etat?.alertes?.doute?.quoi === 'cle') throw new Error('Ce coffre n’a pas la clé de celui qu’Établi connaît ici. Dites d’abord, en haut de la liste, si c’est voulu.') }
+
 /** Ce que la visionneuse montre, et ce que l'atelier PDF ouvre. */
 export const visible = (d) => /^(application\/pdf|image\/(jpeg|png|webp|gif|bmp|avif))$/.test(d.type)
 export const pourPdf = (d) => /^(application\/pdf|image\/(jpeg|png|webp))$/.test(d.type)
