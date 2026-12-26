@@ -7,6 +7,7 @@ import { cleContact, contactPropre, depuisFichier, enFichier, enVcf, hote, lireE
 import { cherche, sansAccents } from '../../interface/commun/texte.js'
 import { dire, maintenant, sorteDe, sortir } from './coffre.js'
 
+const alphabet = (a, b) => a.localeCompare(b, 'fr', { numeric: true })
 const LOURD = 50 * 1024 ** 2
 /** Un fichier de texte apporté : en UTF-8, ou comme Windows l'écrivait. */
 async function lireTexte(chemin) {
@@ -68,8 +69,8 @@ export class Carnet {
   secrets({ demande = '' } = {}) {
     const tous = this.vivants('secret'), titre = (d) => d.nom.replace(/\.json$/, ''), par = Map.groupBy(tous.filter((d) => d.secret.trace), (d) => d.secret.trace)
     return tous.filter((d) => cherche(sansAccents([titre(d), d.secret.identifiant, d.secret.adresse, d.dossier].join(' ')), demande))
-      .map((d) => ({ id: d.id, titre: titre(d), identifiant: d.secret.identifiant, adresse: d.secret.adresse, hote: hote(d.secret.adresse), groupe: d.dossier, modifie: d.modifie, pareils: (par.get(d.secret.trace) ?? []).filter((x) => x !== d).map(titre) }))
-      .sort((a, b) => a.titre.localeCompare(b.titre, 'fr', { numeric: true }))
+      .map((d) => ({ id: d.id, titre: titre(d), identifiant: d.secret.identifiant, adresse: d.secret.adresse, hote: hote(d.secret.adresse), groupe: d.dossier, modifie: d.modifie, pareils: (par.get(d.secret.trace) ?? []).filter((x) => x !== d).map(titre).sort(alphabet) }))
+      .sort((a, b) => alphabet(a.titre, b.titre))
   }
   async dedans(id) {
     const d = this.coffre.trouver(id)
