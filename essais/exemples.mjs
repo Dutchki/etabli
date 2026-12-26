@@ -1,7 +1,7 @@
 // Des données inventées, pour les essais. Rien de réel ici : numéros réservés à la fiction (06 39 98 …),
 // adresses en exemple.fr, entreprises imaginaires.
 
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { crc32, deflateRawSync } from 'node:zlib'
@@ -137,4 +137,16 @@ export function zip(fichiers) {
 export function poserFichiers(dossier, fichiers) {
   for (const [nom, contenu] of Object.entries(fichiers)) writeFileSync(join(dossier, nom), contenu)
   return dossier
+}
+
+/**
+ * Un service d'impression pour de faux : `lp`, `lpstat` et `lpoptions` dans un dossier à mettre en tête du PATH. Rend aussi
+ * `travaux()`, ce qui a été imprimé : [{ arguments, octets }].
+ */
+export function fausseImprimante() {
+  const d = dossierJetable('imprimante'), poser = (nom, t) => writeFileSync(join(d, nom), `#!/bin/bash\n${t}\n`, { mode: 0o755 })
+  poser('lpstat', 'case "$1" in -e) printf "Salon\\nBureau_2\\n";; -d) echo "system default destination: Salon";; -p) printf "printer Salon is idle.  enabled since Thu\\nprinter Bureau_2 disabled since Thu -\\n\\tPaused\\n";; esac')
+  poser('lpoptions', 'if [ "$3" = -l ]; then if [ "$2" = Salon ]; then printf "PageSize/Media Size: *A4 Letter\\nColorModel/Output Mode: CMYGray KGray *RGB\\n"; else printf "Duplex/2-Sided Printing: *None DuplexNoTumble DuplexTumble\\nColorModel/Mode: *Gray\\n"; fi; elif [ "$2" = Salon ]; then echo "copies=1 printer-info=\'Imprimante d’essai\' printer-state=3"; else echo "copies=1 printer-state=5"; fi')
+  poser('lp', `n=$(ls "${d}" | grep -c '^travail-.*pdf$'); printf '%s\\n' "$@" > "${d}/travail-$n.txt"; cat > "${d}/travail-$n.pdf"; echo "request id is Salon-7 (1 file(s))"`)
+  return { dossier: d, travaux: () => readdirSync(d).filter((x) => /^travail-\d+\.pdf$/.test(x)).sort().map((x) => ({ arguments: readFileSync(join(d, x.replace('.pdf', '.txt')), 'utf8').trimEnd().split('\n'), octets: readFileSync(join(d, x)) })) }
 }

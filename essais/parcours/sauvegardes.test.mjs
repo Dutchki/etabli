@@ -98,7 +98,7 @@ test('un document effacé du coffre revient d’une sauvegarde', { skip, timeout
   const d = join(dossierJetable('originaux'), 'Diplôme.txt')
   writeFileSync(d, 'Licence')
   await choisir(d)
-  await c.cliquer('[data-faire=ajouter]')
+  await c.nouveau('fichiers')
   await c.dit('1 document ajouté')
   await e.appeler('sauvegardes.maintenant')
   // Effacé pour de bon, corbeille comprise.

@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { FICHE, FICHES, courrier, cv, dossierJetable, formulaire } from '../exemples.mjs'
+import { depuisTexte, normaliser as normaliserTexte } from '../../interface/outils/textes/modele.js'
 import { lancer } from './lancer.mjs'
 
 // De jour comme de nuit : tout texte se lit (4,5:1), rien ne dépasse, tout bouton a un nom.
@@ -13,7 +14,7 @@ const LUISANCE = `(() => {
   const fond = (e) => { for (; e; e = e.parentElement) { const c = lire(getComputedStyle(e).backgroundColor); if (c.length === 3 || c[3] > 0.98) return c } return [255, 255, 255] }
   const faibles = []
   for (const e of document.querySelectorAll('body *')) {
-    if (e.closest('.sheet, .pd-cadre, [disabled], svg, option, datalist') || ![...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) continue
+    if (e.closest('.sheet, .pd-cadre, [disabled], [inert], svg, option, datalist') || ![...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) continue
     const s = getComputedStyle(e)
     if (!e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || e.closest('.as-masque') || e.matches('.as-point')) continue
     const a = L(lire(s.color)), b = L(fond(e)), c = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05), gros = parseFloat(s.fontSize) >= 24
@@ -39,6 +40,15 @@ for (const nuit of [false, true]) {
         await e.aller(r)
         await juger(e.accueil, r)
       }
+      // Les quatre dispositions, avec des dossiers l'un dans l'autre, et « Nouveau ».
+      const T = normaliserTexte({ nom: 'Notes', blocs: depuisTexte('# Une liste\n\nCe qu’il faut.\n\n- Un\n- Deux') }), x = await e.appeler('documents.creer', 'textes', { titre: 'Notes', donnees: T })
+      await e.appeler('dossiers.ranger', [{ sorte: 'documents', id: x.id, nom: 'Chorale/Partitions' }, { sorte: 'crees', id: 'À classer', nom: 'À classer' }])
+      await e.aller('documents')
+      for (const vue of ['arbre', 'colonnes', 'liste', 'grille']) { await e.accueil.click(`[data-vue=${vue}]`); if (vue === 'colonnes') await e.accueil.click('.ex-colonne >> text=Chorale'); await juger(e.accueil, `documents, ${vue}`) }
+      await e.accueil.click('.et-tete .et-menu--neuf summary')
+      await juger(e.accueil, 'documents, nouveau')
+      await e.accueil.keyboard.press('Escape')
+      await e.accueil.click('[data-vue=liste]')
       await e.aller('documents/tout')
       await e.accueil.click('.et-ligne:has-text("Stage") summary')
       await juger(e.accueil, 'documents, tout, un menu ouvert')
@@ -48,11 +58,22 @@ for (const nuit of [false, true]) {
       await e.accueil.keyboard.press('Escape')
       await e.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(840, 600))
       for (const r of ['outils', 'candidatures', 'documents', 'importer', 'reglages', 'accueil/modifier', 'pages', 'accueil']) { await e.aller(r); await juger(e.accueil, `${r}, petite fenêtre`) }
-      for (const [outil, id] of [['courriers', c.id], ['cv', v.id]]) {
+      for (const [outil, id] of [['courriers', c.id], ['cv', v.id], ['textes', x.id]]) {
         const w = await e.ouvrant(() => e.appeler('documents.ouvrir', outil, { id }))
-        await w.waitForSelector('#sheet *')
+        await w.waitForSelector(outil === 'textes' ? 'body[data-pret]' : '#sheet *')
         await w.evaluate(() => { for (const d of document.querySelectorAll('details.at-bloc:not([hidden])')) d.open = true })
         await juger(w, outil)
+        if (outil === 'textes') {
+          for (const [sortie, attendu] of [['enregistrerSous', '.en-fenetre[open]'], ['imprimer', '#imp-corps [name=imprimante]']]) {
+            await w.click(`[data-sortie=${sortie}]`)
+            await w.waitForSelector(attendu)
+            await juger(w, `${sortie === 'imprimer' ? 'imprimer' : 'enregistrer sous'}`)
+            await w.keyboard.press('Escape')
+            await w.waitForSelector('dialog', { state: 'detached' })
+          }
+        }
+        await e.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((f) => !f.webContents.getURL().includes('/index.html#')).setContentSize(900, 620))
+        await juger(w, `${outil}, petite fenêtre`)
         await w.close()
       }
       // Les sauvegardes : avant, réglées avec un souci, et chaque fenêtre. L'état est écrit à la main : rien n'est lancé.
@@ -102,12 +123,15 @@ for (const nuit of [false, true]) {
       await juger(w, 'PDF, où cliquer')
       await w.click('.pd-page .pd-cadre')
       await juger(w, 'PDF, une date posée')
+      await w.click('#remplir summary')
+      await juger(w, 'PDF, remplir')
+      await w.keyboard.press('Escape')
       await w.click('[data-outil=signature]')
       await w.waitForSelector('.pd-signer canvas')
       await juger(w, 'PDF, la signature')
       await w.keyboard.press('Escape')
       await w.click('[data-faire=etabli]')
-      await w.waitForSelector('.pd-prendre[open]')
+      await w.waitForSelector('.et-prendre[open]')
       await juger(w, 'PDF, prendre dans Établi')
       await w.keyboard.press('Escape')
       await w.close()
@@ -115,6 +139,7 @@ for (const nuit of [false, true]) {
       // Le coffre
       let k = await e.ouvrant(() => e.appeler('coffre.ouvrir'))
       await k.waitForSelector('body[data-pret]')
+      await k.evaluate(() => window.coffre.demander('vue', 'liste'))
       await juger(k, 'coffre, à créer')
       await k.click('[data-faire=commencer]')
       await k.waitForSelector('.co-mots')
@@ -122,7 +147,7 @@ for (const nuit of [false, true]) {
       const phrase = (await k.$$eval('.co-mots li', (l) => l.map((x) => x.textContent))).join(' ')
       await k.fill('[name=phrase]', phrase)
       await k.click('button[type=submit]')
-      await k.waitForSelector('[data-faire=imprimer]', { timeout: 60000 })
+      await k.waitForSelector('[data-faire=imprimer-feuille]', { timeout: 60000 })
       await juger(k, 'coffre, la feuille de secours')
       await k.click('[data-faire=plus-tard]')
       await k.waitForSelector('.co-vide')
@@ -187,6 +212,59 @@ for (const nuit of [false, true]) {
       await k.waitForSelector('.co-document[open] .co-details')
       await juger(k, 'coffre, la fiche d’un exemplaire')
       await k.keyboard.press('Escape')
+      // Les dispositions, le carnet, les mots de passe, l'atelier PDF ; et chacun dans la plus petite fenêtre.
+      await k.evaluate(async () => {
+        const g = async (...x) => (await window.coffre.gardien(x[0], x.slice(1))).valeur
+        await g('ranger', { documents: [{ id: (await g('lister', {})).find((y) => y.nom === 'archive.zip').id, dossier: 'Chorale/Partitions' }], dossiers: ['Chorale/Vide'] })
+        await g('garderContact', null, { civilite: 'Madame', prenom: 'Jeanne', nom: 'DURAND', org: 'Fabrique du Rhône', tels: [{ num: '06 39 98 00 02', genre: 'mobile' }], adresses: [{ rue: '3 quai de l’Atelier', cp: '69100', ville: 'Villeurbanne' }], note: 'Rappeler' }, 'Travail')
+        await g('garderContact', null, { org: 'Mairie d’Exempleville, service au nom beaucoup trop long pour tenir' }, '')
+        for (const t of ['Exemple', 'Boutique']) await g('garderSecret', null, { titre: t, identifiant: 'camille@exemple.fr', adresse: `${t}.exemple`, motdepasse: 'le même', groupe: 'Achats' })
+      })
+      await k.click('#choix [data-id=dossiers]')
+      for (const vue of ['grille', 'arbre', 'colonnes']) { await k.click(`[data-vue=${vue}]`); if (vue === 'colonnes') await k.click('.ex-colonne >> text=Chorale'); await juger(k, `coffre, ${vue}`); await petite(true); await juger(k, `coffre, ${vue}, petite fenêtre`); await petite(false) }
+      await k.click('.et-menu--neuf summary')
+      await juger(k, 'coffre, nouveau')
+      await k.keyboard.press('Escape')
+      for (const [onglet, ouvrir, attendu] of [['contacts', '#carte [data-faire=modifier]', '.ct-fiche[open]'], ['secrets', '.et-ligne__texte', '.se-fiche[open]']]) {
+        await k.click(`[data-faire=onglet][data-id=${onglet}]`)
+        await k.waitForSelector(ouvrir)
+        await juger(k, `coffre, ${onglet}`)
+        await petite(true)
+        await juger(k, `coffre, ${onglet}, petite fenêtre`)
+        await k.click(ouvrir)
+        await k.waitForSelector(attendu)
+        await juger(k, `coffre, ${onglet}, une fiche`)
+        await petite(false)
+        await k.keyboard.press('Escape')
+        await k.waitForSelector('dialog', { state: 'detached' })
+      }
+      await k.click('[data-faire=onglet][data-id=papiers]')
+      await k.click('.et-menu--neuf summary')
+      await k.click('[data-quoi=pdf]')
+      const cadre = await e.quand(() => k.frames().find((f) => f.url().startsWith('etabli://a')), 'le cadre de l’atelier')
+      await cadre.waitForSelector('body[data-pret]')
+      await juger(k, 'coffre, la barre de l’atelier')
+      const jugerCadre = async (ou) => { const r = await cadre.evaluate(LUISANCE); await t.test(ou, () => assert.deepEqual(r, { faibles: [], muets: [], depasse: false })) }
+      await jugerCadre('coffre, l’atelier vide')
+      await petite(true)
+      await jugerCadre('coffre, l’atelier vide, petite fenêtre')
+      await petite(false)
+      await cadre.click('.pd-depot [data-faire=coffre]')
+      await k.waitForSelector('.et-prendre[open] [data-cle]')
+      await juger(k, 'coffre, prendre un papier')
+      await k.waitForTimeout(600) // elle s'ouvre à la demande de l'atelier : un clic trop prompt n'y compte pas
+      await k.click('.et-prendre [data-cle]')
+      await k.click('.et-prendre [data-faire=prendre]')
+      await cadre.waitForSelector('.pd-vignette')
+      await cadre.evaluate(() => { for (const d of document.querySelectorAll('details.at-bloc:not([hidden])')) d.open = true })
+      await jugerCadre('coffre, l’atelier')
+      await cadre.click('#b-pdf')
+      await k.waitForSelector('.en-fenetre[open]')
+      await juger(k, 'coffre, enregistrer le PDF')
+      await k.keyboard.press('Escape')
+      await k.click('[data-faire=fermer-atelier]')
+      await k.waitForSelector('.co-encours')
+      await juger(k, 'coffre, un PDF commencé')
       await k.click('[data-faire=securite]')
       await k.waitForSelector('.co-securite[open]')
       await juger(k, 'coffre, la sécurité')

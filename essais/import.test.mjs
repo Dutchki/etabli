@@ -10,6 +10,8 @@ import { analyser, ouvrir, reconnaitre } from '../principal/import.js'
 import { dejaLa, importer } from '../principal/importer.js'
 import { Pages } from '../principal/pages.js'
 import { ouvrirZip } from '../principal/zip.js'
+import { resume as resumeCourrier } from '../interface/outils/courriers/resume.js'
+import { depuisTexte, normaliser, resume as resumeTexte } from '../interface/outils/textes/modele.js'
 import { FICHES, ancienCV, ancienSuivi, courrier, cv, dossierJetable, page, pdf, poserFichiers, versionCV, zip } from './exemples.mjs'
 
 const B = (t) => Buffer.from(typeof t === 'string' ? t : JSON.stringify(t))
@@ -88,6 +90,16 @@ test('tout arrive à sa place, relié, sans rien changer à l’origine', async 
 
   const encore = await toutImporter(s, [d])
   assert.deepEqual(encore.lignes.filter((l) => l.coche), [], 'une deuxième fois : tout est déjà là')
+})
+
+test('un document d’Établi, repris d’un autre dossier, garde son genre, son titre et son nom de fichier', async () => {
+  const d = dossierJetable(), s = services(), autre = services()
+  const T = normaliser({ nom: 'Notes de lecture', blocs: depuisTexte('# Chapitre un\n\nCe qu’il faut retenir.') }), S = courrier()
+  const textes = await autre.bibliotheque.creer('textes', { ...resumeTexte(T), donnees: T }), lettre = await autre.bibliotheque.creer('courriers', { ...resumeCourrier(S), donnees: S })
+  poserFichiers(d, Object.fromEntries([textes, lettre].map((x, i) => [`${i}.json`, JSON.stringify(x)])))
+  const r = await toutImporter(s, [d]), noms = async (x) => (await x.bibliotheque.lister()).map((y) => [y.outil, y.titre, y.sousTitre, y.fichier]).sort()
+  assert.deepEqual([r.erreurs, r.compte.documents], [[], 2])
+  assert.deepEqual(await noms(s), await noms(autre))
 })
 
 test('un vieux suivi n’écrase pas un suivi plus récent', async () => {

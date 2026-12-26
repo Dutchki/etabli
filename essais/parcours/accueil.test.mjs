@@ -7,14 +7,14 @@ import { lancer } from './lancer.mjs'
 
 let e
 before(async () => { e = await lancer(); await e.appeler('candidatures.ecrire', { candidatures: FICHES() }); await e.aller('accueil') })
-after(async () => { assert.deepEqual(e.erreurs, []); await e.fermer() })
+after(async () => { await e.fermer(); assert.deepEqual(e.erreurs, []) })
 const titres = () => e.accueil.$$eval('.et-bureau [data-element]', (l) => l.map((x) => x.dataset.element))
 const modifiables = () => e.accueil.$$eval('[data-case]', (l) => l.map((x) => `${x.dataset.case} ${x.style.getPropertyValue('--large')}`))
 
 test('la barre : les outils ont leur rubrique, le suivi est une page', async () => {
   assert.deepEqual(await e.accueil.locator('.as-barre__liens a').allTextContents(), ['Accueil', 'Outils', 'Pages', 'Documents', 'Importer', 'Réglages'])
   await e.aller('outils')
-  assert.deepEqual(await e.accueil.$$eval('.ou-outil h2', (l) => l.map((x) => x.firstChild.textContent.trim())), ['Courriers', 'CV', 'PDF', 'Coffre', 'Sauvegardes'])
+  assert.deepEqual(await e.accueil.$$eval('.ou-outil h2', (l) => l.map((x) => x.firstChild.textContent.trim())), ['Textes', 'Courriers', 'CV', 'PDF', 'Coffre', 'Sauvegardes'])
   await e.aller('pages')
   await e.accueil.click('.et-tuile:has-text("Suivi des candidatures") h3 button')
   await e.accueil.waitForSelector('#vue[data-rubrique=candidatures] h1')
@@ -23,11 +23,11 @@ test('la barre : les outils ont leur rubrique, le suivi est une page', async () 
 
 test('l’accueil se range : retirer, élargir, déplacer, et tout reste au retour', async () => {
   await e.aller('accueil')
-  assert.deepEqual(await titres(), ['courriers', 'cv', 'pdf', 'coffre', 'sauvegardes', 'candidatures', 'a-faire', 'derniers'])
+  assert.deepEqual(await titres(), ['textes', 'courriers', 'cv', 'pdf', 'coffre', 'sauvegardes', 'candidatures', 'a-faire', 'derniers'])
   await e.accueil.click('[data-faire=modifier]')
   await e.accueil.click('[data-case=cv] [data-faire=retirer]')
   await e.accueil.waitForSelector('[data-faire=mettre][data-element=cv]')
-  for (const x of ['coffre', 'sauvegardes']) {
+  for (const x of ['textes', 'coffre', 'sauvegardes']) {
     await e.accueil.click(`[data-case=${x}] [data-faire=retirer]`)
     await e.accueil.waitForSelector(`[data-faire=mettre][data-element=${x}]`)
   }
@@ -59,5 +59,5 @@ test('une page ajoutée ne dérange pas un accueil rangé : Établi propose', as
   await e.accueil.click('[data-faire=modifier]')
   await e.accueil.click('[data-faire=origine]')
   await e.accueil.click('.et-question button:has-text("Remettre")')
-  await e.accueil.waitForFunction(() => document.querySelectorAll('[data-case]').length === 9)
+  await e.accueil.waitForFunction(() => document.querySelectorAll('[data-case]').length === 10)
 })

@@ -146,7 +146,8 @@ test('annuler, rétablir : une page, une réponse, un geste à la fois ; rouvert
 test('protégé, faux : c’est dit, et rien ne se casse', async () => {
   await nouveau()
   await ajouter(['faux.pdf'])
-  await message('n’est ni un PDF, ni une image')
+  await w.waitForSelector('.et-question:has-text("n’est ni un PDF, ni une image")')
+  await w.click('.et-question [type=submit]')
   await ajouter(['protege.pdf'])
   await w.fill('.et-question [name=valeur]', 'faux')
   await w.keyboard.press('Enter')
@@ -157,6 +158,30 @@ test('protégé, faux : c’est dit, et rien ne se casse', async () => {
   const { octets, textes } = await sortir('Ouvert')
   assert.ok(!octets.includes('/Encrypt'))
   assert.match(textes[0], /Une page sous mot de passe/)
+})
+
+test('un fichier qui n’en finit pas : le moteur se coupe et repart, et on peut y renoncer', async () => {
+  const avant = w // l'essai suivant s'en sert encore
+  await nouveau()
+  const vu = await w.evaluate(async () => {
+    const { Moteur, moteur, ouvrir } = await import('./moteur.js'), jamais = () => new Promise(() => {}), avant = moteur()
+    const [code, voisin] = await Promise.all([avant.borner(jamais, 100).catch((x) => x.code), avant.borner(jamais).catch((x) => x.code)])
+    const seul = new Moteur()
+    seul.couper()
+    return { code, voisin, neuf: moteur() !== avant, garde: moteur() === moteur(), marche: typeof ouvrir }
+  })
+  assert.deepEqual(vu, { code: 'muet', voisin: 'muet', neuf: true, garde: true, marche: 'function' }, 'celui qu’il bloquait le sait aussi')
+  const demander = (rang) => w.evaluate(async (n) => { const { renoncable } = await import('../../commun/dialogue.js'); window[`r${n}`] = 'attend'; renoncable((abandon) => new Promise((ok) => { abandon.then(() => ok('renoncé')); window[`finir${n}`] = () => ok('lu') }), { titre: `Long ${n}`, texte: 'x', apres: 50 }).then((r) => { window[`r${n}`] = r }) }, rang)
+  await demander(1)
+  await w.click('.et-question:has-text("Long 1") .et-question__choix [data-non]')
+  await w.waitForFunction(() => window.r1 === 'renoncé')
+  // Il finit pendant qu'on demande : la fenêtre se ferme d'elle-même.
+  await demander(2)
+  await w.waitForSelector('.et-question:has-text("Long 2")')
+  await w.evaluate(() => window.finir2())
+  await w.waitForFunction(() => window.r2 === 'lu' && !document.querySelector('.et-question'))
+  await w.close()
+  w = avant
 })
 
 test('une carte sur une feuille, marquée pour une seule entreprise, sous la limite d’un site', async () => {
@@ -193,7 +218,7 @@ test('d’une candidature au dossier envoyé : la lettre et le CV sont déjà co
   await enPdf('cv', c.id)
   await e.aller('candidatures/a')
   w = await e.ouvrant(() => e.accueil.click('[data-faire=reunir]'))
-  await w.waitForSelector('.pd-prendre[open]')
+  await w.waitForSelector('.et-prendre[open]')
   assert.equal(await w.textContent('#pd-ok'), 'Ajouter 2 documents')
   await w.click('#pd-ok')
   await combien(2)

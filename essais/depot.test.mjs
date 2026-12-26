@@ -30,7 +30,7 @@ test('aucune adresse e-mail réelle', () => {
 })
 
 test('aucune photo, aucun document : seulement les images du projet', () => {
-  const autres = fichiers().map((f) => relative(RACINE, f)).filter((f) => /\.(pdf|jpe?g|png|webp|gif|zip|docx?|xlsx?)$/i.test(f) && !f.startsWith('interface/icone/') && !['docs/apercu.png', 'docs/courrier.png'].includes(f))
+  const autres = fichiers().map((f) => relative(RACINE, f)).filter((f) => /\.(pdf|jpe?g|png|webp|gif|zip|docx?|xlsx?)$/i.test(f) && !f.startsWith('interface/icone/') && !['docs/apercu.png', 'docs/documents.png'].includes(f))
   assert.deepEqual(autres, [])
 })
 

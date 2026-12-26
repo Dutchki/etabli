@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DEFAUTS, POSTE, aCompleter, adresseDepasse, cssImpression, normaliser, rendre, textePolitesse, texteBrut, typoFR, villePostale } from '../interface/outils/courriers/lettre.js'
+import { DEFAUTS, POSTE, aCompleter, adresseDepasse, cssImpression, feuilleDe, normaliser, nouveauCourrier, rendre, styleFeuille, textePolitesse, texteBrut, typoFR, villePostale } from '../interface/outils/courriers/lettre.js'
 import { dateFR, nomPdf, phrasesCoupees, recoller, resume } from '../interface/outils/courriers/resume.js'
 import { APPELS, MODELES, POLITESSES } from '../interface/outils/courriers/textes.js'
 import { courrier } from './exemples.mjs'
@@ -71,4 +71,17 @@ test('le texte brut, dans l’ordre d’une lettre', () => {
 test('une adresse de cinq lignes tient dans la fenêtre ; de six, seulement si on la remonte', () => {
   const S = normaliser(courrier())
   assert.deepEqual([adresseDepasse(S, 5), adresseDepasse(S, 6), adresseDepasse({ ...S, win_y: 50 }, 6), adresseDepasse({ ...S, envoi: 'pdf' }, 9)], [false, true, false, false])
+})
+
+test('ce qu’un fichier reçu met à la place d’un nombre, d’un mot ou d’une police n’entre pas dans la feuille', () => {
+  const PIEGE = '20mm"><img src=x onerror=alert(1)><i style="', CSS = 'serif;position:fixed;inset:0;background:red'
+  const S = normaliser(courrier({ ...Object.fromEntries(['win_x', 'win_y', 'sig_space', 'fs', 'lh', 'dx', 'mt', 'mb', 'mx'].map((k) => [k, PIEGE])), envoi: PIEGE, datepos: PIEGE, font: CSS, pj: [PIEGE, 3, null, {}], dst_org: { x: 1 }, corps: 12, appel_idx: 'constructor', pol_idx: -1 }))
+  const { html } = rendre(S), feuille = feuilleDe(S)
+  for (const t of [html, feuille, cssImpression(S), JSON.stringify(styleFeuille(S))]) { assert.ok(!t.includes('<img') && !t.includes('position:fixed') && !t.includes('onerror=alert(1)><')); assert.ok(!t.includes('NaN') && !t.includes('undefined')) }
+  assert.deepEqual([S.mx, S.mt, S.font, S.envoi, S.appel_idx, S.pol_idx, S.dst_org, S.corps, S.pj.length], [20, 20, DEFAUTS.font, 'fenetre', 0, 0, '', '12', 4])
+  // Ce qui est hors des curseurs, mais possible, reste ; ce qui ne l'est pas s'arrête au bord.
+  assert.deepEqual([normaliser({ mx: 12, fs: '10.5' }).mx, normaliser({ mx: 12, fs: '10.5' }).fs, normaliser({ mt: 1e9 }).mt, normaliser({ mt: -5 }).mt], [12, 10.5, 120, 0])
+  for (const x of [null, undefined, 3, 'texte', []]) assert.deepEqual(normaliser(x), DEFAUTS)
+  // Les habitudes du dernier courrier passent par le même filtre.
+  assert.equal(nouveauCourrier({ fiche: {}, dernier: { mx: PIEGE, win_x: PIEGE, font: CSS }, date: '2026-01-01' }).font, DEFAUTS.font)
 })

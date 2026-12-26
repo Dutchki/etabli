@@ -15,7 +15,7 @@ before(async () => {
   // « Ouvrir avec Établi » : les fichiers donnés au lancement arrivent dans l'import.
   e = await lancer({ fichiers: readdirSync(sources).map((f) => join(sources, f)) })
 })
-after(async () => { assert.deepEqual(e.erreurs, []); await e.fermer() })
+after(async () => { await e.fermer(); assert.deepEqual(e.erreurs, []) })
 
 test('les anciens fichiers sont montrés, puis repris', async () => {
   await e.accueil.waitForSelector('.im-pied')
@@ -29,7 +29,7 @@ test('les anciens fichiers sont montrés, puis repris', async () => {
 
 test('l’accueil montre un outil, une tuile ; et ce qu’il y a à faire', async () => {
   await e.aller('accueil')
-  assert.deepEqual(await e.accueil.locator('.et-tuile h3').allTextContents(), ['Courriers', 'CV', 'PDF', 'Coffre', 'Sauvegardes', 'Suivi des candidatures', 'Petit outil : essai'])
+  assert.deepEqual(await e.accueil.locator('.et-tuile h3').allTextContents(), ['Textes', 'Courriers', 'CV', 'PDF', 'Coffre', 'Sauvegardes', 'Suivi des candidatures', 'Petit outil : essai'])
   await e.accueil.waitForSelector('.et-ligne:has-text("Appel de relance")')
 })
 

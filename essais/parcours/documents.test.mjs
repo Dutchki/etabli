@@ -10,7 +10,7 @@ before(async () => {
   await e.appeler('fiche.ecrire', FICHE)
   await e.appeler('candidatures.ecrire', { candidatures: FICHES() })
 })
-after(async () => { assert.deepEqual(e.erreurs, []); await e.fermer() })
+after(async () => { await e.fermer(); assert.deepEqual(e.erreurs, []) })
 
 test('un courrier part d’une candidature : l’adresse est déjà là, au bon endroit', async () => {
   await e.aller('candidatures/a')
@@ -62,6 +62,7 @@ test('ce qui vient d’être tapé est enregistré, même si on ferme aussitôt'
 
 test('repartir d’un courrier garde le texte, pas le destinataire', async () => {
   await e.aller('documents')
+  await e.accueil.click('[data-vue=liste]') // une ligne par document, pour cet essai et les suivants
   await e.accueil.click('.et-ligne summary')
   const w = await e.ouvrant(() => e.accueil.click('[data-faire=repartir]'))
   await w.waitForSelector('.corps')
@@ -153,26 +154,26 @@ test('la recherche trouve un mot du texte, et l’ouvre', async () => {
   await e.accueil.waitForSelector('text=Rien ne correspond')
 })
 
-test('Documents s’ouvre par dossier ; chaque genre est une liste, tous dossiers confondus', async () => {
+test('en liste, Documents s’ouvre par dossier ; chaque genre est une liste, tous dossiers confondus', async () => {
   const w = e.accueil, dossiers = () => w.$$eval('.et-dossier', (l) => l.map((d) => [d.dataset.dossier, [...d.querySelectorAll('.et-ligne__texte b')].map((b) => b.textContent)]))
   await e.aller('documents')
   assert.deepEqual((await dossiers()).map(([n, l]) => [n, l.length]), [['Atelier des Pentes', 1], ['Fabrique du Rhône', 1], ['', 2]], 'le courrier d’une candidature est sous le nom de l’entreprise ; le reste, à la fin')
   // Ranger par le menu, dans un dossier neuf.
   const menu = async (ligne, faire) => { await w.click(`.et-ligne:has-text("${ligne}") summary`); await w.click(`.et-ligne:has-text("${ligne}") [data-faire=${faire}]`) }
   await menu('Stage atelier', 'ranger')
-  await w.fill('.et-question [name=valeur]', 'Canada')
+  await w.fill('.et-question [name=valeur]', 'Chorale')
   await w.click('.et-question [type=submit]')
-  await w.waitForSelector('.et-dossier[data-dossier="Canada"] .et-ligne:has-text("Stage atelier")')
+  await w.waitForSelector('.et-dossier[data-dossier="Chorale"] .et-ligne:has-text("Stage atelier")')
   // Un nom qui existe, à la casse près, est le même dossier ; un clic sur le sien suffit aussi.
   await menu('Atelier des Pentes', 'ranger')
-  await w.fill('.et-question [name=valeur]', 'canada')
+  await w.fill('.et-question [name=valeur]', 'chorale')
   await w.click('.et-question [type=submit]')
-  await e.quand(async () => (await dossiers()).find(([n]) => n === 'Canada')?.[1].length === 2, 'le deuxième document de Canada')
+  await e.quand(async () => (await dossiers()).find(([n]) => n === 'Chorale')?.[1].length === 2, 'le deuxième document de Chorale')
   // Glisser, à la souris ; puis revenir en arrière.
-  await w.dragAndDrop('.et-dossier[data-dossier="Canada"] .et-ligne:has-text("Atelier des Pentes")', '.et-dossier[data-dossier="Fabrique du Rhône"] summary')
+  await w.dragAndDrop('.et-dossier[data-dossier="Chorale"] .et-ligne:has-text("Atelier des Pentes")', '.et-dossier[data-dossier="Fabrique du Rhône"] summary')
   await e.quand(async () => (await dossiers()).find(([n]) => n === 'Fabrique du Rhône')?.[1].length === 2, 'le courrier glissé')
   await w.click('.et-message--ouvert button:has-text("Annuler")')
-  await e.quand(async () => (await dossiers()).find(([n]) => n === 'Canada')?.[1].length === 2, 'le retour')
+  await e.quand(async () => (await dossiers()).find(([n]) => n === 'Chorale')?.[1].length === 2, 'le retour')
   // Renommer le dossier d'une candidature : son prochain courrier ira au même endroit.
   await w.click('.et-dossier[data-dossier="Fabrique du Rhône"] [data-faire=renommer-dossier]')
   await w.fill('.et-question [name=valeur]', 'Stage de mai')
@@ -182,25 +183,25 @@ test('Documents s’ouvre par dossier ; chaque genre est une liste, tous dossier
   await w.waitForSelector('.et-dossier[data-dossier="Stage de mai"] .et-ligne:has-text("Encore la Fabrique")')
   await e.appeler('documents.supprimer', neuf.id)
   // Replié, il le reste quand on revient ; une recherche le rouvre, le temps de trouver.
-  await w.click('.et-dossier[data-dossier="Canada"] summary b')
-  await w.waitForSelector('.et-dossier[data-dossier="Canada"]:not([open])')
+  await w.click('.et-dossier[data-dossier="Chorale"] summary b')
+  await w.waitForSelector('.et-dossier[data-dossier="Chorale"]:not([open])')
   await e.aller('accueil')
   await e.aller('documents')
-  await w.waitForSelector('.et-dossier[data-dossier="Canada"]:not([open])')
-  await w.fill('#dq', 'canada atelier')
-  await e.quand(async () => JSON.stringify(await dossiers()) === JSON.stringify([['Canada', (await dossiers())[0][1]]]) && await w.isVisible('.et-dossier[data-dossier="Canada"] .et-ligne'), 'la recherche, dans le dossier')
+  await w.waitForSelector('.et-dossier[data-dossier="Chorale"]:not([open])')
+  await w.fill('#dq', 'chorale atelier')
+  await e.quand(async () => JSON.stringify(await dossiers()) === JSON.stringify([['Chorale', (await dossiers())[0][1]]]) && await w.isVisible('.et-dossier[data-dossier="Chorale"] .et-ligne'), 'la recherche, dans le dossier')
   await w.fill('#dq', '')
   // Un genre : une seule liste, avec le nom du dossier de chacun.
   await w.click('#choix [data-id=cv]')
   assert.equal(await w.locator('.et-dossier').count(), 0)
-  assert.match(await w.textContent('.et-ligne:has-text("Stage atelier")'), /dans Canada/)
+  assert.match(await w.textContent('.et-ligne:has-text("Stage atelier")'), /dans Chorale/)
   await w.click('#choix [data-id=tout]')
   const toutes = await w.locator('#liste .et-ligne').count()
   assert.equal(toutes, (await e.appeler('documents.lister')).length + (await e.appeler('fichiers.lister')).length)
   // Ranger ne change ni le document, ni sa date.
   const cv = (await e.appeler('documents.lister')).find((d) => d.titre === 'Stage atelier')
-  assert.ok(!JSON.stringify(await e.appeler('documents.lire', cv.id)).includes('Canada'))
-  assert.equal(JSON.parse(readFileSync(e.chemin('dossiers.json'), 'utf8')).documents[cv.id], 'Canada')
+  assert.ok(!JSON.stringify(await e.appeler('documents.lire', cv.id)).includes('Chorale'))
+  assert.equal(JSON.parse(readFileSync(e.chemin('dossiers.json'), 'utf8')).documents[cv.id], 'Chorale')
 })
 
 test('supprimer passe par une question, et par la corbeille', async () => {

@@ -87,7 +87,7 @@ export async function monter(vue) {
     'sans-photo': tenter(async () => { fiche.photo = null; await enregistrer(); rendreFiche() }),
     signature: tenter(async () => {
       const { demanderSignature } = await import('../outils/pdf/signature.js')
-      const r = await demanderSignature(fiche.signature, { fiche: true })
+      const r = await demanderSignature(fiche.signature, { ou: 'fiche' })
       if (r) { fiche.signature = r.signature; await enregistrer(); rendreFiche() }
     }),
   })

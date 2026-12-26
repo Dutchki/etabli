@@ -1,14 +1,15 @@
 # Établi
 
-Vos outils et vos documents au même endroit, sous Linux : un rédacteur de courriers, un atelier de CV, un atelier PDF, un coffre chiffré, des sauvegardes, un suivi de candidatures, et n'importe quelle page HTML qui a sa tuile, ses données et ses fichiers.
+Vos outils et vos documents au même endroit, sous Linux : des textes, des courriers, des CV, un atelier PDF, un coffre chiffré pour vos papiers, vos contacts et vos mots de passe, des sauvegardes, un suivi de candidatures, et n'importe quelle page HTML qui a sa tuile, ses données et ses fichiers.
 
 ![L'accueil d'Établi : une recherche, une tuile par outil, les prochaines actions et les derniers documents](docs/apercu.png)
 
 - **Un accueil à votre façon.** « Modifier l'accueil » : les outils, les pages et les listes que vous voulez, dans l'ordre et à la largeur que vous voulez.
 - **Un outil, une tuile.** Une seule version en service ; les précédentes restent gardées.
 - **Chaque document a son PDF à côté**, à son nom. Chaque PDF déjà fait est gardé avec le contenu qui a servi à le faire.
-- **Par dossier, ou d'un seul coup d'œil.** Documents et coffre se rangent en dossiers ; un filtre (« CV », « Identité ») passe à travers tous.
-- **Un coffre** pour les papiers importants : chiffré, verrouillé tout seul, fermé à Claude.
+- **Quatre façons de voir ses documents** : en grille, avec la première page de chacun ; en arbre ; en colonnes ; en liste. Les dossiers vont l'un dans l'autre ; un filtre (« CV », « Identité ») passe à travers tous.
+- **De l'écriture à la signature sans changer de place** : un texte fini s'ouvre dans l'atelier PDF, se signe, s'imprime, et s'enregistre où vous voulez.
+- **Un coffre** pour vos papiers, votre carnet d'adresses et vos mots de passe : chiffré, verrouillé tout seul, fermé à Claude.
 - **À chacun son exemplaire** : une marque de cinq millimètres, qui se relit sur une photocopie ou une photo, dit à qui vous aviez donné un document qui reparaît.
 - **Des sauvegardes chiffrées**, chaque heure : sur l'ordinateur, un disque, un serveur à la maison, Proton Drive. Établi les relit, et les restaure vraiment une fois par mois.
 - **Un dossier en un seul fichier** : d'une candidature, « Réunir en un seul PDF » prend la lettre, le CV et le reste, dans l'ordre.
@@ -60,15 +61,34 @@ Il montre ce qu'il a trouvé, met de côté les doubles et les versions plus anc
 
 **Une page modifiée dans Firefox après son téléchargement** garde ces modifications dans Firefox, pas dans le fichier : exportez-la d'abord, puis importez l'export.
 
+## Écrire, ranger, imprimer
+
+Dans **Documents**, « Nouveau » crée un texte, un courrier, un CV, un PDF ou un dossier, là où vous êtes. Un clic ouvre un document ; « Plus » dit tout ce qu'on peut en faire. Un fichier déposé sur un dossier y entre, l'original ne bouge pas.
+
+![Documents en grille : des dossiers, et la première page de chaque document](docs/documents.png)
+
+En haut de chaque document :
+
+| Bouton | Ce qu'il fait |
+| --- | --- |
+| Enregistrer en PDF (Ctrl+S) | Le PDF se range à côté du document |
+| Enregistrer sous (Ctrl+Maj+S) | Son nom, et l'endroit : un dossier d'Établi, ailleurs sur l'ordinateur, le coffre, ou la place de l'original |
+| Signer ou compléter | Le document s'ouvre dans l'atelier PDF. Modifiez-le ensuite : ses pages se mettent à jour, votre signature reste |
+| Imprimer (Ctrl+P) | L'imprimante, les pages, le nombre d'exemplaires. À sa taille réelle : l'adresse tombe dans la fenêtre de l'enveloppe |
+
+Autres raccourcis : Ctrl+T pour un texte, Ctrl+N pour un courrier, Ctrl+Maj+N pour un PDF, Ctrl+K pour chercher, Ctrl+Maj+K pour le coffre.
+
 ## L'atelier PDF
 
-**Nouveau PDF**, sur l'accueil ; ou déposez-y des PDF et des photos ; ou clic droit sur un PDF, « Ouvrir avec Établi ».
+**Nouveau PDF**, sur l'accueil ; ou déposez-y des PDF et des photos ; ou un clic sur un PDF de Documents ; ou clic droit sur un PDF de l'ordinateur, « Ouvrir avec Établi ».
 
 | Pour | Comment |
 | --- | --- |
 | Réunir, mettre dans l'ordre | Ajoutez des fichiers, glissez les pages dans la grille |
 | Remplir un formulaire | Tapez dans les cases, sur la page même. Sans cases : « Écrire », « Cocher », « Dater » |
+| Ne pas retaper vos coordonnées | « Remplir » : cliquez une valeur de votre fiche ou d'un contact, puis la case |
 | Signer | Dessinez votre signature, ou prenez en photo celle que vous avez faite sur papier |
+| Y mettre un papier du coffre | « Prendre dans le coffre » : le PDF continue dans le [coffre](#le-coffre), et y reste |
 | Copier une pièce d'identité | Recto et verso « sur une même feuille », puis un filigrane « Copie réservée à… », fondu dans l'image |
 | Passer sous la limite d'un site | « Taille du fichier » : les images sont allégées juste ce qu'il faut |
 | Donner à chacun le sien | « Exemplaire suivi », à côté du bouton : le [coffre](#le-coffre) y met une marque, et retient à qui il est |
@@ -82,7 +102,7 @@ Les fichiers apportés sont copiés dans `PDF/.sources`, en clair, tant qu'un as
 
 ## Le coffre
 
-Pièces d'identité, contrats, diplômes, codes de secours : **Coffre**, sur l'accueil ou dans Outils, ou Ctrl+Maj+K.
+Vos papiers, votre carnet d'adresses, vos mots de passe : **Coffre**, sur l'accueil ou dans Outils, ou Ctrl+Maj+K.
 
 1. **Une phrase de huit mots**, toujours tirée au hasard, l'ouvre. Les quatre premières lettres de chaque mot suffisent.
 2. **Une feuille de secours** de 24 mots le rouvre si la phrase est oubliée. Imprimez-la, en une feuille ou en deux moitiés à ranger à deux endroits. Sans la phrase ni la feuille, personne ne peut le rouvrir.
@@ -91,14 +111,19 @@ Pièces d'identité, contrats, diplômes, codes de secours : **Coffre**, sur l'a
 | Pour | Comment |
 | --- | --- |
 | Retrouver un papier | Cherchez son nom, sa note, ou un mot du PDF |
+| Le remplir, le signer, le réunir à d'autres | « Modifier » : l'atelier PDF s'ouvre dans le coffre. Ce qu'il fait revient au coffre, et n'en sort que si vous le dites |
 | L'envoyer à quelqu'un | « En faire un exemplaire pour quelqu'un » : une petite marque, une référence cachée, un filigrane « Copie réservée à… », au choix |
 | Savoir d'où il est sorti | « Exemplaires » : déposez-y le PDF, le scan ou la photo retrouvé, ou tapez les chiffres de sa marque |
 | Prouver qu'il n'a pas changé | Votre signature, dans l'exemplaire |
 | Prouver qu'il existait à une date | « Prouver sa date » : seule une empreinte sort de l'ordinateur |
 | Savoir quand le renouveler | Donnez-lui une date d'expiration : le coffre prévient soixante jours avant |
-| Garder des codes | « Écrire une note » |
+| Garder des codes | Nouveau → Note |
 | Reprendre un document effacé | Sécurité → « Un coffre d'avant », avec un coffre ressorti d'une sauvegarde |
 | Le fermer tout de suite | Ctrl+L. Sinon, il se verrouille après cinq minutes, à la mise en veille et à l'écran de verrouillage |
+
+**Les contacts** se tapent, ou viennent d'un fichier `.vcf` (téléphone, Google, Proton). Dans un courrier ou une candidature, « Prendre dans le carnet » ouvre le coffre : vous cliquez un contact, et lui seul remplit l'adresse. « Garder dans le carnet » fait l'inverse.
+
+**Les mots de passe** se copient d'un clic, sans s'afficher, et s'effacent du presse-papiers au bout de trente secondes, ou dès que le coffre se verrouille. Établi peut en tirer un au hasard, dit si le même sert ailleurs, garde les cinq précédents, et reprend l'export (`.csv`) d'un navigateur ou d'un autre gestionnaire. Il ne les tape nulle part à votre place.
 
 Dans un courrier, un CV ou un PDF, cochez **« Exemplaire suivi »** avant d'enregistrer : le coffre s'ouvre, et propose d'en faire un pour son destinataire. Ce que la marque supporte, ce qu'elle ne dit pas, et comment la vérifier : [docs/exemplaires.md](docs/exemplaires.md).
 
@@ -126,7 +151,7 @@ Dans **Réglages → Claude**, « Ajouter Établi à Claude » ouvre l'[applicat
 
 Il ne peut rien supprimer ni envoyer, et ne fait pas de PDF : ce qu'il écrit est marqué « par Claude, à relire ». Avant chaque modification, la version d'avant est gardée : dans **Plus → Versions gardées** pour un document, dans `.historique/candidatures` pour le suivi. Si le document est ouvert, sa fenêtre suit, et ce que vous tapez en même temps reste.
 
-Le connecteur tourne sur votre ordinateur : il répond quand l'ordinateur est allumé et l'application Claude ouverte. **Ce que Claude lit entre dans la conversation**, comme si vous l'aviez collé. Le coffre, les pages ajoutées, les PDF assemblés et votre signature restent hors de sa portée.
+Le connecteur tourne sur votre ordinateur : il répond quand l'ordinateur est allumé et l'application Claude ouverte. **Ce que Claude lit entre dans la conversation**, comme si vous l'aviez collé. Le coffre, vos textes, les pages ajoutées, les PDF assemblés et votre signature restent hors de sa portée.
 
 <details><summary>Sans l'extension, ou avec Claude Code</summary>
 
@@ -144,15 +169,17 @@ Le connecteur tourne sur votre ordinateur : il répond quand l'ordinateur est al
 Dans `~/Documents/Etabli`, en fichiers ordinaires :
 
 ```
-Courriers/      un .json à rouvrir dans Établi, un .pdf à envoyer
+Textes/         un .json à rouvrir dans Établi, un .pdf à envoyer
+Courriers/      de la même façon
 CV/             de la même façon
 PDF/            de la même façon, avec une copie des fichiers réunis
-Coffre/         vos papiers chiffrés, si vous avez créé un coffre
+Coffre/         vos papiers, vos contacts et vos mots de passe, chiffrés, si vous avez créé un coffre
 Candidatures/   le suivi, et les fichiers joints aux fiches
 Pages/          les pages ajoutées, avec leurs données et leurs versions
 Fichiers/       ce que les pages ont produit, et les PDF importés
 fiche.json      votre identité, reprise par chaque nouveau document
 accueil.json    la disposition de l'accueil
+dossiers.json   ce que vous avez rangé dans quel dossier
 .historique/    chaque PDF fait, avec son contenu, et les versions d'avant
 ```
 

@@ -76,7 +76,7 @@ before(async () => {
   writeFileSync(sortie('passeport.pdf'), await formulaire())
   writeFileSync(sortie('bail.pdf'), await pages(['Contrat de location meublée', 'Fait à Exempleville']))
   await c.choisir([sortie('passeport.pdf'), sortie('bail.pdf')])
-  await c.cliquer('[data-faire=ajouter]')
+  await c.nouveau('fichiers')
   await c.dit('2 documents ajoutés')
   await c.quand('frames.length === 0', 20000) // les mots des deux PDF sont lus
 })
@@ -342,7 +342,7 @@ test('une fuite rangée au coffre comme preuve se reconnaît encore ; elle n’e
   writeFileSync(sortie('trouvé en ligne.pdf'), await x.save())
   await c.cliquer('#choix [data-id=tout]')
   await c.choisir([sortie('trouvé en ligne.pdf')])
-  await c.cliquer('[data-faire=ajouter]')
+  await c.nouveau('fichiers')
   await c.dit('1 document ajouté')
   await c.cliquer('#choix [data-id=exemplaires]')
   await c.quand('document.querySelector("#co-trouves")')

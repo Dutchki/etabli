@@ -60,6 +60,7 @@ test('taper pendant que Claude écrit : les deux restent', async () => {
 
 test('les versions gardées se reprennent depuis la liste', async () => {
   await e.aller('documents')
+  await e.accueil.click('[data-vue=liste]')
   await e.accueil.click('.et-ligne summary')
   await e.accueil.click('[data-faire=versions]')
   const lignes = await e.accueil.$$eval('dialog .et-ligne small', (l) => l.map((x) => x.textContent))

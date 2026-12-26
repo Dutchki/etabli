@@ -408,7 +408,7 @@ test('la corbeille : on en ressort, on la vide, et le fichier quitte le disque',
   await c.jeter(b.id)
   await c.reprendre(b.id)
   assert.deepEqual([c.lister().length, c.lister({ corbeille: true }).map((x) => x.nom), blobs().length], [1, ['a.txt'], 2])
-  assert.equal(await c.effacer(), 1)
+  assert.deepEqual(await c.effacer(), { effaces: 1, gardent: [] })
   assert.equal(blobs().length, 1)
   await c.jeter(b.id)
   c.trouver(b.id).supprime = new Date(Date.now() - 31 * 864e5).toISOString()
@@ -765,13 +765,13 @@ test('un texte revient tel quel, ou ne se modifie pas', () => {
   assert.match(lireTexte(octets('Libellé;Été\r\n', 'latin1')).texte, /Libellé;Été/, 'il se lit quand même')
 })
 
-test('un dossier donne ses fichiers, rangés sous son nom, sans les fichiers cachés', async () => {
+test('un dossier donne ses fichiers, rangés sous les mêmes noms, sans les fichiers cachés', async () => {
   const d = dossierJetable('papiers'), s = join(d, 'Impôts')
   mkdirSync(join(s, '2025'), { recursive: true })
   for (const f of ['avis.pdf', '.cache', join('2025', 'avis 2025.pdf')]) writeFileSync(join(s, f), 'x')
   for (const [n, vers] of [['encore', s], ['toujours', '.'], ['perdu', '/nulle/part']]) symlinkSync(vers, join(s, '2025', n)) // des liens qui tournent en rond
   writeFileSync(join(d, 'seul.pdf'), 'x')
-  assert.deepEqual(await fichiersDe(s), [{ chemin: join(s, '2025', 'avis 2025.pdf'), dossier: 'Impôts' }, { chemin: join(s, 'avis.pdf'), dossier: 'Impôts' }])
+  assert.deepEqual(await fichiersDe(s), [{ chemin: join(s, '2025', 'avis 2025.pdf'), dossier: 'Impôts/2025' }, { chemin: join(s, 'avis.pdf'), dossier: 'Impôts' }])
   assert.deepEqual(await fichiersDe(join(d, 'seul.pdf')), [{ chemin: join(d, 'seul.pdf'), dossier: '' }])
   assert.deepEqual(await fichiersDe(join(d, 'absent')), [])
 })

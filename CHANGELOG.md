@@ -2,6 +2,26 @@
 
 La version d'un paquet est la date de son dernier commit (UTC), par exemple `2026.12.24.1900`.
 
+## 26 décembre 2026, écrire, ranger, signer au même endroit
+
+- **Documents se voit de quatre façons** : en grille, avec la première page de chacun ; en arbre ; en colonnes, avec l'aperçu et les actions à droite ; en liste. Les dossiers vont l'un dans l'autre, et existent même vides. Le coffre a les mêmes.
+- **« Nouveau »** crée un texte, un courrier, un CV, un PDF ou un dossier, là où vous êtes. Un fichier de l'ordinateur s'y dépose, l'original ne bouge pas.
+- **Un éditeur de texte** : une page blanche, des titres, des listes, le gras. Ce qu'on y colle garde sa forme, pas ses couleurs ni ses programmes.
+- **« Signer ou compléter »** ouvre un texte, un courrier ou un CV fini dans l'atelier PDF. S'il change ensuite, ses pages se mettent à jour et la signature reste.
+- **« Enregistrer sous »** : son nom, et l'endroit. Un dossier d'Établi, ailleurs sur l'ordinateur, le coffre, ou la place du fichier d'origine.
+- **« Imprimer »**, partout : l'imprimante, les pages, les exemplaires, à la taille réelle. Ctrl+P imprime ; Ctrl+S enregistre le PDF.
+- **Un clic sur un PDF ou une photo de Documents l'ouvre ici**, pour écrire dessus. « Ouvrir dans une autre application » est dans « Plus ».
+- **PDF, « Remplir »** : les valeurs de votre fiche ou d'un contact vont dans les cases d'un clic.
+- **Coffre, l'atelier PDF** : un papier du coffre se remplit, se signe et se réunit à d'autres sans en sortir. D'un PDF commencé dans Établi, « Prendre dans le coffre » le continue là-bas.
+- **Coffre, les contacts** : un carnet d'adresses, avec import et export `.vcf`. Un courrier, une candidature ou un PDF en prend un ; il ne reçoit que ce qui lui sert.
+- **Coffre, les mots de passe** : à copier sans les montrer, à tirer au hasard. Le presse-papiers se vide au bout de trente secondes. L'export d'un navigateur entre d'un coup, notes comprises ; pour tout ressortir, il faut la phrase.
+- **Coffre** : « Imprimer » depuis un document ; ses actions principales sont en haut de sa fiche.
+- **Disque plein** : fermer une fenêtre dont le texte n'a pas pu être enregistré le demande d'abord, et dit pourquoi en clair.
+- **Courriers** : les réglages d'un courrier venu d'un fichier sont vérifiés un par un. Un fichier piégé pouvait ajouter à la feuille ce qu'il voulait.
+- **Fenêtre étroite** : les boutons d'un document passent sur leur propre ligne, au lieu de déborder.
+
+Deux relectures ont cherché à prendre tout cela en défaut ; ce qu'elles ont trouvé est corrigé avant d'être publié, et chaque cas a son essai.
+
 ## 25 décembre 2026, à chacun son exemplaire
 
 - **« En faire un exemplaire pour quelqu'un »**, dans le coffre, remplace la copie marquée. Chacun a sa référence, dix chiffres au hasard, et le coffre retient à qui elle est, avec le fichier exact qui est parti.

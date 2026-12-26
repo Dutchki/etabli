@@ -2,6 +2,29 @@
 
 Ce qui a été choisi, et pourquoi. Une décision qui change se corrige ici.
 
+## 26 décembre 2026, écrire, ranger, signer au même endroit
+
+- **La grille d'abord.** On reconnaît une page à sa forme avant de lire son nom. L'arbre, les colonnes et la liste sont à un clic, et le choix reste.
+- **Un dossier est un chemin**, « Maison/Factures », douze niveaux au plus, et non un dossier du disque. Renommer n'est qu'une écriture ; les fichiers ne bougent pas, et le connecteur de Claude les retrouve.
+- **Un clic sur un PDF l'ouvre dans Établi**, pas dans la visionneuse du système : c'est là qu'on peut le remplir et le signer.
+- **Ctrl+P imprime.** Il enregistrait le PDF ; Ctrl+S le fait maintenant, comme partout.
+- **L'impression passe par `lp`, sans fenêtre du système.** Celle de Chromium remet la feuille à l'échelle, et l'adresse sort de la fenêtre de l'enveloppe. Ici, elle est à sa taille, mesurée au demi-millimètre.
+- **Un seul carnet**, avec une ou plusieurs adresses par contact, et non un carnet d'adresses à côté d'un carnet de contacts : la même personne serait dans les deux.
+- **Le carnet et les mots de passe sont des documents du coffre**, au même format. Pas de seconde base chiffrée : même clé, mêmes essais, mêmes sauvegardes, et ils se rouvrent sans Établi.
+- **Un contact sort un par un, choisi à la main dans la fenêtre du coffre.** Le reste d'Établi ne peut ni lister ni chercher : il attend.
+- **Un papier du coffre ne va pas à l'atelier PDF ; c'est l'atelier qui va au coffre.** Sinon, une pièce d'identité serait recopiée en clair dans `PDF/.sources`.
+- **L'atelier du coffre est traité comme un inconnu.** Il lit des PDF venus de n'importe où : il a son propre programme, et ne demande que ce qui est sur une courte liste.
+- **L'atelier du coffre n'a que les pages qu'on lui a données**, et c'est la fenêtre qui en tient la liste. Relue dans ce qu'il écrit, elle lui aurait donné, une fois rouvert, le fichier de tout mot de passe deviné : son empreinte se calcule.
+- **La présence se juge hors des pages.** Une page qui annonce « on est là » ne compte qu'un quart d'heure : un document piégé aurait tenu le coffre ouvert.
+- **Entrée ne valide pas une fenêtre que l'atelier a fait ouvrir.** Il choisit son moment, et pourrait prendre celui où l'on tape. Il faut un clic, ou aller au bouton. Et il n'en ouvre qu'une à la fois.
+- **Effacer un original ne casse pas le PDF signé qui en vient.** Ses pages restent avec le travail qui les montre, sans leur note ni leur dossier, et on vous le dit.
+- **Ce qui n'a pas de case dans le carnet va dans la note**, avec son nom. Un import qui laisse tomber un surnom ou une deuxième adresse, puis propose de jeter le fichier, perd des choses sans le dire.
+- **Le presse-papiers se vide si c'est encore le mot de passe qui y est**, reconnu à son empreinte. Ce qu'on a copié depuis reste.
+- **Établi reste en mémoire trente secondes de plus** quand tout est fermé et qu'un mot de passe vient d'être copié. On peut ainsi copier, fermer, coller ; et GNOME, qui reprend ce que contenait le presse-papiers d'un programme fini, n'a plus rien à reprendre. Sous Wayland, GNOME remet même un texte qu'on vient d'effacer : Établi y met alors une espace, ce qui demande d'avoir la main ; une fenêtre d'un pixel la prend vingt millisecondes.
+- **Fermer une fenêtre dont le disque a refusé le texte pose la question.** Elle se fermait au bout de deux secondes, avec ce qu'on venait de taper.
+- **Pas de saisie automatique dans les sites.** Elle demanderait une extension de navigateur, et une porte ouverte sur le coffre.
+- **Les textes restent fermés à Claude**, comme les PDF : ce qu'il lit entre dans la conversation, et un texte libre peut tout contenir.
+
 ## 25 décembre 2026, les exemplaires
 
 - **La marque ne dit pas à qui elle est.** Dix chiffres au hasard : le nom reste dans le coffre. Un code qui le porterait le dirait à tout le monde, et serait plus gros.

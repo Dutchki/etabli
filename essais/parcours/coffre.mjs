@@ -1,13 +1,18 @@
 // De quoi conduire la fenêtre du coffre, comme une personne.
 
-/** La fenêtre du coffre, jointe par Electron : au verrouillage son programme est tué, ce que Playwright prend pour une panne. */
-export async function coffreDe(e) {
+/**
+ * La fenêtre du coffre, jointe par Electron : au verrouillage son programme est tué, ce que Playwright prend pour une panne.
+ * `vue` : la disposition où la mettre ; en liste, les essais lisent des lignes.
+ */
+export async function coffreDe(e, { vue = 'liste' } = {}) {
   await e.appeler('coffre.ouvrir')
   const dans = (code, cadre = false) => e.app.evaluate(async ({ BrowserWindow }, [code, cadre]) => {
     // Une autre fenêtre se ferme peut-être à cet instant.
     const { mainFrame } = BrowserWindow.getAllWindows().find((w) => w.webContents && !w.webContents.isDestroyed() && w.webContents.getURL().startsWith('etabli://coffre')).webContents
+    // Le document qu'on regarde, l'atelier PDF, ou la fenêtre elle-même. Les autres cadres, cachés, dessinent des aperçus.
+    const ou = cadre === 'atelier' ? mainFrame.frames.find((f) => f.url.startsWith('etabli://a')) : cadre ? mainFrame.frames.find((f) => f.name === 'papier') : mainFrame
     // Une page tuée pendant qu'on l'interroge ne répond jamais : on n'attend pas toujours.
-    return Promise.race([(cadre ? mainFrame.frames.at(-1) : mainFrame).executeJavaScript(code, true), new Promise((_ok, ko) => { setTimeout(() => ko(new Error('la fenêtre du coffre ne répond pas')), 4000) })])
+    return Promise.race([ou.executeJavaScript(code, true), new Promise((_ok, ko) => { setTimeout(() => ko(new Error('la fenêtre du coffre ne répond pas')), 4000) })])
   }, [code, cadre])
   const quand = (condition, delai = 15000, cadre = false) => e.quand(() => dans(`!!(${condition})`, cadre).catch(() => false), condition, delai)
   const dit = (texte, delai) => quand(`document.body?.innerText.includes(${JSON.stringify(texte)})`, delai) // une page qui se charge n'a pas encore de corps
@@ -26,11 +31,15 @@ export async function coffreDe(e) {
     })),
     choisir: (chemins) => e.app.evaluate(({ dialog }, l) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: l }) }, chemins),
     enregistrerSous: (chemin) => e.app.evaluate(({ dialog }, x) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: x }) }, chemin),
+    /** « Nouveau », puis : fichiers, note, pdf, dossier, contact, secret. */
+    nouveau: (quoi) => c.cliquer(`[data-faire=neuf][data-quoi=${quoi}]`),
+    onglet: async (id) => { await c.cliquer(`[data-faire=onglet][data-id=${id}]`); await quand(`document.querySelector('[data-faire=onglet][data-id=${id}][aria-current]') && document.querySelector('#ecran h1')`) },
     ouvrir: async (phrase) => { await c.ecrire('[name=phrase]', phrase); await c.cliquer('button[type=submit]') },
     fermer: async () => { await dans('document.querySelector("dialog").close()'); await quand('!document.querySelector("dialog")') },
     verrouille: () => quand('document.body?.dataset.pret && document.querySelector(".co-seuil [name=phrase]")'),
   }
   await quand('document.body?.dataset.pret')
+  if (vue) await dans(`window.coffre.demander('vue', ${JSON.stringify(vue)})`)
   return c
 }
 /** Crée un coffre : rend sa phrase et ses 24 mots, la feuille de secours étant à l'écran. */

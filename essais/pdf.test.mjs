@@ -77,8 +77,16 @@ test('un fichier refait prend la place de l’ancien, page pour page', () => {
   remplacerSource(S, 'a', source('neuf', 4))
   assert.equal(ordre(S), 'bb0 neuf0 neuf1 neuf2 neuf3', 'la page de plus se range à la suite')
   assert.equal(S.pages[2].tour, 90)
-  remplacerSource(S, 'neuf', source('court', 1))
+  S.poses.push({ id: 'signature', page: S.pages[4].id, type: 'image', x: 10, y: 20 }, { id: 'date', page: S.pages[1].id, type: 'texte', texte: 'ici', x: 1, y: 2 })
+  assert.equal(remplacerSource(S, 'neuf', source('court', 1)), 1)
   assert.equal(ordre(S), 'bb0 court0')
+  assert.deepEqual(S.poses.map((p) => [p.id, p.page === S.pages[1].id]), [['signature', true], ['date', true]], 'la signature de la dernière page n’est pas perdue')
+  // De ce fichier, seule une page qui n'existe plus : la dernière du nouveau prend sa place.
+  const T = assemblage()
+  retirer(T, ids(T, 0, 1))
+  T.poses.push({ id: 'signature', page: T.pages[0].id, type: 'image', x: 10, y: 20 })
+  assert.equal(remplacerSource(T, 'a', source('neuf', 2)), 0)
+  assert.deepEqual([ordre(T), T.poses.length], ['neuf1 bb0', 1])
 })
 
 test('une page deux fois : le fichier est pris deux fois', () => {
