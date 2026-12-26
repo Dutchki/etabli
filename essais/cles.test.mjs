@@ -101,11 +101,11 @@ test('une clé USB pleine, protégée, abîmée, ou celle où est le coffre : c�
   symlinkSync('/dev/zero', cle)
   await assert.rejects(ouvrir().k.ouvrir({ genre: 'usb', id }, CODE), /d’avant/)
   if (process.getuid() === 0) return // root écrit partout
-  chmodSync(u.point, 0o500)
-  const autre = ouvrir()
+  const autre = ouvrir(), fermee = o.usb('sdx')
+  chmodSync(fermee.point, 0o500)
   await autre.c.ouvrir(PHRASE)
-  await assert.rejects(autre.k.ajouterUsb({ point: u.point, code: CODE, phrase: PHRASE }), /ne peut pas écrire/)
-  chmodSync(u.point, 0o700)
+  await assert.rejects(autre.k.ajouterUsb({ point: fermee.point, code: CODE, phrase: PHRASE }), /ne peut pas écrire/)
+  chmodSync(fermee.point, 0o700)
 })
 
 test('changer la phrase garde les clés ; changer la clé du coffre les retire, et rien ne se perd', async (t) => {
