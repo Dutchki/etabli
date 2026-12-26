@@ -1,9 +1,11 @@
 // Le suivi des candidatures : les chiffres, ce qu'il y a à faire, la liste, une fiche par structure.
 
-import { appeler, quand } from '../../commun/api.js'
+import { depuisCourrier } from '../../coffre/carnet.js'
+import { appeler, quand, sur } from '../../commun/api.js'
 import { confirmer, erreur, message, saisir, tenter } from '../../commun/dialogue.js'
 import { fusionner } from '../../commun/fusion.js'
 import { $, attendre, boutons, html, pluriel, poser } from '../../commun/html.js'
+import { cherche } from '../../commun/texte.js'
 import { nouveau, ouvrir as ouvrirDocument } from '../../documents/actions.js'
 import * as m from './modele.js'
 
@@ -24,11 +26,13 @@ export async function monter(vue, parametre) {
   let toutVoir = false
   let ouverte = null, edition = false, tiroir = null
   let depart = null // la fiche quand son formulaire s'est ouvert
+  let formulaires = 0 // combien se sont ouverts : un contact choisi dans le coffre va à celui qui l'a demandé
 
   // ---------- l'état : chaque changement s'enregistre tout de suite, et peut s'annuler ----------
   const pile = []
   let enCours = Promise.resolve(), enAttente = false
-  const enregistrer = () => { enAttente = false; enCours = enCours.then(ecrire).catch(erreur); return enCours }
+  let souci = '' // pourquoi le dernier enregistrement n'a pas marché
+  const enregistrer = () => { enAttente = false; enCours = enCours.then(ecrire).then(() => { souci = '' }, (e) => { souci = e.message; erreur(e) }); return enCours }
   async function ecrire() {
     for (;;) {
       const r = await appeler('candidatures.ecrire', etat, vu.savedAt ?? null)
@@ -149,7 +153,7 @@ export async function monter(vue, parametre) {
   }
   function rendreListe() {
     const g = m.GROUPES.find((x) => x.id === filtre.groupe)
-    const l = m.trier(etat.candidatures.filter((c) => g.test(c) && (!filtre.categorie || c.categorie === filtre.categorie) && m.cherche(m.texteRecherche(c), filtre.q)), filtre.tri)
+    const l = m.trier(etat.candidatures.filter((c) => g.test(c) && (!filtre.categorie || c.categorie === filtre.categorie) && cherche(m.texteRecherche(c), filtre.q)), filtre.tri)
     $('#compte', vue).textContent = l.length === etat.candidatures.length ? pluriel(l.length, 'fiche') : `${l.length} sur ${etat.candidatures.length}`
     poser($('#lignes', vue), l.length ? l.map(ligneListe) : html`<tr><td colspan="6" class="et-vide">${etat.candidatures.length ? 'Aucune fiche ne correspond à ces filtres.' : 'Aucune fiche pour l’instant. Créez-en une, ou importez votre ancien suivi.'}</td></tr>`)
   }
@@ -224,7 +228,8 @@ export async function monter(vue, parametre) {
         <dt>Adresse</dt><dd class="ca-lignes">${c.adresse || rien}</dd>
         <dt>Téléphone</dt><dd>${contacts(c.tels, (t) => lien(tel(t.num), t.num))}</dd>
         <dt>E-mail</dt><dd>${contacts(c.emails, (e) => lien(`mailto:${e.addr}`, e.addr))}</dd>
-        ${c.web && html`<dt>Site</dt><dd>${lien(/^https?:/i.test(c.web) ? c.web : `https://${c.web}`, c.web.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</dd>`}</dl></section>
+        ${c.web && html`<dt>Site</dt><dd>${lien(/^https?:/i.test(c.web) ? c.web : `https://${c.web}`, c.web.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</dd>`}</dl>
+        ${(d.nom || c.adresse || c.tels.length > 0 || c.emails.length > 0) && html`<button class="et-lien et-lien--doux" type="button" data-faire="au-carnet" title="Dans le coffre, avec vos autres contacts">Garder ce contact dans le carnet</button>`}</section>
 
       <section class="ca-joints"><h3>Documents</h3>
         ${courriers.length > 0 && html`<ul class="et-liste">${courriers.map((x) => html`<li class="et-ligne"><button class="et-ligne__texte" type="button" data-faire="document" data-id="${x.id}"><b>${x.outil === 'pdf' ? x.titre : x.sousTitre || x.titre}</b><span>${x.par === 'claude' ? 'Écrit par Claude, à relire' : x.outil === 'pdf' ? `PDF : ${x.sousTitre}` : 'Courrier à modifier dans Établi'} · ${quand(x.modifie, { heure: false })}</span></button>
@@ -251,9 +256,10 @@ export async function monter(vue, parametre) {
   function formulaire(c) {
     const cats = [...new Set(etat.candidatures.map((x) => x.categorie).filter(Boolean))].sort()
     const champ = (nom, titre, valeur, { classe = 'et-3', type = 'text', lignes = 0, aide = '', liste = '' } = {}) => html`<label class="as-champ ${classe}"><span class="as-champ__libelle">${titre}</span>${lignes ? html`<textarea class="as-champ__saisie" style="min-height:0" name="${nom}" rows="${lignes}">${valeur}</textarea>` : html`<input class="as-champ__saisie" name="${nom}" type="${type}" value="${valeur}" ${liste && html`list="${liste}"`}>`}${aide && html`<span class="as-champ__aide">${aide}</span>`}</label>`
-    return html`<form id="edition" autocomplete="off" style="margin-top:var(--px-5)"><datalist id="cats">${cats.map((x) => html`<option value="${x}">`)}</datalist><div class="et-grille">
+    return html`<form id="edition" data-numero="${++formulaires}" autocomplete="off" style="margin-top:var(--px-5)"><datalist id="cats">${cats.map((x) => html`<option value="${x}">`)}</datalist><div class="et-grille">
       ${champ('org', 'Structure', c.org, { classe: '' })}${champ('entite', 'Service ou précision', c.entite, { classe: '' })}
       ${champ('categorie', 'Catégorie', c.categorie, { liste: 'cats' })}<label class="as-champ et-3"><span class="as-champ__libelle">Statut</span><select class="as-champ__saisie" name="statut">${m.PARCOURS.map((s) => html`<option value="${s}" ${s === c.statut ? 'selected' : ''}>${m.STATUTS[s]}</option>`)}</select></label>
+      <p class="et-actions"><button class="et-lien" type="button" data-faire="contact" title="Le coffre s’ouvre : vous y choisissez un contact">Prendre un contact dans le carnet</button></p>
       ${champ('nom', 'Destinataire', c.destinataire.nom)}${champ('fonction', 'Fonction', c.destinataire.fonction)}
       ${champ('adresse', 'Adresse', c.adresse, { classe: '', lignes: 3, aide: 'Le code postal et la ville sur la dernière ligne : un courrier les reprend.' })}
       ${champ('tels', 'Téléphones', enLignes.tels(c).join('\n'), { classe: '', lignes: 2, aide: 'Un par ligne : numéro — précision' })}
@@ -280,6 +286,8 @@ export async function monter(vue, parametre) {
       'annuler-edition': () => { edition = false; rendreFiche() },
       dehors: (b) => appeler('app.lien', b.dataset.url),
       ecrire: () => nouveau('courriers', { candidature: ouverte }),
+      contact: tenter(() => appeler('documents.contact', 'candidature', $('#edition', tiroir).dataset.numero)),
+      'au-carnet': tenter(async () => { const x = c(); await appeler('documents.auCarnet', { ...depuisCourrier(m.versCourrier(x)), tels: x.tels.map((t) => ({ num: t.num })), mails: x.emails.map((e) => ({ adr: e.addr })), site: x.web }); message('Le coffre s’ouvre : gardez-y ce contact.') }),
       document: (b) => ouvrirDocument({ outil: docs.find((x) => x.id === b.dataset.id)?.outil ?? 'courriers', id: b.dataset.id }),
       reunir: () => nouveau('pdf', { candidature: ouverte }),
       'pdf-document': tenter((b) => appeler('documents.ouvrirPdf', b.dataset.id)),
@@ -399,6 +407,16 @@ export async function monter(vue, parametre) {
   $('#ctri', vue).addEventListener('change', (e) => { filtre.tri = e.target.value; rendreListe() })
   for (const k of ['difficultes', 'besoins']) $(`#${k}`, vue).addEventListener('input', (e) => { etat.bilan[k] = e.target.value; enregistrerBientot() })
 
+  /** Un contact du carnet, choisi dans la fenêtre du coffre : il remplit le formulaire ouvert. Rien n'est enregistré tant qu'on ne le dit pas. */
+  const plusDeContact = sur('contact', (x) => {
+    const form = $('#edition', tiroir ?? document), f = form?.elements
+    if (!f || +form.dataset.numero !== x.numero) return message('Le formulaire qui attendait ce contact est fermé : rouvrez-le, puis recommencez.')
+    for (const k of ['nom', 'fonction', 'adresse', 'web']) if (x[k]) f[k].value = x[k]
+    if (x.org && (!f.org.value.trim() || f.org.value === 'Sans nom')) f.org.value = x.org
+    for (const k of ['tels', 'emails']) { const la = lignes(f[k].value); f[k].value = [...la, ...x[k].filter((v) => !la.some((l) => l.startsWith(v)))].join('\n') }
+    message('Le contact est repris : relisez, puis enregistrez')
+  })
+
   rendre()
   if (parametre === 'nouvelle') nouvelle()
   else if (parametre) ouvrir(parametre)
@@ -411,7 +429,8 @@ export async function monter(vue, parametre) {
       if (quoi === 'fiche') { fiche = await appeler('fiche.lire'); rendre() }
       rafraichirFiche()
     },
-    finir: async () => { document.activeElement?.blur?.(); dansUnInstant.annuler(); await (enAttente ? enregistrer() : enCours) },
-    quitter: () => { tiroir?.remove() },
+    /** Tout est rangé, ou c'est une erreur : la fenêtre ne se ferme pas sans qu'on le sache. */
+    finir: async () => { document.activeElement?.blur?.(); dansUnInstant.annuler(); await (enAttente || souci ? enregistrer() : enCours); if (souci) throw new Error(souci) },
+    quitter: () => { plusDeContact(); tiroir?.remove() },
   }
 }

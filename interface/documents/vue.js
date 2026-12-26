@@ -1,86 +1,103 @@
-// Documents : tous les courriers, tous les CV, tous les PDF assemblés, et les fichiers produits par les pages ou importés.
-// D'abord par dossier ; « Tout » et chaque genre en font une seule liste, tous dossiers confondus.
+// Documents : tout ce qui a été fait ici, et les fichiers produits par les pages ou apportés. D'abord par dossier, en grille, en
+// arbre, en colonnes ou en liste ; « Tout » et chaque genre les montrent ensemble, tous dossiers confondus.
 
-import { appeler, quand, taille } from '../commun/api.js'
-import { confirmer, message, saisir, tenter } from '../commun/dialogue.js'
-import { connu, glisser, nomsDe, parDossier, replier, sections } from '../commun/dossiers.js'
-import { $, boutons, html, poser } from '../commun/html.js'
-import { cherche, sansAccents } from '../outils/candidatures/modele.js'
-import { brancher, deplacer, ligne, lireRanges, nouveau, nouveauCV, rangerFichier } from './actions.js'
+import { appeler } from '../commun/api.js'
+import { lisible } from '../commun/chemins.js'
+import { message, tenter } from '../commun/dialogue.js'
+import { glisser, nomsDe } from '../commun/dossiers.js'
+import { Explorateur, boutonsDossier, choixVue, menuDossier } from '../commun/explorateur.js'
+import { gestesDossiers } from '../commun/gestes-dossiers.js'
+import { $, boutons, html, pluriel, poser } from '../commun/html.js'
+import { cherche, sansAccents } from '../commun/texte.js'
+import { attributsDe, brancher, deplacer, entreeDe, fichesDe, ligne, ligneFichier, lireRanges, menuDe, menuNouveau, neuf, ouvreDe, sousDe } from './actions.js'
+import { apercus } from './apercus.js'
 import { renommer } from './rangement.js'
 
-const VUES = [['dossiers', 'Dossiers'], ['tout', 'Tout'], ['courriers', 'Courriers'], ['cv', 'CV'], ['pdf', 'PDF'], ['fichiers', 'Fichiers']]
-const REPLIES = 'documents.replies'
+const GENRES = [['dossiers', 'Dossiers'], ['tout', 'Tout'], ['textes', 'Textes'], ['courriers', 'Courriers'], ['cv', 'CV'], ['pdf', 'PDF'], ['fichiers', 'Fichiers']]
+const MEMOIRE = 'documents.vue'
+let ici = '' // le dossier où l'on était : on y revient en repassant par Documents
 
 export async function monter(vue, parametre) {
-  let tous = [], rangement = null, choix = VUES.some(([id]) => id === parametre) ? parametre : 'dossiers', tri = 'date'
-  const lire = async () => { ({ tous, rangement } = await lireRanges()) }
+  let tous = [], crees = [], rangement = null, choix = GENRES.some(([id]) => id === parametre) ? parametre : 'dossiers', tri = 'date'
+  const lire = async () => { ({ tous, crees, rangement } = await lireRanges()) }
   await lire()
-  const fermes = new Set((() => { try { return JSON.parse(localStorage.getItem(REPLIES)) ?? [] } catch { return [] } })())
+  const retenu = (() => { try { return JSON.parse(localStorage.getItem(MEMOIRE)) ?? {} } catch { return {} } })()
 
   poser(vue, html`
     <div class="et-tete"><div><p class="as-surtitre as-surtitre--ecran">Tout ce que vous avez fait</p><h1 class="as-titre as-titre--ecran">Documents</h1></div>
-      <div class="et-actions"><button class="as-bouton" type="button" data-faire="courrier">Nouveau courrier</button><button class="as-bouton as-bouton--ouvert" type="button" data-faire="cv">Nouveau CV</button><button class="as-bouton as-bouton--ouvert" type="button" data-faire="pdf-neuf">Nouveau PDF</button></div></div>
+      <div class="et-actions" id="tete"><span id="vues"></span>${menuNouveau({ dossiers: true })}</div></div>
     <div class="et-actions" style="margin-bottom:var(--px-5)">
       <div class="et-choix" id="choix" role="group" aria-label="Montrer"></div>
-      <label class="as-masque" for="dq">Filtrer</label><input id="dq" class="as-champ__saisie" type="search" placeholder="Filtrer par mot" style="width:240px;margin-left:auto">
+      <label class="as-masque" for="dq">Filtrer</label><input id="dq" class="as-champ__saisie" type="search" placeholder="Filtrer par mot" style="width:220px;margin-left:auto">
       <label class="as-masque" for="tri">Trier</label><select id="tri" class="as-champ__saisie" style="width:auto"><option value="date">Les plus récents</option><option value="nom">Par nom</option></select>
     </div>
     <div id="liste"></div>`)
   const q = $('#dq', vue), liste = $('#liste', vue)
+  const vignettes = apercus((cle) => tous.find((x) => x.cle === cle))
+  const ex = new Explorateur(liste, {
+    titre: 'Documents', attributs: attributsDe, ouvre: ouvreDe, sous: sousDe, menu: menuDe, fiche: fichesDe, actions: boutonsDossier, menuDossier, vignettes, rien,
+    ligne: (x, dansLui) => (x.doc ? ligne(x.doc, { dossier: dansLui || x.dossier === x.nom ? '' : x.dossier, glisse: dansLui && x.cle }) : ligneFichier(x, { dedans: dansLui })),
+    surEtat: () => { ici = ex.ici; try { localStorage.setItem(MEMOIRE, JSON.stringify({ vue: ex.vue, fermes: [...ex.fermes] })) } catch { /* le navigateur n'en garde rien : tout sera déplié, en grille */ } },
+  }, { vue: retenu.vue, ici, fermes: new Set(retenu.fermes) })
 
   function rendre() {
-    const noms = nomsDe(tous), combien = (id) => (id === 'dossiers' ? noms.length : id === 'tout' ? tous.length : tous.filter((x) => x.genre === id).length)
-    poser($('#choix', vue), html`${VUES.map(([id, nom]) => html`<button type="button" data-faire="montrer-vue" data-id="${id}" aria-pressed="${String(choix === id)}">${nom}<small>${combien(id)}</small></button>`)}`)
+    const noms = nomsDe(tous, crees), combien = (id) => (id === 'dossiers' ? noms.length : id === 'tout' ? tous.length : tous.filter((x) => x.genre === id).length)
+    poser($('#choix', vue), html`${GENRES.filter(([id]) => combien(id) || ['dossiers', 'tout', choix].includes(id)).map(([id, nom]) => html`<button type="button" data-faire="montrer-genre" data-id="${id}" aria-pressed="${String(choix === id)}">${nom}<small>${combien(id)}</small></button>`)}`)
+    poser($('#vues', vue), choixVue(ex.vue))
     const l = tous.filter((x) => (choix === 'dossiers' || choix === 'tout' || x.genre === choix) && cherche(`${x.recherche} ${sansAccents(x.dossier)}`, q.value))
     if (tri === 'nom') l.sort((a, b) => a.nom.localeCompare(b.nom, 'fr', { numeric: true }))
-    if (!l.length) return poser(liste, html`<p class="et-vide">${rien()}</p>`)
-    if (choix !== 'dossiers') return poser(liste, html`<ul class="et-liste">${l.map((x) => uneLigne(x))}</ul>`)
-    poser(liste, html`${!noms.length && html`<p class="et-vide">Pas encore de dossier. Le menu « Plus » d’un document le range ; ceux d’une candidature se rangent seuls, sous le nom de l’entreprise.</p>`}
-      ${sections(parDossier(l), { ligne: (x) => uneLigne(x, true), fermes: q.value.trim() ? new Set() : fermes, actions: () => html`<button class="et-lien et-lien--doux" type="button" data-faire="renommer-dossier">Renommer</button>` })}`)
+    ex.montrer({ liste: l, crees, plat: choix !== 'dossiers', recherche: !!q.value.trim() })
   }
   function rien() {
-    if (q.value.trim() && tous.length) return 'Rien ne correspond.'
-    if (choix === 'fichiers') return 'Les fichiers produits par vos pages et les PDF importés apparaîtront ici.'
-    return 'Rien pour l’instant. Commencez un courrier, un CV ou un PDF, ou importez ceux que vous avez.'
+    return html`<p class="et-vide">${q.value.trim() && tous.length ? 'Rien ne correspond.' : choix === 'fichiers' ? 'Les fichiers produits par vos pages, et ceux que vous apportez, apparaîtront ici.' : 'Rien pour l’instant. « Nouveau » commence un texte, un courrier, un CV ou un PDF ; déposer un fichier ici le range.'}</p>`
   }
-  const uneLigne = (x, dedans = false) => (x.doc ? ligne(x.doc, { dossier: dedans || x.dossier === x.nom ? '' : x.dossier, glisse: dedans && x.cle }) : ligneFichier(x, dedans))
-  const ligneFichier = ({ fichier: f, cle, dossier }, dedans) => html`
-    <li class="et-ligne" data-relatif="${f.relatif}" ${dedans && html`draggable="true" data-glisse="${cle}"`}><button class="et-ligne__texte" type="button" data-faire="ouvrir-fichier"><b>${f.nom}</b><span><span class="et-genre" style="display:inline">Fichier</span>${(!dedans || dossier !== f.groupe) && ` · ${f.groupe}`} · ${taille(f.taille)}${!dedans && dossier && dossier !== f.groupe && ` · dans ${dossier}`}</span></button>
-      <div class="et-ligne__actions"><span class="et-ligne__date">${quand(f.date, { heure: false })}</span>
-        <details class="et-menu"><summary class="et-lien et-lien--doux">Plus</summary><div class="et-menu__volet">
-          <button type="button" data-faire="montrer-fichier">Montrer le fichier<small>Là où il est, sur l’ordinateur</small></button>
-          <button type="button" data-faire="ranger-fichier">Ranger dans un dossier</button><hr>
-          <button type="button" data-faire="supprimer-fichier">Supprimer<small>Le fichier va à la corbeille</small></button></div></details></div></li>`
-  const relatif = (b) => b.closest('[data-relatif]').dataset.relatif
 
+  // ---------- les dossiers ----------
+  const noms = () => nomsDe(tous, crees)
+  const { deposer: poserSur, actions: desDossiers } = gestesDossiers({
+    ex, tous: () => tous, noms, creer: (chemin, dit) => deplacer([], chemin, dit),
+    porter: (avant, apres, dit) => deplacer(renommer(tous, avant, apres, rangement), apres, dit),
+    defaire: async (avant, haut, dit) => {
+      const defait = await appeler('dossiers.ranger', renommer(tous, avant, haut, rangement).filter((x) => !(x.sorte === 'crees' && x.id === avant && x.nom)))
+      message(dit, ['Annuler', tenter(() => appeler('dossiers.ranger', defait.toReversed()))])
+    },
+    mettre: (x, la) => deplacer([{ ...entreeDe(x), nom: la }], la),
+  })
   q.addEventListener('input', rendre)
   $('#tri', vue).addEventListener('change', (e) => { tri = e.target.value; rendre() })
-  replier(liste, fermes, () => { if (!q.value.trim()) try { localStorage.setItem(REPLIES, JSON.stringify([...fermes])) } catch { /* le navigateur n'en garde rien : tout sera déplié */ } })
-  glisser(liste, tenter((cle, nom) => { const x = tous.find((y) => y.cle === cle); if (x) return deplacer([{ ...entree(x), nom }], nom) }))
-  const entree = (x) => (x.doc ? { sorte: 'documents', id: x.doc.id } : { sorte: 'fichiers', id: x.fichier.relatif })
+  glisser(liste, poserSur)
   brancher(liste, (id) => tous.find((x) => x.doc?.id === id)?.doc)
   boutons(vue, {
-    courrier: () => nouveau('courriers'),
-    cv: tenter(nouveauCV),
-    'pdf-neuf': () => nouveau('pdf'),
-    'montrer-vue': (b) => { choix = b.dataset.id; history.replaceState(null, '', `#documents${choix === 'dossiers' ? '' : `/${choix}`}`); rendre() },
-    'renommer-dossier': tenter(async (b) => {
-      const avant = b.closest('.et-dossier').dataset.dossier, contenu = tous.filter((x) => x.dossier === avant), noms = nomsDe(tous).filter((n) => n !== avant)
-      const tape = await saisir({ titre: `Renommer « ${avant} »`, libelle: 'Nom du dossier', valeur: avant, oui: 'Renommer' })
-      if (!tape || tape === avant) return
-      const nom = connu(tape, noms)
-      await deplacer(renommer(contenu, nom, rangement), nom, noms.includes(nom) ? `« ${avant} » et « ${nom} » sont réunis` : `Le dossier s’appelle « ${nom} »`)
-    }),
-    'ouvrir-fichier': tenter((b) => appeler('fichiers.ouvrir', relatif(b))),
-    'montrer-fichier': tenter((b) => appeler('fichiers.montrer', relatif(b))),
-    'ranger-fichier': tenter((b) => rangerFichier(relatif(b))),
-    'supprimer-fichier': tenter(async (b) => {
-      if (!await confirmer({ titre: 'Supprimer ce fichier', texte: `« ${relatif(b).split('/').at(-1)} » va à la corbeille.`, oui: 'Supprimer', danger: true })) return
-      await appeler('fichiers.supprimer', relatif(b))
-      message('Le fichier est à la corbeille')
-    }),
+    neuf: (b) => neuf(b.dataset.outil, ex.ou),
+    apporter: tenter(async () => { await ajouter(await appeler('fichiers.choisir'), ex.ou) }),
+    'montrer-genre': (b) => { choix = b.dataset.id; history.replaceState(null, '', `#documents${choix === 'dossiers' ? '' : `/${choix}`}`); rendre() },
+    vue: (b) => { ex.changerVue(b.dataset.vue); poser($('#vues', vue), choixVue(ex.vue)) },
+    ...desDossiers,
   })
+
+  // ---------- des fichiers du bureau ----------
+  /** Une copie de chacun entre dans Documents, rangée là où on l'a lâché. */
+  async function ajouter(chemins, dossier) {
+    if (!chemins?.length) return
+    const { ajoutes, rates } = await appeler('fichiers.ajouter', chemins, dossier)
+    if (rates.length) return message(`${rates[0]}${rates.length > 1 ? ` (et ${rates.length - 1} de plus)` : ''}`)
+    const seul = ajoutes.length === 1 && ajoutes[0]
+    message(`${seul ? `« ${seul.nom} » est rangé` : `${pluriel(ajoutes.length, 'fichier rangé', 'fichiers rangés')}`}${dossier ? ` dans « ${lisible(dossier)} »` : ''}. L’original n’a pas bougé.`, ...(seul && ouvreDe(seul) === 'modifier-fichier' ? [['Modifier', tenter(() => appeler('fichiers.modifier', seul.relatif))]] : []))
+  }
+  let vise = null
+  const effacer = () => { vise?.classList.remove('et-dossier--ici'); vise = null }
+  liste.addEventListener('dragover', (e) => {
+    if (!e.dataTransfer.types.includes('Files')) return
+    effacer()
+    vise = e.target.closest?.('[data-depot]')
+    vise?.classList.add('et-dossier--ici')
+  })
+  liste.addEventListener('dragleave', (e) => { if (!liste.contains(e.relatedTarget)) effacer() })
+
   rendre()
-  return { actualiser: async (quoi) => { if (['documents', 'fichiers', 'dossiers', 'candidatures'].includes(quoi)) { await lire(); rendre() } } }
+  return {
+    actualiser: async (quoi) => { if (['documents', 'fichiers', 'dossiers', 'candidatures'].includes(quoi)) { await lire(); rendre() } },
+    deposer: async (chemins) => { const la = vise ? vise.dataset.depot : ex.ou; effacer(); await ajouter(chemins, la) },
+    quitter: () => vignettes.oublier(),
+  }
 }

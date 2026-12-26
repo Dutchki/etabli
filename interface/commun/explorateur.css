@@ -1,0 +1,79 @@
+/* Les documents en grille, en arbre, en colonnes (explorateur.js). Une page est du papier : blanche, même la nuit. */
+
+.ex-vues { margin-left: auto; }
+.ex-fil { display: flex; align-items: baseline; gap: var(--px-1) var(--px-2); flex-wrap: wrap; margin-bottom: var(--px-4); font-size: 15px; }
+.ex-fil > span[aria-hidden] { color: var(--text-muted); }
+.ex-fil .et-lien { font-size: 15px; }
+.ex-fil b { color: var(--text-titre); }
+
+/* ---------- une page, à toute taille : <span class="ex-page" data-vignette="…"> ---------- */
+.ex-page { display: block; flex: none; position: relative; height: 84%; aspect-ratio: 210 / 297; overflow: hidden; background: var(--asalas-blanc); color: var(--asalas-encre); outline: 1px solid var(--line-hairline); }
+.ex-page--large { width: 84%; height: auto; }
+.ex-page > img { display: block; width: 100%; height: 100%; }
+.ex-page--mot { display: grid; place-items: center; }
+.ex-page--mot i { padding: 4px; font-size: 12px; font-style: normal; font-weight: var(--poids-appuye); letter-spacing: 1px; overflow-wrap: anywhere; text-align: center; }
+
+/* ---------- la grille ----------
+   <ul class="ex-grille"><li class="ex-tuile"><button class="ex-tuile__ouvrir"><span class="ex-carre">…</span><b>Nom</b></button><div class="ex-tuile__pied"> */
+.ex-grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: var(--px-6) var(--px-5); }
+.ex-tuile { display: flex; flex-direction: column; min-width: 0; }
+.ex-tuile__ouvrir { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+.ex-tuile__ouvrir:focus-visible { outline: 2px solid var(--line-filet); outline-offset: 4px; }
+.ex-tuile__ouvrir > b { display: -webkit-box; overflow: hidden; margin-top: var(--px-2); color: var(--text-titre); font-size: 14.5px; line-height: 1.3; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.ex-tuile__ouvrir:hover > b { text-decoration: underline; text-decoration-color: var(--line-filet); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.ex-carre { display: grid; place-items: center; aspect-ratio: 1; overflow: hidden; border: 1px solid var(--line-hairline); background: var(--surface-bloc); transition: background-color var(--transition); }
+.ex-tuile__ouvrir:hover .ex-carre { background: var(--surface-appui); }
+.ex-tuile__pied { display: flex; align-items: baseline; justify-content: space-between; gap: var(--px-2); color: var(--text-muted); font-size: 13px; line-height: 1.4; }
+.ex-tuile__pied > span { min-width: 0; overflow-wrap: anywhere; }
+.ex-tuile__pied .et-lien { flex: none; padding: 0; font-size: 13px; }
+/* Un dossier : son onglet, et ce qu'il contient. */
+.ex-tuile--dossier .ex-carre { position: relative; grid-template: repeat(2, 1fr) / repeat(2, 1fr); gap: 6px; padding: 20px 16px 10px; border-top: 0; overflow: visible; clip-path: polygon(0 0, 40% 0, 46% 10px, 100% 10px, 100% 100%, 0 100%); }
+.ex-tuile--dossier .ex-carre::before { content: ''; position: absolute; left: 0; top: 0; width: 40%; height: 3px; background: var(--line-filet); }
+.ex-tuile--dossier .ex-carre[data-n='1'] { grid-template: 1fr / 1fr; }
+.ex-tuile--dossier .ex-carre[data-n='2'] { grid-template: 1fr / repeat(2, 1fr); padding-block: 26px 16px; }
+.ex-tuile--dossier .ex-page { height: 100%; max-height: 100%; min-height: 0; }
+.ex-tuile--dossier [data-n='1'] .ex-page { height: 92%; }
+.ex-tuile--dossier [data-n='2'] .ex-page { width: 92%; height: auto; }
+.ex-tuile--dossier .ex-page--large { width: 100%; height: auto; }
+.ex-tuile--dossier .ex-page--mot i { font-size: 8.5px; letter-spacing: 0; }
+.ex-tuile.et-dossier--ici, .ex-fil .et-dossier--ici, .ex-colonne li.et-dossier--ici { outline: 2px dashed var(--line-filet); outline-offset: 5px; }
+.ex-colonne li.et-dossier--ici, .ex-arbre li.et-dossier--ici { outline: 2px dashed var(--line-filet); outline-offset: -2px; }
+
+/* ---------- l'arbre ---------- */
+.ex-arbre { border-top: 1px solid var(--line-hairline); font-size: 15px; }
+.ex-arbre ul { margin-left: 9px; padding-left: 17px; border-left: 1px solid var(--bordure-champ); }
+.ex-branche { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--px-4); align-items: baseline; padding: 5px 0; }
+.ex-arbre > li > .ex-branche--dossier { border-bottom: 1px solid var(--line-hairline); }
+.ex-arbre > li + li > .ex-branche--dossier { margin-top: var(--px-1); }
+.ex-branche:hover { background: var(--etat-survol-surface); }
+.ex-branche__nom { display: flex; align-items: baseline; gap: var(--px-2); min-width: 0; padding: 0; border: 0; background: none; color: var(--text-body); text-align: left; cursor: pointer; }
+.ex-branche__nom > i { flex: none; width: 19px; color: var(--text-muted); font-size: 18px; font-style: normal; font-weight: 300; line-height: 1; text-align: center; }
+.ex-branche__nom > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ex-branche:not(.ex-branche--dossier) .ex-branche__nom { padding-left: 4px; }
+.ex-branche__nom b { color: var(--text-titre); }
+.ex-branche__nom:hover :is(b, span) { text-decoration: underline; text-decoration-color: var(--line-filet); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.ex-arbre small { color: var(--text-muted); font-size: 13px; }
+
+/* ---------- les colonnes : chacune défile, et l'ensemble aussi ---------- */
+.ex-colonnes { display: flex; height: max(440px, calc(100vh - 330px)); border: 1px solid var(--line-hairline); overflow-x: auto; }
+.ex-colonne { flex: 0 0 232px; padding: 6px 0; border-right: 1px solid var(--line-hairline); overflow-y: auto; }
+.ex-colonne button { display: flex; align-items: baseline; justify-content: space-between; gap: var(--px-2); width: 100%; padding: 6px 14px; border: 0; border-left: 3px solid transparent; background: none; color: var(--text-body); font-size: 14.5px; text-align: left; cursor: pointer; }
+.ex-colonne button > :first-child { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.ex-colonne button small { color: var(--text-muted); font-size: 12.5px; }
+.ex-colonne button:hover { background: var(--etat-survol-surface); }
+.ex-colonne button[aria-current] { border-left-color: var(--line-filet); background: var(--surface-bloc); }
+.ex-colonne .et-vide { padding: 6px 17px; }
+.ex-fiche { flex: 1 0 360px; padding: var(--px-5); overflow-y: auto; container-type: inline-size; }
+.ex-fiche > div { display: grid; grid-template-columns: minmax(130px, 210px) minmax(160px, 1fr); gap: var(--px-5); align-items: start; }
+@container (min-width: 620px) { .ex-fiche > div { grid-template-columns: 290px minmax(0, 1fr); } }
+.ex-fiche h2 { margin: 0 0 var(--px-1); font-family: var(--font-texte); font-size: 18px; font-weight: var(--poids-appuye); line-height: 1.3; overflow-wrap: anywhere; }
+.ex-fiche p { color: var(--text-muted); font-size: 14px; }
+.ex-fiche__page { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; }
+.ex-fiche__page .ex-page, .ex-fiche__page .ex-page--large { width: 100%; height: auto; }
+.ex-fiche__actions { display: flex; flex-direction: column; align-items: start; gap: 2px; margin-top: var(--px-4); }
+.ex-fiche__actions .as-bouton { margin-bottom: var(--px-2); }
+.ex-fiche__actions .et-lien { text-align: left; }
+
+/* ---------- « Nouveau » : ce qu'on peut créer, chacun en une phrase ---------- */
+.et-menu--neuf > summary { list-style: none; }
+.et-menu--neuf .et-menu__volet { min-width: 300px; }

@@ -27,19 +27,40 @@ export function travailler(action, donnees = {}, dire = () => {}) {
 }
 
 // ---------- ouvrir ----------
-let travailPdf = null
-export function ouvrir(octets, password) {
-  travailPdf ??= new pdfjs.PDFWorker({ verbosity: 0 })
-  return pdfjs.getDocument({ ...OPTIONS, data: octets.slice(), password, worker: travailPdf }).promise
+/**
+ * Le moteur, dans son propre fil. Un fichier abîmé, ou piégé, peut l'occuper sans fin : `couper` l'arrête, et ce qui l'attendait le
+ * sait. Ce qui y était ouvert est à rouvrir dans un autre.
+ */
+export class Moteur {
+  constructor() {
+    this.fil = new pdfjs.PDFWorker({ verbosity: 0 })
+    this.arret = new Promise((_ok, ko) => { this.dire = ko })
+    for (const p of [this.arret, this.fil.promise]) p.catch(() => {}) // coupé avant d'avoir servi : personne n'attendait
+  }
+  ouvrir(octets, password) { return pdfjs.getDocument({ ...OPTIONS, data: octets.slice(), password, worker: this.fil }).promise }
+  couper(code = 'muet') {
+    if (commun === this) commun = null
+    this.dire(Object.assign(new Error('Ce document ne répond plus : il est peut-être abîmé.'), { code }))
+    this.fil.destroy()
+  }
+  /** Ce que rend `action`, ou une erreur, de code « muet », si le moteur est coupé avant : passé `ms`, s'il y en a, elle le coupe elle-même. */
+  async borner(action, ms = 0) {
+    const minuteur = ms && setTimeout(() => this.couper(), ms)
+    try { return await Promise.race([action(this), this.arret]) } finally { clearTimeout(minuteur) }
+  }
 }
+let commun = null
+/** Celui de cette page, où sont les fichiers qu'elle montre. */
+export const moteur = () => (commun ??= new Moteur())
+export const ouvrir = (octets, password) => moteur().ouvrir(octets, password)
 export const fermer = (doc) => doc?.loadingTask.destroy().catch(() => {})
 
 let vide = null
 const pageVide = async () => (vide ??= await travailler('vide'))
 
 /** Réunit des pages de plusieurs fichiers, dans l'ordre demandé. Une page blanche reste à la fin : l'ouvrier la retire. */
-export async function assembler(groupes, total) {
-  const socle = await ouvrir(await pageVide())
+export async function assembler(groupes, total, m = moteur()) {
+  const socle = await m.ouvrir(await pageVide())
   try {
     const r = await socle.extractPages([...groupes, { document: null, ...(total === undefined ? {} : { pageIndices: [total] }) }])
     if (!r) throw new Error('Ces pages n’ont pas pu être réunies.')
@@ -48,35 +69,43 @@ export async function assembler(groupes, total) {
 }
 
 /**
- * Regarde un fichier qu'on apporte, et le prépare : protégé, abîmé, photo… À la fin, un PDF qui se réunit aux autres.
- * @param {(essai: number) => Promise<string | null>} motDePasse  demandé si le fichier est protégé
+ * Regarde un fichier qu'on apporte, et le prépare : protégé, abîmé, photo… À la fin, un PDF qui se réunit aux autres. Tout se fait
+ * dans un moteur à lui : s'il n'en finit pas, ceux qui sont déjà là n'y perdent rien.
+ * @param {{ motDePasse?: (essai: number) => Promise<string | null>, dire?: (texte: string) => void, abandon?: Promise<void> }} o
+ *   `motDePasse` : demandé si le fichier est protégé ; `abandon` : on y renonce
  * @returns {Promise<{ source: object, octets: Uint8Array, doc: object } | null>}  null si on renonce
  */
-export async function preparer({ nom, octets, type = '', de }, { motDePasse = async () => null, dire = () => {} } = {}) {
+export async function preparer(fichier, { abandon = null, ...o } = {}) {
+  const m = new Moteur()
+  abandon?.then(() => m.couper('renonce'))
+  try {
+    const r = await m.borner(() => regarder(m, fichier, o))
+    return r && { ...r, doc: await ouvrir(r.octets) }
+  } catch (e) { if (e.code === 'renonce') return null; throw e } finally { m.fil.destroy() }
+}
+async function regarder(m, { nom, octets, type = '', de }, { motDePasse = async () => null, dire = () => {} }) {
   if (!estPdf(octets)) octets = await photo(octets, type, nom)
   let doc = null, secret, essai = 0
   while (!doc) {
-    try { doc = await ouvrir(octets, secret) } catch (e) {
+    try { doc = await m.ouvrir(octets, secret) } catch (e) {
       if (e.name !== 'PasswordException') throw new Error(`« ${nom} » ne s’ouvre pas : le fichier est abîmé, ou ce n’est pas un PDF.`)
       secret = await motDePasse(essai++)
       if (secret === null) return null
     }
   }
-  if (await formulaireAdobe(doc)) { fermer(doc); throw new Error(`« ${nom} » est un formulaire Adobe (XFA) : seul Adobe Reader sait le remplir. Imprimez-le en PDF depuis Adobe Reader, puis apportez le résultat.`) }
+  if (await formulaireAdobe(doc)) throw new Error(`« ${nom} » est un formulaire Adobe (XFA) : seul Adobe Reader sait le remplir. Imprimez-le en PDF depuis Adobe Reader, puis apportez le résultat.`)
 
   const infos = { protege: secret !== undefined }
   // On essaie tout de suite de le réunir : mieux vaut le savoir maintenant qu'au moment d'envoyer.
-  const seul = await assembler([{ document: octets.slice(), password: secret }]).then((o) => entier(o, doc.numPages + 1)).catch(() => null)
+  const seul = await assembler([{ document: octets.slice(), password: secret }], undefined, m).then((o) => entier(m, o, doc.numPages + 1)).catch(() => null)
   if (!seul) {
     dire('Ce PDF est abîmé : ses pages sont reprises en images…')
-    octets = await enImages(doc)
+    octets = await enImages(doc).catch(() => { throw new Error(`« ${nom} » est trop abîmé : ses pages ne se lisent pas.`) })
     infos.enImages = true
-    fermer(doc)
-    doc = await ouvrir(octets)
+    doc = await m.ouvrir(octets)
   } else if (infos.protege) {
     octets = await travailler('sansLaDerniere', { octets: seul, calques: await calques(doc) })
-    fermer(doc)
-    doc = await ouvrir(octets)
+    doc = await m.ouvrir(octets)
   }
   const [champs, calculs, signatures, texte] = await Promise.all([doc.getFieldObjects().catch(() => null), doc.getCalculationOrderIds().catch(() => null), signeur(doc), lireTexte(doc)])
   const modifiables = [...champs?.values() ?? []].flat().filter((c) => ['text', 'checkbox', 'radiobutton', 'combobox', 'listbox'].includes(c.type))
@@ -85,7 +114,7 @@ export async function preparer({ nom, octets, type = '', de }, { motDePasse = as
     ...(de ? { de } : {}), ...(modifiables.length ? { formulaire: modifiables.length } : {}), ...(calculs?.length ? { calcule: true } : {}),
     ...(signatures ? { signe: true } : {}), ...(infos.enImages ? { enImages: true } : {}), ...(infos.protege ? { protege: true } : {}),
   }
-  return { source, octets, doc }
+  return { source, octets }
 }
 
 export const estPdf = (o) => { for (let i = 0; i < Math.min(1024, o.length - 4); i++) if (o[i] === 0x25 && o[i + 1] === 0x50 && o[i + 2] === 0x44 && o[i + 3] === 0x46) return true; return false }
@@ -113,8 +142,8 @@ async function enJpeg(image, q) {
 }
 
 /** Le fichier s'il a bien toutes ses pages, sinon null : une page que le moteur n'a pas su prendre ne disparaît pas en silence. */
-async function entier(octets, pages) {
-  const doc = await ouvrir(octets), oui = doc.numPages === pages
+async function entier(m, octets, pages) {
+  const doc = await m.ouvrir(octets), oui = doc.numPages === pages
   fermer(doc)
   return oui ? octets : null
 }

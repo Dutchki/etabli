@@ -1,8 +1,8 @@
 // Établi : le démarrage.
 
-import { Menu, app, nativeTheme, net, protocol, session, shell } from 'electron'
+import { BrowserWindow, Menu, app, nativeTheme, net, protocol, session, shell } from 'electron'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
-import { mkdir, readFile, rename } from 'node:fs/promises'
+import { cp, mkdir, readFile, rename, rm } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import { POUR_PDF, brancherActions } from './actions.js'
 import { Candidatures } from './candidatures.js'
@@ -13,6 +13,7 @@ import { Fenetres, corriger, ouvrirDehors } from './fenetres.js'
 import { Fiche } from './fiche.js'
 import { creerMenu } from './menu.js'
 import { Pages } from './pages.js'
+import { effacer, reste, vide } from './presse-papiers.js'
 import { SCHEMAS, servirInterface } from './protocole.js'
 import { Rangement } from './rangement.js'
 import { AtelierSauvegardes } from './sauvegardes/index.js'
@@ -59,13 +60,14 @@ class Reglages {
 
 const LISEZ_MOI = `Ce dossier est celui d'Établi. Tout ce que vous y faites est ici, en fichiers ordinaires.
 
-Courriers/      vos courriers : un .json à rouvrir dans Établi, un .pdf à envoyer
+Textes/         vos textes : un .json à rouvrir dans Établi, un .pdf à envoyer
+Courriers/      vos courriers, de la même façon
 CV/             vos CV, de la même façon
 PDF/            vos PDF assemblés, remplis ou signés, de la même façon
-Coffre/         vos papiers chiffrés, si vous avez créé un coffre : rien ne s'y lit sans votre phrase
+Coffre/         vos papiers, vos contacts et vos mots de passe, si vous avez créé un coffre : rien ne s'y lit sans votre phrase
 Candidatures/   le suivi des candidatures, et les fichiers joints aux fiches
 Pages/          les pages HTML ajoutées, avec leurs données et leurs versions
-Fichiers/       les fichiers produits par les pages, et les PDF importés
+Fichiers/       les fichiers produits par les pages, les PDF importés, et ceux que vous apportez
 fiche.json      votre identité, reprise par chaque nouveau document
 accueil.json    la disposition de l'accueil
 dossiers.json   les dossiers où se rangent vos documents, dans Établi
@@ -88,7 +90,7 @@ async function demarrer() {
   const dossier = new Dossier(process.env.ETABLI_DOSSIER ? resolve(process.env.ETABLI_DOSSIER) : join(app.getPath('documents'), 'Etabli'))
   await dossier.preparer({ 'Lisez-moi.txt': LISEZ_MOI })
   // Celui d'une version d'avant est complété, sauf si vous l'avez changé : le sien n'a que des lignes de celui-ci.
-  const la = await readFile(dossier.chemin('Lisez-moi.txt'), 'utf8').catch(() => ''), lignes = new Set([...LISEZ_MOI.split('\n'), 'Pour sauvegarder, copiez ce dossier. Pour changer d\'ordinateur, copiez-le au même endroit.'])
+  const la = await readFile(dossier.chemin('Lisez-moi.txt'), 'utf8').catch(() => ''), lignes = new Set([...LISEZ_MOI.split('\n'), 'Pour sauvegarder, copiez ce dossier. Pour changer d\'ordinateur, copiez-le au même endroit.', 'Courriers/      vos courriers : un .json à rouvrir dans Établi, un .pdf à envoyer', 'Fichiers/       les fichiers produits par les pages, et les PDF importés', 'Coffre/         vos papiers chiffrés, si vous avez créé un coffre : rien ne s\'y lit sans votre phrase'])
   if (la !== LISEZ_MOI && la.split('\n').every((l) => lignes.has(l))) await ecrireFichier(dossier.chemin('Lisez-moi.txt'), LISEZ_MOI)
 
   /** À la corbeille du bureau ; sans corbeille, dans l'historique du dossier. Rien n'est effacé pour de bon. */
@@ -98,7 +100,9 @@ async function demarrer() {
     } catch {
       const secours = dossier.chemin(HISTORIQUE, 'corbeille')
       await mkdir(secours, { recursive: true })
-      await rename(chemin, join(secours, `${horodatage()} ${basename(chemin)}`))
+      const la = join(secours, `${horodatage()} ${basename(chemin)}`)
+      // Un autre disque : une copie, relue par le système, puis l'original part.
+      await rename(chemin, la).catch(async (e) => { if (e.code !== 'EXDEV') throw e; await cp(chemin, la, { recursive: true, preserveTimestamps: true, errorOnExist: true, force: false }); await rm(chemin, { recursive: true }) })
     }
   }
 
@@ -140,5 +144,11 @@ function recevoir(fenetres, chemins) {
   if (chemins.length) fenetres.diffuser('recevoir')
 }
 
-app.on('window-all-closed', async () => { await rangement; app.quit() })
+// Un mot de passe copié à l'instant : la dernière fenêtre fermée, il se colle encore, et Établi finit quand il l'a effacé, sauf si on l'a
+// rouvert. « Quitter », ou la session qui se ferme, l'efface tout de suite ; le bureau a un instant pour voir que c'est vide.
+let onQuitte = false
+const toutEffacer = async () => { if (!reste()) return; await effacer().catch(() => {}); await new Promise((ok) => { setTimeout(ok, 200) }) }
+app.on('before-quit', () => { onQuitte = true })
+app.on('window-all-closed', async () => { await rangement; await (onQuitte ? toutEffacer() : vide()); if (!BrowserWindow.getAllWindows().length) app.quit() })
+app.on('will-quit', (e) => { if (reste()) { e.preventDefault(); toutEffacer().finally(() => app.quit()) } })
 app.on('web-contents-created', (_e, wc) => { wc.on('will-attach-webview', (e) => e.preventDefault()) })

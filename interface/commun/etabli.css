@@ -95,7 +95,7 @@ small { font-size: 13px; }
 .et-vide { padding: var(--px-5) 0; color: var(--text-muted); }
 
 /* ---------- un dossier, qui se replie ----------
-   <details class="et-dossier" open><summary><b>Canada</b><small>6</small><span class="et-dossier__actions">…</span></summary><ul class="et-liste">… */
+   <details class="et-dossier" open><summary><b>Maison</b><small>6</small><span class="et-dossier__actions">…</span></summary><ul class="et-liste">… */
 .et-dossier + .et-dossier { margin-top: var(--px-5); }
 .et-dossier > summary { display: flex; align-items: baseline; gap: var(--px-3); padding: var(--px-2) 0; list-style: none; cursor: pointer; }
 .et-dossier > summary::-webkit-details-marker { display: none; }
@@ -113,6 +113,13 @@ small { font-size: 13px; }
 .et-choix button:hover { border-color: var(--text-body); }
 .et-choix button[aria-pressed='true'] { border-color: var(--surface-inverse); background: var(--surface-inverse); color: var(--text-inverse); }
 .et-choix small { margin-left: 5px; opacity: 0.75; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+
+/* ---------- des documents à cocher : <div class="et-prendre"><ul><li><label><input type="checkbox"><span><b>Nom</b><small>…</small></span><small>date</small> ---------- */
+.et-prendre li label { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 0 var(--px-3); align-items: baseline; padding: 9px 0; border-bottom: 1px solid var(--line-hairline); cursor: pointer; }
+.et-prendre li label:hover { background: var(--etat-survol-surface); }
+.et-prendre input[type='checkbox'] { width: 17px; height: 17px; margin: 0; translate: 0 3px; accent-color: var(--asalas-rouge-profond); }
+.et-prendre small { display: block; color: var(--text-muted); }
+.et-prendre h3 { margin: var(--px-4) 0 0; }
 
 /* ---------- le menu « Plus » : <details class="et-menu"><summary>Plus</summary><div class="et-menu__volet">… ---------- */
 .et-menu { position: relative; }
@@ -148,6 +155,7 @@ input[type='range'] { accent-color: var(--asalas-rouge-profond); }
 
 /* ---------- les fenêtres : ce qui défile est le corps, jamais la page derrière ---------- */
 html:has(dialog[open]) { overflow: hidden; }
+dialog:focus { outline: none; } /* la fenêtre elle-même a la main, et non un de ses champs (dialogue.js) */
 .as-fenetre { overflow: hidden; }
 .as-fenetre__corps { position: relative; }
 
@@ -175,3 +183,14 @@ html:has(dialog[open]) { overflow: hidden; }
 .ou-outil { padding-top: var(--px-4); border-top: 3px solid var(--line-filet); }
 .ou-outil__dit { color: var(--text-muted); max-width: 60ch; }
 .ou-outil__neuf { margin: var(--px-3) 0 var(--px-4); }
+
+/* ---------- « Enregistrer sous » : un endroit par ligne ---------- */
+.en-fenetre { width: min(600px, calc(100vw - 32px)); }
+.en-ou { min-width: 0; margin: var(--px-5) 0 0; padding: 0; border: 0; }
+.en-ou legend { padding: 0; }
+.en-choix { display: flex; align-items: start; padding: var(--px-2) 0; }
+.en-choix > input { flex: none; margin-top: 3px; }
+.en-choix > span { flex: 1; min-width: 0; }
+.en-choix b { display: block; color: var(--text-titre); }
+.en-choix small { display: block; color: var(--text-muted); }
+.en-choix .as-champ__saisie { width: 100%; height: auto; margin-top: var(--px-2); padding: 8px 10px; }

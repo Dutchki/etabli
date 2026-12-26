@@ -1,8 +1,8 @@
 // Ce qu'on pose sur une page : un texte, une signature, un filigrane. Le même dessin sert à l'écran et dans le PDF :
-// Chromium imprime ces couches, et l'ouvrier les pose sur les pages. Tout est en points ; `--k` donne l'échelle.
+// Chromium imprime ces couches, et l'ouvrier les pose sur les pages. Tout est en points ; `--k` donne l'échelle. Dans le coffre,
+// c'est sa fenêtre qui les dessine pour l'atelier : ce fichier et poses.css ne dépendent donc de rien d'autre que de donnees.js.
 
-import { appeler } from '../../commun/api.js'
-import { $, html, poser } from '../../commun/html.js'
+import { html, poser } from '../../commun/html.js'
 import { ENCRES, POLICES, aFiligrane, posesDe, quart } from './donnees.js'
 
 const dim = (v) => `calc(${Math.round(v * 1000) / 1000}px * var(--k))`
@@ -49,22 +49,19 @@ export function reponse({ rect: [x0, y0, x1, y1], texte, taille, encre, align, m
 }
 
 /**
- * Imprime les couches des pages qui en ont une.
+ * Les couches des pages qui en ont une, une par feuille à imprimer. `zone` les reçoit ; le navigateur les imprime ensuite.
+ * @param {{ pages: object[], poses: object[], filigrane: object }} S
  * @param {{ l: number, h: number, vue: number[] }[]} mesures  une par page de l'assemblage
  * @param {object[]} reponses  les réponses à dessiner, chacune avec le rang de sa `page`
- * @returns {Promise<{ couches: Uint8Array | null, places: object[] }>}
+ * @returns {Promise<object[]>}  où va chaque couche ; vide s'il n'y a rien à poser
  */
-export async function imprimerCouches(S, mesures, reponses = []) {
+export async function dessinerCouches(zone, S, mesures, reponses = []) {
   const garnies = S.pages.map((p, i) => ({ p, i, r: reponses.filter((x) => x.page === i) })).filter(({ p, r }) => r.length || aFiligrane(S, p) || posesDe(S, p).some((x) => x.type !== 'texte' || x.texte.trim()))
-  if (!garnies.length) return { couches: null, places: [] }
+  if (!garnies.length) return []
   const L = Math.ceil(Math.max(...garnies.map(({ i }) => mesures[i].l))), H = Math.ceil(Math.max(...garnies.map(({ i }) => mesures[i].h)))
-  const zone = $('#couches')
   // Une page d'écran fait 96 points par pouce, une page de papier 72.
   poser(zone, html`<style>@page { size: ${L}pt ${H}pt; margin: 0 }</style>${garnies.map(({ p, i, r }) => html`<div class="pd-couche" style="--k:1.3333333;width:${mesures[i].l}pt;height:${mesures[i].h}pt">${r.map((x) => reponse(x, mesures[i].vue))}${couche(S, p, mesures[i])}</div>`)}`)
-  try {
-    await document.fonts.ready
-    await Promise.all([...zone.querySelectorAll('img')].map((x) => x.decode().catch(() => {})))
-    const couches = new Uint8Array(await appeler('pdf.couches'))
-    return { couches, places: garnies.map(({ i }, rang) => ({ page: i, couche: rang, ...mesures[i] })) }
-  } finally { zone.replaceChildren() }
+  await document.fonts.ready
+  await Promise.all([...zone.querySelectorAll('img')].map((x) => x.decode().catch(() => {})))
+  return garnies.map(({ i }, rang) => ({ page: i, couche: rang, ...mesures[i] }))
 }

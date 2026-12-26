@@ -3,9 +3,10 @@
 import { appeler, quand } from '../commun/api.js'
 import { confirmer, message, tenter } from '../commun/dialogue.js'
 import { $, $$, boutons, html, poser } from '../commun/html.js'
-import { brancher, ligne, nouveau, nouveauCV } from '../documents/actions.js'
+import { brancher, ligne, nouveau, nouveauCV, ouvreDe } from '../documents/actions.js'
 import { sauvegarder } from '../sauvegardes/actions.js'
-import { cherche, sansAccents, STATUTS, texteRecherche } from '../outils/candidatures/modele.js'
+import { cherche, sansAccents } from '../commun/texte.js'
+import { STATUTS, texteRecherche } from '../outils/candidatures/modele.js'
 import { LARGEURS, deplacer, disposer, enChoix } from './disposition.js'
 import { elements, lireTout } from './elements.js'
 
@@ -23,12 +24,13 @@ export async function monter(vue, parametre) {
   q.addEventListener('input', rendre)
   q.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { q.value = ''; rendre() }
-    if (e.key === 'Enter') $('[data-faire]', contenu)?.click()
+    if (e.key === 'Enter' && q.value.trim()) $('[data-faire]', contenu)?.click()
   })
   brancher(contenu, (id) => donnees.docs.find((d) => d.id === id))
   boutons(contenu, {
+    'nouveau-texte': () => nouveau('textes'),
     'nouveau-courrier': () => nouveau('courriers'),
-    'nouveau-cv': tenter(nouveauCV),
+    'nouveau-cv': tenter(() => nouveauCV()),
     'nouveau-pdf': () => nouveau('pdf'),
     'nouvelle-candidature': () => { location.hash = 'candidatures/nouvelle' },
     aller: (b) => { location.hash = b.dataset.ou },
@@ -36,7 +38,6 @@ export async function monter(vue, parametre) {
     coffre: tenter(() => appeler('coffre.ouvrir')),
     'verrouiller-coffre': tenter(() => appeler('coffre.verrouiller')),
     sauvegarder,
-    fichier: tenter((b) => appeler('fichiers.ouvrir', b.dataset.relatif)),
     copier: tenter(async (b) => { await appeler('app.copier', b.dataset.texte); message('Copié') }),
     modifier: () => { edition = true; rendre(); $('[data-case]', contenu)?.focus() },
     terminer: () => { edition = false; rendre(); $('[data-faire=modifier]', contenu)?.focus() },
@@ -150,7 +151,7 @@ export async function monter(vue, parametre) {
       ${bloc('Pages', p, (x) => html`<li class="et-ligne"><button class="et-ligne__texte" type="button" data-faire="page" data-id="${x.id}"><b>${x.titre}</b><span>Page</span></button></li>`)}
       ${bloc('Documents', trouves, (d) => ligne(d), 20)}
       ${bloc('Candidatures', fiches, (c) => html`<li class="et-ligne"><button class="et-ligne__texte" type="button" data-faire="aller" data-ou="candidatures/${c.id}"><b>${c.org}</b><span>${[STATUTS[c.statut], c.destinataire.nom, c.entite].filter(Boolean).join(' · ')}</span></button></li>`)}
-      ${bloc('Fichiers', f, (x) => html`<li class="et-ligne"><button class="et-ligne__texte" type="button" data-faire="fichier" data-relatif="${x.relatif}"><b>${x.nom}</b><span>${x.groupe}</span></button><span class="et-ligne__date">${quand(x.date, { heure: false })}</span></li>`)}`
+      ${bloc('Fichiers', f, (x) => html`<li class="et-ligne" data-relatif="${x.relatif}"><button class="et-ligne__texte" type="button" data-faire="${ouvreDe(x)}"><b>${x.nom}</b><span>${x.groupe}</span></button><span class="et-ligne__date">${quand(x.date, { heure: false })}</span></li>`)}`
   }
 
   rendre()

@@ -6,6 +6,8 @@ import { ajouterImage, aplatir, decrireImage, demanderDessins, enregistrerPdf, l
 
 const actions = {
   vide: () => pageVide(),
+  /** Une page A4 sans rien, à écrire. */
+  async blanche() { const doc = await PDFDocument.create({ updateMetadata: false }); doc.addPage([595.28, 841.89]); return enregistrerPdf(doc) },
   pagesImages: ({ images }) => pagesImages(images),
   planche: ({ octets }) => planche(octets),
 

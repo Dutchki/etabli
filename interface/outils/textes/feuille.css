@@ -1,0 +1,44 @@
+/* La feuille d'un texte, au format A4 : ce qu'on écrit est ce qui s'imprime. Une page est du papier : blanche, même la nuit. */
+
+.sheet, .sheet * { letter-spacing: normal; font-variation-settings: normal; }
+.scaler-box { position: relative; margin: 0 auto; }
+.scaler { position: absolute; top: 0; left: 0; transform-origin: top left; }
+.sheet { position: relative; width: 210mm; min-height: 297mm; background: #fff; color: #111; font-weight: 400; }
+.tx { position: relative; outline: none; overflow-wrap: break-word; }
+.tx > * { margin: 0 0 0.62em; }
+.tx > :last-child { margin-bottom: 0; }
+.tx strong, .tx b { font-weight: 700; }
+.tx h1, .tx h2, .tx h3 { font-family: inherit; font-weight: 700; line-height: 1.22; text-align: left; color: inherit; break-after: avoid; }
+.tx h1 { margin-bottom: 0.55em; font-size: 1.9em; }
+.tx h2 { margin-top: 1.1em; font-size: 1.35em; }
+.tx h3 { margin-top: 0.9em; font-size: 1.1em; }
+.tx > :first-child { margin-top: 0; }
+.tx ul, .tx ol { padding-left: 1.7em; }
+.tx ul { list-style: disc; }
+.tx ul ul { list-style: circle; }
+.tx ol { list-style: decimal; }
+.tx ol ol { list-style: lower-alpha; }
+.tx p > :is(ul, ol, blockquote) { margin: 0 0 0.62em; }
+.tx li { margin: 0 0 0.25em; }
+.tx li > ul, .tx li > ol { margin: 0.25em 0 0; }
+.tx blockquote { padding-left: 1em; border-left: 0.6mm solid #999; font-style: italic; }
+.tx hr { height: 0; border: 0; border-top: 0.25mm solid #888; margin: 1.1em 0; }
+.tx a { color: #1b3a93; text-decoration: underline; }
+/* Vide, la feuille dit où écrire. */
+.tx--vide::before { content: attr(data-aide); position: absolute; color: #6b6b6b; pointer-events: none; }
+/* Un saut de page : à l'écran, le blanc qui reste jusqu'à la page suivante. */
+.tx .saut { position: relative; margin: 0; min-height: 4mm; cursor: default; user-select: none; }
+.brk { position: absolute; left: 0; right: 0; border-top: 1px dashed rgba(156, 43, 43, 0.55); pointer-events: none; }
+.brk b { position: absolute; right: 2mm; top: 1mm; padding: 0 2px; background: #fff; color: #9c2b2b; font: 500 8pt/1 system-ui, sans-serif; }
+
+@media print {
+  html, body { height: auto !important; margin: 0 !important; background: #fff !important; }
+  .at-barre, .tx-outils, .at-alerte, .et-message, .brk, dialog { display: none !important; }
+  .tx-poste, .at-scene { display: block !important; height: auto !important; max-height: none !important; padding: 0 !important; overflow: visible !important; border: 0 !important; background: none !important; }
+  .scaler-box { width: auto !important; height: auto !important; margin: 0 !important; }
+  .scaler { position: static !important; transform: none !important; }
+  .sheet { width: auto !important; min-height: 0 !important; box-shadow: none !important; }
+  .tx p, .tx li { orphans: 2; widows: 2; }
+  .tx .saut { height: 0 !important; min-height: 0; break-after: page; }
+  .tx--vide::before { content: none; }
+}

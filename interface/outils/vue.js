@@ -30,8 +30,9 @@ export async function monter(vue) {
   rendre()
   brancher(zone, (id) => docs.find((d) => d.id === id))
   boutons(zone, {
+    'nouveau-texte': () => nouveau('textes'),
     'nouveau-courrier': () => nouveau('courriers'),
-    'nouveau-cv': tenter(nouveauCV),
+    'nouveau-cv': tenter(() => nouveauCV()),
     'nouveau-pdf': () => nouveau('pdf'),
     coffre: tenter(() => appeler('coffre.ouvrir')),
     'verrouiller-coffre': tenter(() => appeler('coffre.verrouiller')),

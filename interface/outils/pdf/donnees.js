@@ -29,7 +29,7 @@ export function normaliser(d) {
     return { id, s: p.s, n: Math.trunc(p.n), tour: quart(p.tour) }
   })
   S.champs = Object.fromEntries(Object.entries(objet(champs)).filter(([s]) => connues.has(s)))
-  S.poses = poses.filter((p) => vus.has(p?.page) && (p.type === 'texte' || p.type === 'signature')).map(normPose)
+  S.poses = poses.filter((p) => vus.has(p?.page) && (p.type === 'texte' || p.type === 'signature')).map(normPose).filter((p) => p.type === 'texte' || p.dessin)
   const f = objet(filigrane)
   S.filigrane = { texte: texte(f.texte, 200), fondre: f.fondre !== false, pages: Array.isArray(f.pages) ? f.pages.filter((id) => vus.has(id)) : null }
   S.figer = figer !== false
@@ -37,10 +37,36 @@ export function normaliser(d) {
   return S
 }
 
+/**
+ * Ce que l'atelier du coffre demande de dessiner à la fenêtre qui l'entoure. Il a pu être trompé par un document piégé : il n'en
+ * passe que des nombres bornés, des textes, un tracé ou une image PNG. { pages, poses, filigrane, mesures, reponses }
+ */
+export function couchesPropres({ pages = [], poses = [], filigrane, mesures = [], reponses = [] }) {
+  const n = Math.min(pages.length, mesures.length, 3000), liste = pages.slice(0, n).map((p) => ({ id: texte(p?.id, 40) })), la = new Set(liste.map((p) => p.id)), f = objet(filigrane)
+  return {
+    S: {
+      pages: liste, poses: poses.slice(0, 20000).filter((p) => la.has(p?.page) && (p.type === 'texte' || p.type === 'signature')).map(normPose).filter((p) => p.type === 'texte' || p.dessin),
+      filigrane: { texte: texte(f.texte, 200), pages: Array.isArray(f.pages) ? f.pages.map((x) => texte(x, 40)) : null },
+    },
+    mesures: mesures.slice(0, n).map((m) => ({ l: nombre(m?.l, 595, 1, 20000), h: nombre(m?.h, 842, 1, 20000), vue: Array.from({ length: 6 }, (_, i) => nombre(m?.vue?.[i], 0)) })),
+    reponses: reponses.slice(0, 20000).filter((r) => r?.page >= 0 && r.page < n).map((r) => ({
+      page: Math.trunc(r.page), rect: Array.from({ length: 4 }, (_, i) => nombre(r.rect?.[i], 0)), texte: texte(r.texte), taille: nombre(r.taille, 0, 0, 300), encre: Array.from({ length: 3 }, (_, i) => Math.round(nombre(r.encre?.[i], 0, 0, 255))),
+      align: Math.trunc(nombre(r.align, 0, 0, 2)), multi: !!r.multi, cases: Math.trunc(nombre(r.cases, 0, 0, 500)), croix: !!r.croix, angle: quart(r.angle),
+    })),
+  }
+}
+/** Un dessin de signature : un tracé (« M1 2L3 4 ») ou l'image d'une photo, avec sa taille. Rien d'autre ; sinon, null. */
+export function dessinPropre(d) {
+  const l = nombre(d?.l, 0, 0, 20000), h = nombre(d?.h, 0, 0, 20000)
+  if (!l || !h) return null
+  if (typeof d.trait === 'string' && /^[MLQCZ\d\s.,-]+$/i.test(d.trait)) return { trait: d.trait, l, h, e: nombre(d.e, 2.4, 0.1, 40) }
+  return typeof d.src === 'string' && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(d.src) ? { src: d.src, l, h } : null
+}
+
 function normPose(p) {
   const commun = { id: p.id || idNeuf(), page: p.page, type: p.type, x: nombre(p.x, 40), y: nombre(p.y, 40), angle: quart(p.angle), encre: ENCRES[p.encre] ? p.encre : 'noire' }
   if (p.type === 'texte') return { ...commun, texte: texte(p.texte, 4000), taille: nombre(p.taille, 11, 4, 96), ecart: nombre(p.ecart, 0, -2, 40), police: POLICES[p.police] ? p.police : 'sans', gras: !!p.gras }
-  return { ...commun, largeur: nombre(p.largeur, 140, 10, 1200), dessin: objet(p.dessin) }
+  return { ...commun, largeur: nombre(p.largeur, 140, 10, 1200), dessin: dessinPropre(p.dessin) }
 }
 
 export const vide = (S) => !S.pages.length
@@ -105,20 +131,27 @@ export function extraire(S, ids, nom) {
   return Object.assign(E, { nom })
 }
 
-/** Le même fichier, dans une version plus récente : ses pages prennent la place des anciennes, une à une. */
+/**
+ * Le même fichier, dans une version plus récente : ses pages prennent la place des anciennes, une à une. S'il en a moins, ce qui était
+ * posé sur celles qui s'en vont (une signature) passe sur la dernière : rien ne se perd sans qu'on l'ait dit.
+ * @returns {number}  combien de poses ont ainsi changé de page
+ */
 export function remplacerSource(S, id, neuve) {
   const i = S.sources.findIndex((s) => s.id === id)
   const avant = S.pages.filter((p) => p.s === id)
-  const trop = avant.filter((p) => p.n >= neuve.pages).map((p) => p.id)
   const entiere = new Set(avant.map((p) => p.n)).size === S.sources[i].pages
   // Un nouvel identifiant : l'ancien fichier reste reconnaissable, « Annuler » le retrouve.
   S.sources[i] = neuve
   for (const p of avant) p.s = neuve.id
   delete S.champs[id] // d'autres champs, d'autres réponses
-  const derniere = S.pages.findLastIndex((p) => p.s === neuve.id)
+  // Aucune de ses pages n'existe plus ? La dernière du nouveau prend la place de la première.
+  if (avant.every((p) => p.n >= neuve.pages)) avant[0].n = neuve.pages - 1
+  const trop = avant.filter((p) => p.n >= neuve.pages).map((p) => p.id), derniere = avant.filter((p) => p.n < neuve.pages).sort((a, b) => b.n - a.n)[0], passent = S.poses.filter((p) => trop.includes(p.page))
+  for (const p of passent) p.page = derniere.id
   // Des pages de plus se rangent à la suite, si le fichier était là en entier.
-  if (entiere) for (let n = Math.max(...avant.map((p) => p.n)) + 1, j = derniere + 1; n < neuve.pages; n++, j++) S.pages.splice(j, 0, { id: idNeuf(), s: neuve.id, n, tour: 0 })
+  if (entiere) for (let n = Math.max(...avant.map((p) => p.n)) + 1, j = S.pages.findLastIndex((p) => p.s === neuve.id) + 1; n < neuve.pages; n++, j++) S.pages.splice(j, 0, { id: idNeuf(), s: neuve.id, n, tour: 0 })
   retirer(S, trop)
+  return passent.length
 }
 
 /**

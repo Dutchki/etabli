@@ -1,0 +1,22 @@
+/* Ce qui est posé sur une page (poses.js), à l'écran comme à l'impression. La fenêtre du coffre s'en sert aussi, le temps d'imprimer. */
+/* ---------- ce qui est posé dessus ---------- */
+.pd-pose { position: absolute; transform-origin: 0 0; text-rendering: geometricPrecision; white-space: pre; font-kerning: normal; }
+.pd-pose :is(svg, img) { display: block; width: 100%; height: 100%; }
+.pd-filigrane { position: absolute; overflow: hidden; rotate: -32deg; color: var(--asalas-encre); font-family: Arial, 'Liberation Sans', sans-serif; font-weight: 700; opacity: 0.2; white-space: pre; pointer-events: none; }
+.pd-filigrane p { margin: 0; overflow: hidden; }
+
+/* Une réponse de formulaire, écrite par Établi dans le PDF. */
+.pd-reponse { position: absolute; display: grid; align-content: center; padding: 0 calc(2px * var(--k)); font-family: Arial, 'Liberation Sans', sans-serif; line-height: 1.2; white-space: pre; }
+.pd-reponse--lignes { align-content: start; padding-top: calc(1px * var(--k)); white-space: pre-wrap; overflow-wrap: anywhere; }
+.pd-reponse b { position: absolute; top: 0; bottom: 0; display: grid; place-content: center; font-weight: 400; }
+
+/* ---------- à l'impression : seulement ce qui est posé sur les pages ---------- */
+#couches { display: none; }
+@media print {
+  html, body { display: block; height: auto; overflow: visible; background: none; }
+  body > *:not(#couches) { display: none !important; }
+  #couches { display: block; print-color-adjust: exact; }
+  /* `contain` : une couche est d'un seul tenant. Sans lui, les lignes en biais du filigrane se décalent au bord de la page. */
+  .pd-couche { position: relative; contain: strict; break-after: page; break-inside: avoid; }
+  .pd-couche:last-child { break-after: auto; }
+}

@@ -34,9 +34,24 @@ export const DEFAUTS = {
 export const HABITUDES = ['lieu', 'sig_space', 'sig_label', 'font', 'justif', 'alinea', 'typo', 'guides', 'datepos', 'envoi', 'win_x', 'win_y', 'dst_attn_first']
 export const DESTINATAIRE = ['dst_org', 'dst_service', 'dst_attn', 'dst_adresse', 'dst_cp', 'dst_ville']
 
+// Un courrier peut venir d'un fichier reçu, ou du connecteur, et ces réglages entrent tels quels dans la feuille : chacun est donc ce
+// qu'il doit être, un nombre entre deux bornes, un mot d'une liste, un nom de police. Plus larges que les curseurs : un ancien courrier garde les siens.
+const BORNES = { win_x: [60, 160], win_y: [20, 120], sig_space: [0, 120], fs: [5, 30], lh: [0.8, 4], dx: [0, 90], mt: [0, 120], mb: [0, 120], mx: [0, 80] }
+const MOTS = { envoi: ['fenetre', 'classique', 'pdf'], datepos: ['sous', 'sur', 'gauche'], kind: ['courrier', 'candidature'] }
+const POLICE = /^[\p{L}\d ,'"-]{1,200}$/u
+const nombre = (v, [min, max], defaut) => { const n = parseFloat(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : defaut }
+const formule = (v, liste) => (v === 'custom' ? v : liste[+v] === undefined ? 0 : +v)
+
 export function normaliser(d) {
-  const S = { ...DEFAUTS, ...(d ?? {}) }
-  if (!Array.isArray(S.pj)) S.pj = []
+  const S = { ...DEFAUTS, ...(d && typeof d === 'object' ? d : {}) }
+  for (const [k, v] of Object.entries(DEFAUTS)) {
+    if (BORNES[k]) S[k] = nombre(S[k], BORNES[k], v)
+    else if (MOTS[k]) S[k] = MOTS[k].includes(S[k]) ? S[k] : v
+    else if (typeof v === 'boolean') S[k] = !!S[k]
+    else if (typeof v === 'string') S[k] = ['string', 'number'].includes(typeof S[k]) ? String(S[k]) : v
+  }
+  if (!POLICE.test(S.font)) S.font = DEFAUTS.font
+  Object.assign(S, { appel_idx: formule(S.appel_idx, APPELS), pol_idx: formule(S.pol_idx, POLITESSES), pj: Array.isArray(S.pj) ? S.pj.map((x) => (typeof x === 'string' ? x : '')) : [] })
   return S
 }
 
@@ -56,9 +71,7 @@ export const adresseDepasse = (S, n) => S.envoi === 'fenetre' && S.win_y + n * M
 
 /** Un courrier neuf : les habitudes du dernier, l'expéditeur de la fiche, la date du jour ; le destinataire, depuis une candidature. */
 export function nouveauCourrier({ fiche, dernier = null, candidature = null, date }) {
-  const S = normaliser()
-  for (const k of HABITUDES) if (dernier?.[k] !== undefined) S[k] = dernier[k]
-  Object.assign(S, depuisFiche(fiche), { date })
+  const S = normaliser({ ...Object.fromEntries(HABITUDES.filter((k) => dernier?.[k] !== undefined).map((k) => [k, dernier[k]])), ...depuisFiche(fiche), date })
   if (!S.lieu) S.lieu = fiche.ville
   return candidature ? pourCandidature(S, candidature) : S
 }
@@ -163,6 +176,13 @@ export function rendre(S) {
   if (S.sig_nom) signature.push(E(S.sig_nom))
   if (signature.length) H.push(`<div class="sign" style="${fenetre ? `margin-left:${gauche}` : droite}">${signature.join('')}</div>`)
   return { html: H.join(''), lignesAdresse: d.length }
+}
+
+/** Les marges et le texte de la feuille, pour qui la dessine : l'atelier, et l'aperçu dans la liste des documents. */
+export const styleFeuille = (S) => ({ padding: `${S.mt}mm ${S.mx}mm ${S.mb}mm ${S.mx}mm`, fontFamily: S.font, fontSize: `${S.fs}pt`, lineHeight: S.lh })
+export function feuilleDe(S) {
+  const s = styleFeuille(S)
+  return `<div class="sheet" style="${proteger(`padding:${s.padding};font-family:${s.fontFamily};font-size:${s.fontSize};line-height:${s.lineHeight}`)}"><div class="ltr">${rendre(S).html}</div></div>`
 }
 
 /** Les marges haute et basse sont celles de la page imprimée ; les marges latérales, celles de la feuille :

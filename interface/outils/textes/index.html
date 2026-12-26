@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Texte</title>
+<script src="../../commun/theme.js"></script>
+<link rel="stylesheet" href="../../asalas/css/asalas.css">
+<link rel="stylesheet" href="../../commun/etabli.css">
+<link rel="stylesheet" href="../../commun/atelier.css">
+<link rel="stylesheet" href="../../polices/polices.css">
+<link rel="stylesheet" href="feuille.css">
+<link rel="stylesheet" href="texte.css">
+<style id="impression"></style>
+<script type="module" src="texte.js"></script>
+</head>
+<body>
+<header class="at-barre">
+  <button class="at-marque" type="button" data-faire="accueil" title="Revenir à l’accueil d’Établi"><span class="as-logotype as-logotype--petit">Établi<span class="as-point">.</span></span></button>
+  <div class="at-nom"><h1 class="as-masque" id="titre">Texte</h1><input class="tx-nom" id="nom" aria-label="Nom de ce texte" maxlength="200" autocomplete="off" spellcheck="false"><p id="etat" role="status"></p></div>
+  <div class="et-actions">
+    <details class="et-menu"><summary class="et-lien">Plus</summary><div class="et-menu__volet">
+      <button type="button" data-faire="dupliquer">Dupliquer</button>
+      <button type="button" data-faire="copier">Copier le texte<small>Sans la mise en forme, pour un e-mail ou un formulaire</small></button><hr>
+      <button type="button" data-faire="versions">Versions gardées</button>
+      <button type="button" data-faire="montrer">Montrer le fichier</button>
+    </div></details>
+    <button class="as-bouton" type="button" data-faire="pdf">Enregistrer en PDF</button>
+  </div>
+</header>
+
+<div class="tx-poste">
+  <div class="tx-outils" id="outils" role="toolbar" aria-label="Mise en forme">
+    <label class="as-masque" for="genre">Style du paragraphe</label>
+    <select class="as-champ__saisie" id="genre"><option value="p">Texte</option><option value="h1">Titre</option><option value="h2">Sous-titre</option><option value="h3">Petit titre</option><option value="blockquote">Citation</option></select>
+    <span class="tx-groupe" role="group" aria-label="Caractères"><button type="button" data-ordre="bold" title="Ctrl B"><b>Gras</b></button><button type="button" data-ordre="italic" title="Ctrl I"><i>Italique</i></button><button type="button" data-ordre="underline" title="Ctrl U"><u>Souligné</u></button></span>
+    <span class="tx-groupe" role="group" aria-label="Listes"><button type="button" data-ordre="insertUnorderedList">• Liste</button><button type="button" data-ordre="insertOrderedList">1. Liste</button></span>
+    <span class="tx-groupe" role="group" aria-label="Alignement"><button type="button" data-ordre="justifyLeft">Gauche</button><button type="button" data-ordre="justifyCenter">Centre</button><button type="button" data-ordre="justifyRight">Droite</button></span>
+    <span class="tx-groupe"><button type="button" data-faire="lien">Lien</button><button type="button" data-faire="date">Date</button><button type="button" data-faire="trait">Filet</button><button type="button" data-faire="saut">Saut de page</button></span>
+    <details class="et-menu tx-page"><summary class="et-lien">Mise en page</summary><div class="et-menu__volet"><form class="et-grille" id="page" autocomplete="off">
+      <label class="as-champ"><span class="as-champ__libelle">Police</span><select class="as-champ__saisie" data-k="police" id="police"></select></label>
+      <label class="at-curseur et-3"><span>Taille du texte</span><input type="range" data-k="fs" min="9" max="16" step="0.5"><output></output></label>
+      <label class="at-curseur et-3"><span>Interligne</span><input type="range" data-k="lh" min="1" max="2" step="0.05"><output></output></label>
+      <label class="at-curseur et-2"><span>Marge haute</span><input type="range" data-k="mt" min="10" max="50" step="1"><output></output></label>
+      <label class="at-curseur et-2"><span>Marge basse</span><input type="range" data-k="mb" min="10" max="50" step="1"><output></output></label>
+      <label class="at-curseur et-2"><span>Sur les côtés</span><input type="range" data-k="mx" min="10" max="50" step="1"><output></output></label>
+      <label class="as-case" style="font-size:14px"><input type="checkbox" data-k="justif">Texte justifié</label>
+      <label class="as-case" style="font-size:14px"><input type="checkbox" data-k="numeros">Numéroter les pages, s’il y en a plusieurs</label>
+    </form></div></details>
+    <span class="at-zoom"><span id="mots"></span><button type="button" data-faire="reduire" aria-label="Réduire">−</button><span id="zoom">100 %</span><button type="button" data-faire="agrandir" aria-label="Agrandir">+</button></span>
+  </div>
+  <div class="at-scene" id="scene"><div class="scaler-box" id="boite"><div class="scaler" id="echelle"><div class="sheet" id="sheet" data-theme="jour"><div class="tx" id="tx" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Le texte" spellcheck="true"></div></div></div></div></div>
+</div>
+</body>
+</html>

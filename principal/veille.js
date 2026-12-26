@@ -25,6 +25,7 @@ export async function veiller({ dossier, bibliotheque, candidatures }, prevenir,
     bibliotheque.dehors = false
     prevenir('documents')
   }
+  await surveiller('Textes', documents)
   await surveiller('Courriers', documents)
   await surveiller('CV', documents)
   await surveiller('PDF', documents)

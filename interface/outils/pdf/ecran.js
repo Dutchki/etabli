@@ -1,35 +1,48 @@
-// L'atelier PDF : réunir, mettre dans l'ordre, remplir, signer, alléger.
+// L'atelier PDF : réunir, mettre dans l'ordre, remplir, signer, alléger. Le même écran sert dans une fenêtre d'Établi, et dans celle
+// du coffre (`auCoffre`) : là, ce qu'il lit et ce qu'il écrit ne va qu'au coffre (coffre.js).
 
 import { appeler, sur, taille } from '../../commun/api.js'
 import { Atelier } from '../../commun/atelier.js'
-import { confirmer, message, saisir, tenter } from '../../commun/dialogue.js'
+import { confirmer, message, prevenir, renoncable, saisir, tenter } from '../../commun/dialogue.js'
 import { $, $$, attendre, boutons, html, pluriel, poser } from '../../commun/html.js'
-import { versions } from '../../documents/actions.js'
-import { choisir as choisirDansEtabli } from './choisir.js'
+import { valeursDe } from '../../commun/valeurs.js'
+import { AtelierCoffre } from './coffre.js'
 import { ENCRES, LIMITES, ajouterSource, extraire, idNeuf, normaliser, partout, quart, remplacerSource, retirer, tourner, vide } from './donnees.js'
 import { enOctets, fabriquer } from './fabrique.js'
 import { Feuilles } from './feuilles.js'
 import { grille, poses } from './gestes.js'
-import { ouvrir, preparer, remettre, reponses, travailler } from './moteur.js'
+import { mesure, ouvrir, preparer, remettre, reponses, travailler } from './moteur.js'
 import { resume, sansExtension } from './resume.js'
 import { demanderSignature } from './signature.js'
 
-const demande = Object.fromEntries(new URLSearchParams(location.search))
+const auCoffre = !!window.etabli.depart.coffre
+const demande = auCoffre ? {} : Object.fromEntries(new URLSearchParams(location.search))
 let S = normaliser()
 let candidature = null // la fiche liée : { id, org }
 let signature = null // celle de la fiche, ou celle de cette fois
+let fiche = {}, contact = null // de quoi remplir : { titre, valeurs }
 const fichiers = new Map() // source → { octets, doc } ; ce qui a servi une fois reste là, pour « Annuler »
 const choisies = new Set()
 let outil = null
 let enCours = false
+let original = '' // le nom du fichier de l'ordinateur d'où il vient, s'il peut le remplacer
+let surA4 = true // sa première page tient sur une feuille A4 : elle s'imprime à sa taille
 
 const etat = $('#etat')
 const dire = (t) => { etat.textContent = [candidature && `Candidature : ${candidature.org}`, t].filter(Boolean).join(' · ') }
-const atelier = new Atelier('pdf', () => ({ ...resume(S), donnees: S, candidature: candidature?.id ?? '' }), {
-  id: demande.id ?? null,
+const atelier = new (auCoffre ? AtelierCoffre : Atelier)('pdf', () => ({ ...resume(S), donnees: S, candidature: candidature?.id ?? '', depuis: demande.depuis }), {
+  id: demande.id ?? null, dossier: demande.dossier,
   surEtat: (t) => { if (!enCours) dire(t) },
   avant: garder,
   recevoir: (d) => { S = normaliser(d); ouvrirSources().then(tout) },
+  sorties: {
+    quoi: 'Ce travail', faits: assembler, nom: () => resume(S).nomFichier, renommer: (nom) => { S.nom = nom; remplir(); resumer(); atelier.touche() },
+    reelle: () => surA4, pages: () => S.pages.length, original: () => original,
+    suite: () => (candidature ? [['Noter l’envoi', tenter(async () => {
+      const c = await appeler('candidatures.noterEnvoi', candidature.id, `Dossier envoyé (${resume(S).nomFichier}.pdf)`)
+      message(`Envoi noté dans la candidature ${c.org}`)
+    })]] : []),
+  },
 })
 
 let rangees = new Set() // les sources du dernier enregistrement
@@ -77,7 +90,8 @@ function resumer() {
   $('#r-filigrane').textContent = S.filigrane.texte.trim() || 'aucun'
   $('#r-taille').textContent = (LIMITES.find(([v]) => v === S.limite)?.[1] ?? '').toLowerCase()
   $('#b-pdf').disabled = !n || enCours
-  for (const b of $$('.pd-outils button')) b.disabled = !n
+  for (const b of $$('.pd-outils > button')) b.disabled = !n
+  $('#remplir').inert = !n
   choix()
   avis()
 }
@@ -172,10 +186,10 @@ async function apporter(liste, avant = null, { souvenir = true } = {}) {
     for (const [i, f] of liste.entries()) {
       occuper(liste.length > 1 ? `Lecture de ${f.nom} (${i + 1} sur ${liste.length})…` : `Lecture de ${f.nom}…`)
       try {
-        const r = await preparer(f, {
-          dire: occuper,
-          motDePasse: (essai) => saisir({ titre: 'Ce PDF est protégé', libelle: `Mot de passe de « ${f.nom} »`, aide: `${essai ? 'Ce n’est pas le bon. ' : ''}Il s’ouvre ici, sur cet ordinateur. La copie gardée par Établi n’aura plus de mot de passe.`, oui: 'Ouvrir', secret: true }),
-        })
+        const r = await renoncable((abandon) => preparer(f, {
+          abandon, dire: occuper,
+          motDePasse: (essai) => saisir({ titre: 'Ce PDF est protégé', libelle: `Mot de passe de « ${f.nom} »`, aide: `${essai ? 'Ce n’est pas le bon. ' : ''}Il s’ouvre ici, sur cet ordinateur. La copie gardée ${auCoffre ? 'dans le coffre' : 'par Établi'} n’aura plus de mot de passe.`, oui: 'Ouvrir', secret: true }),
+        }), { titre: 'Ce fichier est long à lire', texte: `« ${f.nom} » se lit encore. Il est peut-être très lourd, ou abîmé.` })
         if (!r) continue
         fichiers.set(r.source.id, { octets: r.octets, doc: r.doc })
         neuves.push(...ajouterSource(S, r.source, avant))
@@ -186,7 +200,7 @@ async function apporter(liste, avant = null, { souvenir = true } = {}) {
   if (neuves.length && !S.nom.trim()) S.nom = resume(S).titre
   if (neuves.length) { if (souvenir) { pile.push(depart); futur.length = 0; change() } else await tout() }
   dire('')
-  if (rates.length) message(rates.length > 1 ? `${rates[0]} (et ${rates.length - 1} de plus)` : rates[0])
+  if (rates.length) prevenir({ titre: rates.length > 1 ? 'Des fichiers n’ont pas pu être ajoutés' : 'Ce fichier n’a pas pu être ajouté', texte: rates })
   return neuves
 }
 const deFichiers = (l) => Promise.all([...l].map(async (f) => ({ nom: f.name, type: f.type, octets: new Uint8Array(await f.arrayBuffer()) })))
@@ -200,10 +214,18 @@ function choisirFichiers() {
   c.click()
 }
 const prendre = tenter(async () => {
-  const l = await choisirDansEtabli({ moi: atelier.id ?? '', candidature, dernierCv: await dernierCv() })
+  const { choisir } = await import('./choisir.js'), l = await choisir({ moi: atelier.id ?? '', candidature, dernierCv: await dernierCv() })
   if (l === null) return choisirFichiers()
   if (!l.length) return
   await apporter(await Promise.all(l.map((x) => appeler('pdf.prendre', { quoi: x.quoi, id: x.id, candidature: x.candidature }))))
+})
+/** Dans la fenêtre du coffre, c'est elle qui montre ce qu'on peut prendre, dans le coffre ou dans Établi : l'atelier ne reçoit que ce qui est choisi. */
+const prendreDe = (ou) => tenter(async () => { const l = await appeler('coffre.choisir', ou); if (l.length) await apporter(l) })
+/** Les papiers du coffre n'en sortent pas : c'est ce PDF qui y va, avec ses pages et tout ce qui est posé dessus. */
+const continuerAuCoffre = tenter(async () => {
+  if (!await appeler('documents.coffre')) throw new Error('Il n’y a pas encore de coffre. Créez-le depuis l’accueil.')
+  await appeler('documents.atelierCoffre', { nom: S.nom, donnees: S, fichiers: S.sources.filter((s) => fichiers.get(s.id)?.octets).map((s) => ({ id: s.id, nom: s.nom, octets: fichiers.get(s.id).octets })) })
+  message(S.pages.length ? 'Le coffre s’ouvre : dites-y si ce PDF s’y continue.' : 'Le coffre s’ouvre : choisissez-y ce qu’il faut ajouter.')
 })
 /** Le CV du dernier dossier fait pour une candidature : sans doute celui qu'on veut encore. */
 async function dernierCv() {
@@ -217,21 +239,26 @@ async function dernierCv() {
 }
 
 /** Un courrier ou un CV refait depuis : le PDF pris ici n'est plus le dernier. */
-const comparer = tenter(async () => {
+const comparer = async () => {
+  if (auCoffre) return
   const docs = new Map((await appeler('documents.lister')).map((d) => [d.id, d]))
   plusRecents.clear()
   for (const s of S.sources) { const d = docs.get(s.de?.document); if (d?.pdf && d.pdf.date > s.de.date) plusRecents.set(s.id, { titre: d.titre }) }
   avis()
-})
-sur('documents', comparer)
+}
+sur('documents', tenter(comparer))
+/** Revenu du courrier par « Signer ou compléter » : ses pages sont celles d'aujourd'hui, et ce qui est posé dessus reste. */
+const reprendre = tenter(async () => { await comparer(); for (const id of [...plusRecents.keys()]) await mettreAJour(id) })
+sur('reprendre', reprendre)
 
 async function mettreAJour(id) {
   const s = S.sources.find((x) => x.id === id), { titre } = plusRecents.get(id), f = await appeler('pdf.prendre', { quoi: 'document', id: s.de.document })
   const r = await preparer(f)
   fichiers.set(r.source.id, { octets: r.octets, doc: r.doc })
   plusRecents.delete(id)
-  faire(() => remplacerSource(S, id, r.source))
-  message(`« ${titre} » est à jour`, ['Annuler', annuler])
+  let passees = 0
+  faire(() => { passees = remplacerSource(S, id, r.source) })
+  message(`« ${titre} » est à jour${passees ? `, avec moins de pages. Ce que vous aviez posé sur celles qui n’y sont plus est sur la dernière : vérifiez-en la place.` : '. Ce que vous aviez posé dessus est resté.'}`, ['Annuler', annuler])
 }
 
 // ---------- les pages ----------
@@ -258,7 +285,9 @@ const extrairePages = enregistre(async () => {
   const ids = S.pages.filter((p) => choisies.has(p.id)).map((p) => p.id)
   const nom = await saisir({ titre: 'Un autre PDF, avec ces pages', libelle: 'Nom du nouveau PDF', valeur: `${resume(S).titre}, ${ids.length > 1 ? `${ids.length} pages` : `page ${S.pages.findIndex((p) => p.id === ids[0]) + 1}`}`, oui: 'Extraire' })
   if (!nom) return
-  const E = extraire(S, ids, nom), { id } = await appeler('pdf.creer', { ...resume(E), donnees: E })
+  const E = extraire(S, ids, nom)
+  if (auCoffre) return appeler('coffre.extraire', { nom, donnees: E })
+  const { id } = await appeler('pdf.creer', { ...resume(E), donnees: E })
   await appeler('documents.ouvrir', 'pdf', { id })
 })
 
@@ -279,12 +308,15 @@ const mettreSurUneFeuille = tenter(async () => {
 })
 
 // ---------- écrire, cocher, dater, signer ----------
+let aPoser = '' // une valeur de la fiche ou d'un contact, à écrire au prochain clic
 const ASTUCES = { texte: 'Cliquez à l’endroit où écrire.', croix: 'Cliquez dans chaque case à cocher.', date: 'Cliquez à l’endroit où mettre la date.', signature: 'Cliquez à l’endroit où signer.' }
-function prendreOutil(o) {
+function prendreOutil(o, texte = '') {
   outil = o
+  aPoser = texte
   $('#scene').classList.toggle('pd-scene--pose', !!o)
+  $('#scene').classList.toggle('pd-scene--valeur', !!texte)
   $('#astuce').hidden = !o
-  if (o) $('#astuce-texte').textContent = ASTUCES[o]
+  if (o) $('#astuce-texte').textContent = texte ? `Cliquez dans une case, ou à l’endroit où écrire « ${texte} ».` : ASTUCES[o]
   for (const b of $$('[data-outil]')) b.setAttribute('aria-pressed', String(b.dataset.outil === o))
 }
 const deux = (n) => String(n).padStart(2, '0')
@@ -299,12 +331,12 @@ function placer(o, page, { x, y }) {
   let p
   if (o === 'signature') { const l = largeurSignature, h = (l * signature.h) / signature.l; p = { ...commun, type: 'signature', ...decale(-l / 2, -h / 2), largeur: l, encre: 'noire', dessin: signature } }
   else if (o === 'croix') p = { ...commun, type: 'texte', texte: '×', ...dernierTexte, taille: 18, gras: false, ecart: 0, ...decale(-5.3, -11) }
-  else p = { ...commun, type: 'texte', texte: o === 'date' ? aujourdhui() : '', ...dernierTexte, ...(o === 'date' ? { ecart: 0 } : {}), ...decale(0, -dernierTexte.taille * 0.6) }
+  else p = { ...commun, type: 'texte', texte: o === 'date' ? aujourdhui() : aPoser, ...dernierTexte, ...(o === 'date' ? { ecart: 0 } : {}), ...decale(0, -dernierTexte.taille * 0.6) }
   if (p.type === 'texte' && !p.texte) { memoriser(); S.poses.push(p) } else faire(() => { S.poses.push(p) })
   feuilles.prise = o === 'croix' ? null : p.id
   feuilles.poserPage(page.id)
   if (o !== 'croix') prendreOutil(null)
-  if (o === 'texte') stylo.ecrire(p.id)
+  if (o === 'texte' && !p.texte) stylo.ecrire(p.id)
   else if (o !== 'croix') $(`.pd-page [data-pose="${p.id}"]`)?.focus({ preventScroll: true })
   reglages()
 }
@@ -366,7 +398,7 @@ const borner = (v, a, b) => Math.min(b, Math.max(a, v))
 
 const signer = tenter(async (nouvelle = false) => {
   if (signature && !nouvelle) return prendreOutil('signature')
-  const r = await demanderSignature(signature)
+  const r = await demanderSignature(signature, { ou: auCoffre ? 'coffre' : 'atelier' })
   if (!r) return
   signature = r.signature
   if (signature) prendreOutil('signature') // tout de suite : un clic sur la page ne doit pas se perdre pendant que la fiche s'écrit
@@ -374,28 +406,60 @@ const signer = tenter(async (nouvelle = false) => {
   if (!signature) message('Votre signature n’est plus dans votre fiche')
 })
 
+// ---------- remplir avec sa fiche, ou un contact du carnet ----------
+function valeurs() {
+  const groupe = (titre, l) => html`<p class="pd-valeurs__titre">${titre}</p>${l.map(([nom, v]) => html`<button type="button" data-faire="valeur" data-valeur="${v}">${v}<small>${nom}</small></button>`)}`
+  const siennes = valeursDe(fiche)
+  poser($('#valeurs'), html`${contact && groupe(contact.titre, contact.valeurs)}${siennes.length ? groupe('Votre fiche', siennes) : html`<p class="pd-valeurs__titre">Votre fiche est vide : remplissez-la dans les réglages.</p>`}<hr><button type="button" data-faire="contact">${contact ? 'Un autre contact' : 'Prendre un contact'}<small>Dans votre carnet d’adresses</small></button>`)
+}
+const CASE = '.annotationLayer :is(input:not([type=checkbox], [type=radio]), textarea):not([readonly], [disabled])'
+function remplirCase(c, v) {
+  c.focus()
+  c.value = c.maxLength > 0 ? v.slice(0, c.maxLength) : v
+  for (const quoi of ['input', 'change']) c.dispatchEvent(new Event(quoi, { bubbles: true }))
+}
+/** Dans la case du formulaire où l'on est, si elle est vide ; sinon, là où l'on cliquera : une réponse déjà écrite ne s'efface pas toute seule. */
+function remplirAvec(v) {
+  const c = document.activeElement
+  if (c?.isContentEditable) document.execCommand('insertText', false, v)
+  else if (c?.matches?.(CASE) && !c.value) remplirCase(c, v)
+  else prendreOutil('texte', v)
+}
+// Une valeur tenue, et un clic dans une case : elle la remplit, au lieu de se poser par-dessus.
+$('#feuilles').addEventListener('pointerdown', (e) => {
+  const c = aPoser && !e.button && e.target.closest?.(CASE)
+  if (!c) return
+  e.preventDefault()
+  e.stopPropagation()
+  remplirCase(c, aPoser)
+  prendreOutil(null)
+}, true)
+const recevoirContact = (c) => { if (!c) return; contact = c; valeurs(); $('#remplir').open = true }
+sur('contact', recevoirContact)
+// Choisir une valeur ne fait pas quitter la case où l'on écrit.
+$('#remplir').addEventListener('pointerdown', (e) => e.preventDefault())
+
 // ---------- le PDF ----------
-const pdf = tenter(async () => {
-  if (vide(S) || enCours) return
+/** Le fichier, tel qu'il partira. Rend null si on renonce, ou s'il n'y a rien à faire. */
+async function assembler() {
+  if (vide(S) || enCours) return null
   document.activeElement?.blur?.()
-  if (S.sources.some((s) => !fichiers.get(s.id)?.octets)) return message('Un fichier de ce PDF manque : retirez ses pages, ou remettez-le dans le dossier.')
+  if (S.sources.some((s) => !fichiers.get(s.id)?.octets)) { message('Un fichier de ce PDF manque : retirez ses pages, ou remettez-le dans le dossier.'); return null }
   occuper('Préparation…')
   let r
-  try { r = await fabriquer(S, fichiers, { dire: occuper }) } finally { occuper('') }
+  try {
+    const [p] = S.pages, { l, h } = await mesure(fichiers.get(p.s).doc, p.n)
+    surA4 = Math.min(l, h) < 600 && Math.max(l, h) < 850
+    r = await fabriquer(S, fichiers, { dire: occuper })
+  } finally { occuper('') }
   dire('')
   if (!r.atteint && !await confirmer({
     titre: 'La limite n’est pas atteinte',
     texte: [`Au plus léger, ce PDF fait ${taille(r.octets.length)}, pour une limite de ${taille(enOctets(S.limite))}.`, r.images ? 'Retirez une page, ou envoyez-le en deux fois.' : 'Il ne contient pas d’image à alléger : retirez une page, ou envoyez-le en deux fois.'],
-    oui: 'L’enregistrer quand même',
-  })) return
-  const nom = resume(S).nomFichier
-  const suite = candidature ? [['Noter l’envoi', tenter(async () => {
-    const c = await appeler('candidatures.noterEnvoi', candidature.id, `Dossier envoyé (${nom}.pdf)`)
-    message(`Envoi noté dans la candidature ${c.org}`)
-  })]] : []
-  await atelier.pdf(nom, suite, r.octets)
-})
-sur('pdf', pdf)
+    oui: 'Continuer quand même',
+  })) return null
+  return r.octets
+}
 
 // ---------- les commandes ----------
 $('#formulaire').addEventListener('submit', (e) => e.preventDefault())
@@ -407,10 +471,11 @@ $('#figer').addEventListener('change', (e) => { S.figer = e.target.checked; atel
 $('#limite').addEventListener('change', (e) => { S.limite = +e.target.value; resumer(); atelier.touche() })
 
 boutons(document.body, {
-  accueil: () => appeler('app.accueil'),
-  pdf,
+  accueil: () => appeler(auCoffre ? 'coffre.fermer' : 'app.accueil'),
   ajouter: choisirFichiers,
-  etabli: prendre,
+  etabli: auCoffre ? prendreDe('etabli') : prendre,
+  coffre: auCoffre ? prendreDe('coffre') : continuerAuCoffre,
+  blanche: tenter(async () => { const [n] = await apporter([{ nom: 'Page blanche.pdf', octets: await travailler('blanche') }]); if (n) feuilles.montrer(n.id) }),
   gauche: () => { faire(() => tourner(S, [...choisies], -90)); feuilles.montrer([...choisies][0]) },
   droite: () => { faire(() => tourner(S, [...choisies], 90)); feuilles.montrer([...choisies][0]) },
   retirer: () => retirerPages([...choisies]),
@@ -424,6 +489,8 @@ boutons(document.body, {
   'mettre-a-jour': tenter((b) => mettreAJour(b.dataset.source)),
   outil: (b) => { const o = b.dataset.outil; if (o === outil) prendreOutil(null); else if (o === 'signature') signer(); else prendreOutil(o) },
   signature: () => signer(true),
+  valeur: (b) => remplirAvec(b.dataset.valeur),
+  contact: tenter(async () => (auCoffre ? recevoirContact(await appeler('coffre.contact')) : appeler('documents.contact', 'valeurs'))),
   'ranger-outil': () => prendreOutil(null),
   regler: surPose((p, b) => {
     const s = +b.dataset.sens
@@ -445,7 +512,7 @@ boutons(document.body, {
   }),
   versions: enregistre(async (id) => {
     if (!(await appeler('documents.versions', id)).length) return message('Pas encore de version gardée : il y en a une à chaque PDF')
-    await versions({ id, titre: resume(S).titre })
+    await (await import('../../documents/actions.js')).versions({ id, titre: resume(S).titre })
   }),
 })
 
@@ -463,19 +530,42 @@ document.addEventListener('drop', (e) => { e.preventDefault(); document.body.cla
 
 // ---------- au départ ----------
 await tenter(async () => {
-  const fiche = await appeler('fiche.lire')
+  fiche = await appeler('fiche.lire')
   signature = fiche.signature
+  valeurs()
+  if (auCoffre) {
+    const { id, donnees, recus, choisir } = await appeler('coffre.depart')
+    if (id) {
+      S = normaliser(donnees)
+      rangees = new Set(S.sources.map((s) => s.id))
+      atelier.id = id
+      atelier.connaitre({ modifie: '', donnees })
+      await ouvrirSources()
+    } else await apporter(recus, null, { souvenir: false })
+    await tout()
+    dire('')
+    return choisir && prendreDe('coffre')()
+  }
   const lier = async (id) => { const c = (await appeler('candidatures.lire')).candidatures.find((x) => x.id === id); if (c) candidature = { id: c.id, org: c.org } }
   if (demande.id) {
     const doc = await appeler('documents.lire', demande.id)
     S = normaliser(doc.donnees)
     rangees = new Set(S.sources.map((s) => s.id))
     atelier.connaitre(doc)
+    original = doc.origine?.split('/').at(-1) ?? ''
     if (doc.candidature) await lier(doc.candidature)
     await ouvrirSources()
     await tout()
     dire('')
-    return comparer()
+    atelier.faire(demande.faire)
+    return demande.reprendre ? reprendre() : comparer()
+  }
+  if (demande.depuis) {
+    const doc = (await appeler('documents.lister')).find((d) => d.id === demande.depuis)
+    if (doc?.candidature) await lier(doc.candidature)
+    S.nom = sansExtension(doc?.pdf?.nom ?? '')
+    await apporter([await appeler('pdf.prendre', { quoi: 'document', id: demande.depuis })], null, { souvenir: false })
+    return message('Écrivez dessus, cochez, signez, puis enregistrez ou imprimez. Le document d’origine ne change pas.')
   }
   if (demande.candidature) {
     await lier(demande.candidature)
@@ -483,7 +573,11 @@ await tenter(async () => {
   }
   await tout()
   dire('')
-  if (demande.recus) await apporter(await appeler('pdf.recus'), null, { souvenir: false })
+  if (demande.recus) {
+    const recus = await appeler('pdf.recus')
+    if (recus.length === 1 && /\.pdf$/i.test(recus[0].nom)) original = recus[0].nom
+    await apporter(recus, null, { souvenir: false })
+  }
   if (candidature) await prendre()
 })()
 document.body.dataset.pret = 'oui' // les essais attendent ce moment

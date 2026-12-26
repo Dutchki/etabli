@@ -8,12 +8,15 @@ import { mkdir, readdir, rename, stat } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { basename, join, relative } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
+import { sansAccents } from '../interface/commun/texte.js'
 import { resume as resumeCV } from '../interface/outils/cv/resume.js'
 import { resume as resumePdf } from '../interface/outils/pdf/resume.js'
+import { normaliser as normaliserTexte, resume as resumeTexte } from '../interface/outils/textes/modele.js'
 import { HISTORIQUE, cheminLibre, dateApres, ecrireFichier, ecrireJSON, existe, horodatage, lireJSON, nomSur } from './dossier.js'
 import { Sources } from './sources.js'
 
 export const OUTILS = {
+  textes: { dossier: 'Textes', nom: 'Texte' },
   courriers: { dossier: 'Courriers', nom: 'Courrier' },
   cv: { dossier: 'CV', nom: 'CV' },
   pdf: { dossier: 'PDF', nom: 'PDF' },
@@ -83,7 +86,7 @@ export class Bibliotheque {
   resume({ chemin, doc }) {
     const dernier = doc.exports?.at(-1) ?? null
     return {
-      ...champs(doc, ['id', 'outil', 'titre', 'sousTitre', 'cree', 'modifie', 'candidature', 'source', 'par', 'recherche']),
+      ...champs(doc, ['id', 'outil', 'titre', 'sousTitre', 'cree', 'modifie', 'candidature', 'source', 'depuis', 'par', 'recherche']),
       fichier: basename(chemin),
       pdf: dernier && { date: dernier.date, nom: basename(dernier.fichier), ...champs(dernier, ['taille']) },
       exports: doc.exports?.length ?? 0,
@@ -109,14 +112,14 @@ export class Bibliotheque {
     return { ...(await lireJSON(chemin)), id }
   }
 
-  /** `par` : « claude » si c'est lui qui l'écrit. */
-  creer(outil, { titre, sousTitre = '', nomFichier, donnees, candidature, source, par, cree, modifie } = {}) {
+  /** `par` : « claude » si c'est lui qui l'écrit. `depuis` : le document dont ce PDF est parti. `origine` : le fichier de l'ordinateur d'où il vient. */
+  creer(outil, { titre, sousTitre = '', nomFichier, donnees, candidature, source, depuis, origine, par, cree, modifie } = {}) {
     return this.dossier.seul(async () => {
       if (!OUTILS[outil]) throw new Error(`Outil inconnu : ${outil}`)
       const doc = {
         etabli: 1, outil, id: randomUUID(), titre: titre || 'Sans titre', sousTitre,
         cree: cree ?? maintenant(), modifie: modifie ?? cree ?? maintenant(),
-        ...champs({ candidature, source, par }, ['candidature', 'source', 'par']), exports: [], donnees: donnees ?? {},
+        ...champs({ candidature, source, depuis, origine, par }, ['candidature', 'source', 'depuis', 'origine', 'par']), exports: [], donnees: donnees ?? {},
       }
       const dossier = this.dossier.chemin(OUTILS[outil].dossier)
       await mkdir(dossier, { recursive: true })
@@ -189,8 +192,9 @@ export class Bibliotheque {
   async dupliquer(id, titre) {
     const { outil, donnees, titre: avant } = await this.lire(id)
     if (outil === 'courriers') throw new Error('Un courrier ne se duplique pas : repartez de lui pour quelqu’un d’autre.')
-    const nom = titre || `${avant} (copie)`, neuves = { ...donnees, nom }
-    return this.creer(outil, { ...(outil === 'cv' ? resumeCV(nom, donnees.cv) : resumePdf(neuves)), donnees: neuves })
+    const nom = titre || `${avant} (copie)`, neuves = { ...donnees, nom, ...(outil === 'textes' ? { pdf_nom: '' } : {}) }
+    const r = { cv: () => resumeCV(nom, donnees.cv), pdf: () => resumePdf(neuves), textes: () => resumeTexte(normaliserTexte(neuves)) }[outil]()
+    return this.creer(outil, { ...r, donnees: neuves })
   }
 
   /** À la corbeille du bureau, avec ses PDF : on peut toujours les en ressortir. */
@@ -305,4 +309,3 @@ export function recherche({ titre, sousTitre, donnees }) {
   return sansAccents(mots.filter(Boolean).join(' ')).slice(0, 20000)
 }
 
-export const sansAccents = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()

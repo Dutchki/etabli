@@ -2,7 +2,7 @@
 
 import { $, html, poser } from './html.js'
 
-function fenetre({ chemin = 'etabli', titre, corps, oui = 'Continuer', non = 'Annuler', danger = false }) {
+function fenetre({ chemin = 'etabli', titre, corps, oui = 'Continuer', non = 'Annuler', danger = false, jusque = null, prudent = false }) {
   return new Promise((repondre) => {
     const d = document.createElement('dialog')
     d.className = 'as-fenetre et-question'
@@ -26,10 +26,10 @@ function fenetre({ chemin = 'etabli', titre, corps, oui = 'Continuer', non = 'An
     })
     $('form', d).addEventListener('submit', () => { const c = $('[name=valeur]', d); reponse = c ? c.value : true })
     d.addEventListener('close', () => { d.remove(); repondre(reponse) })
-    d.showModal()
+    jusque?.then(() => d.close())
     const c = $('[name=valeur]', d)
-    if (c) c.select()
-    else $('[type=submit]', d).focus()
+    montrer(d, c ?? $('[type=submit]', d), prudent)
+    if (!prudent) c?.select()
   })
 }
 
@@ -47,7 +47,49 @@ export async function saisir({ titre, libelle, valeur = '', aide = '', secret = 
   return typeof r === 'string' && r.trim() ? r.trim() : null
 }
 
-export const prevenir = ({ titre, texte }) => fenetre({ titre, corps: html`<p>${texte}</p>`, oui: 'Fermer', non: null })
+export const prevenir = ({ titre, texte, chemin }) => fenetre({ chemin, titre, corps: html`${[texte].flat().map((t) => html`<p>${t}</p>`)}`, oui: 'Fermer', non: null })
+
+/**
+ * Un travail qui dure : passé `apres` millisecondes, une fenêtre propose d'y renoncer. Elle se ferme d'elle-même s'il finit.
+ * @template T
+ * @param {(abandon: Promise<void>) => Promise<T>} travail  `abandon` lui dit qu'on y renonce
+ * @returns {Promise<T>}
+ */
+export function renoncable(travail, { titre, texte, apres = 10000 }) {
+  let renoncer, fait = false
+  const p = travail(new Promise((ok) => { renoncer = ok })), finir = () => { fait = true }, fini = p.then(finir, finir)
+  const veiller = async (ms) => {
+    await Promise.race([fini, new Promise((ok) => { setTimeout(ok, ms) })])
+    if (fait) return
+    if ($('dialog[open]')) return veiller(3000) // on lui demande déjà autre chose : un mot de passe
+    const encore = await fenetre({ titre, corps: html`<p>${texte}</p>`, oui: 'Attendre encore', non: 'Y renoncer', jusque: fini })
+    if (!fait) encore ? veiller(30000) : renoncer()
+  }
+  veiller(apres)
+  return p
+}
+
+const ELAN = 500
+/**
+ * Ouvre une fenêtre, la main sur `champ`. `prudent` : elle s'ouvre à la demande d'une page qui lit des fichiers peut-être piégés, et
+ * qui choisit donc son moment, celui où l'on tape ou celui où l'on va cliquer. Rien de ce qui arrive trop tôt ne compte alors, ni ce
+ * qu'on tape encore sur sa lancée ; et aucun champ n'a la main : Entrée ne valide rien qu'on n'ait voulu.
+ */
+export function montrer(d, champ, prudent = false) {
+  d.showModal()
+  if (!prudent) return champ?.focus()
+  let jusque = performance.now() + ELAN, retenu = false
+  const taire = (e) => {
+    if (!e.isTrusted || e.key === 'Escape') return // ce qu'Établi fait lui-même ; et fermer reste toujours possible
+    const tot = performance.now() < jusque
+    if (tot && (e.type === 'keydown' || e.type === 'pointerdown')) jusque = performance.now() + ELAN
+    if (e.type === 'pointerdown') retenu = tot
+    if (tot || (retenu && e.type === 'click')) { e.preventDefault(); e.stopImmediatePropagation() }
+  }
+  for (const quoi of ['keydown', 'keypress', 'keyup', 'beforeinput', 'pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) d.addEventListener(quoi, taire, { capture: true })
+  d.tabIndex = -1
+  d.focus()
+}
 
 /** Devant une fenêtre ouverte, le message est dedans : derrière, il ne se verrait pas, et ses boutons ne marcheraient pas. */
 function loger(m) {

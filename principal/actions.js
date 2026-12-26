@@ -1,18 +1,23 @@
 // Tout ce que l'interface peut demander, et rien de plus.
 
 import { app, clipboard, dialog, ipcMain, nativeTheme, net, shell } from 'electron'
-import { existsSync } from 'node:fs'
-import { readFile, readdir } from 'node:fs/promises'
+import { constants, existsSync } from 'node:fs'
+import { chmod, copyFile, readFile, readdir, stat } from 'node:fs/promises'
 import { userInfo } from 'node:os'
-import { basename, dirname, join, sep } from 'node:path'
+import { basename, dirname, extname, join, sep } from 'node:path'
 import { Candidatures } from './candidatures.js'
-import { ecrireFichier, ecrireJSON, lireJSON } from './dossier.js'
+import { ecrireACote, provisoireDe } from './coffre/coffre.js'
+import { fichiersDe } from './coffre/originaux.js'
+import { PANNES, ecrireFichier, ecrireJSON, existe, lireJSON, nomSur } from './dossier.js'
 import { valider } from '../interface/accueil/disposition.js'
 import { EXTENSION, ajouterAClaude, etatClaude } from './claude.js'
-import { imprimer, ouvrirDehors } from './fenetres.js'
+import { choisirOu, imprimer, ouvrirDehors } from './fenetres.js'
 import { analyser, ouvrir } from './import.js'
+import { capacites, imprimantes, imprimer as imprimerPdf } from './impression.js'
 import { dejaLa, importer } from './importer.js'
 import { derniereVersion, plusRecente } from './maj.js'
+import { cheminPropre, joindre } from '../interface/commun/chemins.js'
+import { creer as creerDossier, dossierDuDocument, dossierDuFichier } from '../interface/documents/rangement.js'
 import { aujourdhui, versCSV } from '../interface/outils/candidatures/modele.js'
 
 const FILTRES = {
@@ -22,6 +27,8 @@ const FILTRES = {
 
 /** Ce que l'assemblage PDF sait ouvrir. */
 export const POUR_PDF = /\.(pdf|jpe?g|png|webp)$/i
+/** Le groupe des fichiers apportés, dans Fichiers. */
+const APPORTES = 'Apportés'
 const enOctets = (x) => { if (!(x instanceof Uint8Array) || !x.length) throw new Error('Ce fichier est vide.'); return Buffer.from(x.buffer, x.byteOffset, x.byteLength) }
 
 export function brancherActions({ dossier, bibliotheque, candidatures, rangement, fiche, pages, reglages, fenetres, coffre, sauvegardes, version, jeter }) {
@@ -62,17 +69,37 @@ export function brancherActions({ dossier, bibliotheque, candidatures, rangement
     // Un courrier changé depuis dirait un destinataire, et son PDF un autre.
     if (!neuf && !await bibliotheque.pdfAJour(id)) throw new Error('Ce document a changé depuis son dernier PDF. Ouvrez-le, enregistrez-le de nouveau en PDF, puis faites-en un exemplaire.')
     const org = doc.candidature ? (await candidatures.lire()).candidatures.find((c) => c.id === doc.candidature)?.org : ''
-    coffre.proposer({ nom: basename(chemin), chemin, octets: await readFile(chemin), pour: (doc.outil === 'courriers' && (doc.donnees?.dst_org || doc.donnees?.dst_attn)) || org || '' })
+    coffre.proposer({ sorte: 'exemplaire', cle: chemin, nom: basename(chemin), chemin, octets: await readFile(chemin), pour: (doc.outil === 'courriers' && (doc.donnees?.dst_org || doc.donnees?.dst_attn)) || org || '' })
   }
+
+  /** La fenêtre telle qu'elle s'imprime ; ou `faits`, le PDF que l'outil a assemblé lui-même. */
+  const enPdf = async (e, faits) => (faits ? enOctets(faits) : e.sender.printToPDF({ preferCSSPageSize: true, printBackground: true }))
+  const ailleurs = new WeakMap() // fenêtre → le dernier fichier qu'elle a enregistré hors d'Établi : on ne montre que lui
+
+  /** Le dossier où se range un document, qu'on l'y ait mis ou qu'il y aille de soi. */
+  const dossierDe = async (id) => {
+    const [d, r, etat] = await Promise.all([bibliotheque.lire(id), rangement.lire(), candidatures.lire()])
+    return dossierDuDocument(d, r, new Map(etat.candidatures.map((c) => [c.id, c.org])))
+  }
+
+  coffre.relierA({
+    disponibles: () => actions['pdf.disponibles'](null, null), prendre: (quoi) => actions['pdf.prendre'](null, quoi),
+    /** De la fiche, ce qui se pose sur une page : la signature, et de quoi remplir une case. */
+    fiche: async () => { const { photo, ...f } = await fiche.lire(); return f },
+    ecrireA: (contact) => { fenetres.ouvrirDocument('courriers', { nouveau: 1, contact: JSON.stringify(contact) }) },
+  })
 
   const actions = {
     // ---------- les documents ----------
     'documents.lister': () => bibliotheque.lister(),
     'documents.lire': (e, id) => bibliotheque.lire(id),
     'documents.ouvrir': (e, outil, params = {}) => { fenetres.ouvrirDocument(outil, params) },
-    'documents.creer': async (e, outil, champs) => {
-      const doc = await bibliotheque.creer(outil, champs)
+    'documents.creer': async (e, outil, { dossier: ou = '', ...champs }) => {
+      // D'où vient ce PDF, c'est la fenêtre qui l'a reçu qui le dit, et non la page : elle pourrait nommer n'importe quel fichier.
+      const doc = await bibliotheque.creer(outil, { ...champs, origine: fenetreDe(e)?.original ?? undefined })
       fenetres.adopter(e.sender, doc.id)
+      const r = await rangement.lire(), la = ou || r.documents[champs.depuis]
+      if (la) { await rangement.ranger([{ sorte: 'documents', id: doc.id, nom: la }]); change('dossiers') }
       change('documents')
       return { id: doc.id, modifie: doc.modifie }
     },
@@ -84,14 +111,56 @@ export function brancherActions({ dossier, bibliotheque, candidatures, rangement
       await bibliotheque.supprimer(id)
       change('documents')
     },
-    // La fenêtre telle qu'elle s'imprime ; ou `faits`, le PDF que l'outil a assemblé lui-même. `suivi` : en faire aussi un exemplaire.
+    /** Le PDF d'un document, à côté de lui. `suivi` : en faire aussi un exemplaire. */
     'documents.pdf': async (e, id, nom, donnees, { faits = null, suivi = false } = {}) => {
-      const octets = faits ? enOctets(faits) : await e.sender.printToPDF({ preferCSSPageSize: true, printBackground: true })
-      const r = await bibliotheque.ajouterPdf(id, octets, nom, donnees)
+      const r = await bibliotheque.ajouterPdf(id, await enPdf(e, faits), nom, donnees)
       change('documents')
       if (suivi) await proposerExemplaire(id, { neuf: true })
       return { nom: r.nom, taille: r.taille }
     },
+    /**
+     * Le même, ailleurs. « ordinateur » : là où la personne le dit, et la copie d'Établi reste. « original » : à la place du
+     * fichier d'où il vient, qui va à la corbeille. « coffre » : proposé au coffre, et rien n'en est écrit ici.
+     */
+    'documents.pdfAilleurs': async (e, id, nom, donnees, { faits = null, ou } = {}) => {
+      const f = fenetreDe(e), octets = await enPdf(e, faits), nomFichier = `${nomSur(nom)}.pdf`
+      if (ou === 'coffre') {
+        if (!(await coffre.etat()).existe) throw new Error('Il n’y a pas encore de coffre.')
+        coffre.proposer({ sorte: 'ranger', cle: `document ${id}`, nom: nomFichier, octets, dossier: await dossierDe(id) })
+        return { nom: nomFichier }
+      }
+      const doc = await bibliotheque.lire(id), choisi = ou === 'original' ? { chemin: doc.origine, remplacer: true } : await choisirOu(f, nomFichier, { ici: reglages.lire('enregistrer.ou') })
+      if (!choisi?.chemin) return null
+      if (ou === 'original' && !(await existe(choisi.chemin))) throw new Error('Le fichier d’origine n’est plus là : enregistrez celui-ci ailleurs.')
+      const pose = await ecrireACote(choisi.chemin, [octets], { remplacer: choisi.remplacer, mode: 0o666 }), avant = ou === 'original' && await stat(choisi.chemin)
+      if (avant) await chmod(provisoireDe(choisi.chemin), avant.mode & 0o777).catch(() => {}) // il se lit comme celui dont il prend la place
+      if (ou === 'original') await jeter(choisi.chemin).catch(async (x) => { await pose.oublier(); throw x })
+      await pose.poser()
+      if (ou !== 'original') { await reglages.ecrire('enregistrer.ou', dirname(choisi.chemin)); await bibliotheque.ajouterPdf(id, octets, nom, donnees); change('documents') }
+      change('fichiers')
+      ailleurs.set(f, choisi.chemin)
+      return { nom: basename(choisi.chemin), dossier: `« ${basename(dirname(choisi.chemin))} »` }
+    },
+    'documents.ouvrirAilleurs': (e) => { const c = ailleurs.get(fenetreDe(e)); return c && lancer(c) },
+    'documents.montrerAilleurs': (e) => { const c = ailleurs.get(fenetreDe(e)); if (c) montrer(c) },
+    /** Y a-t-il un coffre où le ranger ? Rien d'autre n'en est dit ici. */
+    'documents.coffre': async () => (await coffre.etat()).existe,
+    /** Un contact du carnet : le coffre s'ouvre, et celui sur lequel on clique vient ici. Rien d'autre n'en sort. `numero` : quel formulaire l'attend, dans une fenêtre qui en a plusieurs. */
+    'documents.contact': async (e, pour = 'courrier', numero = 0) => {
+      if (!(await coffre.etat()).existe) throw new Error('Le carnet est dans le coffre, et il n’y a pas encore de coffre. Créez-le depuis l’accueil.')
+      const wc = e.sender, n = Number(numero) || 0
+      coffre.demanderContact({ cle: `${wc.id} ${n}`, pour: String(pour), titre: fenetreDe(e)?.getTitle().replace(/ - Établi$/, '').slice(0, 120) ?? '' }, (contact) => { if (wc.isDestroyed()) throw new Error('Le document qui attendait ce contact est fermé.'); const f = fenetres.toutes().find((x) => x.webContents === wc); if (f) fenetres.montrer(f); wc.send('etabli:contact', { ...contact, numero: n }) })
+    },
+    /** Le destinataire d'un courrier, à garder dans le carnet : proposé au coffre, qui demande. */
+    'documents.auCarnet': async (e, contact) => { if (!(await coffre.etat()).existe) throw new Error('Le carnet est dans le coffre, et il n’y a pas encore de coffre.'); coffre.proposer({ sorte: 'contact', cle: JSON.stringify(contact), contact }) },
+    /** Un travail de l'atelier PDF à continuer dans celui du coffre, avec ses fichiers : là, on peut y mettre des papiers du coffre. */
+    'documents.atelierCoffre': async (e, travail) => { if (!(await coffre.etat()).existe) throw new Error('Il n’y a pas encore de coffre. Créez-le depuis l’accueil.'); coffre.proposer({ sorte: 'atelier', cle: 'atelier', travail }) },
+    /** Son PDF dans l'atelier PDF : celui qu'on y avait déjà commencé, ou un neuf. */
+    'documents.signer': async (e, id) => {
+      const deja = (await bibliotheque.lister()).find((d) => d.outil === 'pdf' && d.depuis === id), ouvert = deja && fenetres.documents.get(deja.id)
+      if (ouvert && !ouvert.isDestroyed()) { fenetres.montrer(ouvert); ouvert.webContents.send('etabli:reprendre') } else fenetres.ouvrirDocument('pdf', deja ? { id: deja.id, reprendre: 1 } : { nouveau: 1, depuis: id })
+    },
+    'documents.octets': async (e, id) => readFile(await bibliotheque.pdf(id)),
     'documents.ouvrirPdf': async (e, id, rang) => lancer(await bibliotheque.pdf(id, rang)),
     'documents.montrer': async (e, id) => {
       const pdf = await bibliotheque.pdf(id).catch(() => null)
@@ -109,11 +178,11 @@ export function brancherActions({ dossier, bibliotheque, candidatures, rangement
     'pdf.ouvrir': (e, chemins) => { fenetres.ouvrirPdf(chemins.map(String).filter((c) => POUR_PDF.test(c))) },
     'pdf.recus': async (e) => {
       const f = fenetreDe(e), chemins = f?.recus ?? []
-      if (f) f.recus = []
+      if (f) { f.recus = []; f.original = chemins.length === 1 && /\.pdf$/i.test(chemins[0]) ? chemins[0] : null }
       return Promise.all(chemins.map(async (c) => ({ nom: basename(c), octets: await readFile(c) })))
     },
     /** Un assemblage de plus, à ouvrir dans sa propre fenêtre : celle-ci garde le sien. */
-    'pdf.creer': async (e, champs) => { const doc = await bibliotheque.creer('pdf', champs); change('documents'); return { id: doc.id } },
+    'pdf.creer': async (e, { titre, sousTitre, nomFichier, donnees }) => { const doc = await bibliotheque.creer('pdf', { titre, sousTitre, nomFichier, donnees }); change('documents'); return { id: doc.id } },
     'pdf.garder': (e, octets) => bibliotheque.sources.garder(enOctets(octets)),
     'pdf.source': (e, cle) => bibliotheque.sources.lire(String(cle)),
     // Ce qui est posé sur les pages, sans rien d'autre : ni fond, ni couleur de l'interface.
@@ -181,6 +250,12 @@ export function brancherActions({ dossier, bibliotheque, candidatures, rangement
     'coffre.ouvrir': () => { coffre.ouvrir() },
     'coffre.verrouiller': () => coffre.verrouiller(),
     'coffre.exemplaire': (e, id) => proposerExemplaire(id),
+    /** Un fichier de Documents, à mettre au coffre. Une fois chiffré, la fenêtre du coffre propose de ne pas laisser celui-ci en clair. */
+    'coffre.ranger': async (e, { fichier }) => {
+      if (!(await coffre.etat()).existe) return void coffre.ouvrir()
+      const chemin = dansDossier(join('Fichiers', String(fichier)))
+      coffre.proposer({ sorte: 'ranger', cle: chemin, nom: basename(chemin), chemin, dossier: dossierDuFichier({ relatif: String(fichier), groupe: String(fichier).split('/')[0] }, await rangement.lire()) })
+    },
 
     // ---------- les sauvegardes ----------
     'sauvegardes.etat': () => sauvegardes.etat(),
@@ -266,7 +341,38 @@ export function brancherActions({ dossier, bibliotheque, candidatures, rangement
     },
     'fichiers.ouvrir': (e, relatif) => lancer(dansDossier(join('Fichiers', relatif))),
     'fichiers.montrer': (e, relatif) => montrer(dansDossier(join('Fichiers', relatif))),
+    'fichiers.octets': async (e, relatif) => { const c = dansDossier(join('Fichiers', relatif)); if ((await stat(c)).size > 80 * 1024 * 1024) throw new Error('Ce fichier est trop gros pour être montré ici.'); return readFile(c) },
+    /** Dans l'atelier PDF, pour écrire dessus. L'original ne change pas, sauf si on demande à le remplacer. */
+    'fichiers.modifier': async (e, relatif) => {
+      const c = dansDossier(join('Fichiers', relatif))
+      if (!(await existe(c))) throw new Error('Ce fichier n’est plus dans le dossier.')
+      fenetres.ouvrirPdf([c], { dossier: dossierDuFichier({ relatif, groupe: relatif.split('/')[0] }, await rangement.lire()) })
+    },
+    'fichiers.choisir': (e) => choisir(e, { title: 'Apporter des fichiers dans Établi', buttonLabel: 'Apporter', properties: ['openFile', 'multiSelections'] }),
+    /** Une copie de chaque fichier entre dans Établi, rangée dans `ou`. Un dossier entier garde ses sous-dossiers. */
+    'fichiers.ajouter': async (e, chemins, ou = '') => {
+      const l = (await Promise.all([chemins].flat().slice(0, 500).map((c) => fichiersDe(String(c))))).flat(), ajoutes = [], rates = []
+      if (l.length > 500) throw new Error('Il y a plus de 500 fichiers là-dedans : apportez-les en plusieurs fois.')
+      for (const { chemin, dossier: dans } of l) {
+        const ext = extname(chemin)
+        try {
+          if (chemin.startsWith(dossier.racine + sep)) throw new Error(`« ${basename(chemin)} » est déjà dans Établi.`)
+          const la = pages.placePourFichier(APPORTES, basename(chemin, ext), ext)
+          await copyFile(chemin, la, constants.COPYFILE_EXCL)
+          ajoutes.push({ nom: basename(la), relatif: join(APPORTES, basename(la)), dossier: cheminPropre(joindre(ou, dans)) })
+        } catch (x) { rates.push(x.code ? `« ${basename(chemin)} » n’a pas pu être copié (${x.code}).` : x.message) }
+      }
+      if (ajoutes.length) await rangement.ranger([...ajoutes.map((a) => ({ sorte: 'fichiers', id: a.relatif, nom: a.dossier })), ...[...new Set(ajoutes.map((a) => a.dossier))].filter(Boolean).map(creerDossier)])
+      change('fichiers')
+      return { ajoutes, rates }
+    },
     'fichiers.supprimer': async (e, relatif) => { await jeter(dansDossier(join('Fichiers', relatif))); change('fichiers') },
+
+    // ---------- imprimer ----------
+    'impression.imprimantes': () => imprimantes(),
+    'impression.capacites': (e, nom) => capacites(String(nom)),
+    /** La fenêtre à l'écran, ce qu'un outil vient d'assembler, ou un fichier de Documents. */
+    'impression.envoyer': async (e, { fenetre, octets, fichier }, o) => imprimerPdf(fenetre ? await enPdf(e) : octets ? enOctets(octets) : await readFile(dansDossier(join('Fichiers', String(fichier)))), { ...o, titre: String(o?.titre ?? 'Établi') }),
 
     // ---------- l'import ----------
     'importer.chercher': async () => {
@@ -314,7 +420,8 @@ export function brancherActions({ dossier, bibliotheque, candidatures, rangement
     'app.accueil': (e, ou) => { fenetres.ouvrirAccueil(ou) },
     'app.copier': (e, texte) => clipboard.writeText(String(texte)),
     'app.reponse': (e, reponse) => { fenetres.reponses?.get(e.sender.id)?.(reponse) },
-    'fenetre.prete': (e) => { fenetreDe(e)?.fini?.() },
+    /** Tout y est rangé ; sinon, `souci` dit pourquoi. */
+    'fenetre.prete': (e, souci = '') => { fenetreDe(e)?.fini?.(String(souci).slice(0, 300)) },
     'fenetre.fermer': (e) => { fenetreDe(e)?.close() },
   }
 
@@ -327,7 +434,8 @@ export function brancherActions({ dossier, bibliotheque, candidatures, rangement
       return { valeur: await actions[action](e, ...arguments_) }
     } catch (erreur) {
       if (!app.isPackaged) console.error(action, erreur)
-      return { erreur: erreur.message || 'Une erreur est survenue.' }
+      const lecture = ['EACCES', 'EPERM'].includes(erreur.code) && 'Établi n’a pas le droit d’accéder à ce fichier, ou à son dossier.'
+      return { erreur: (erreur.syscall && (lecture || PANNES[erreur.code])) || erreur.message || 'Une erreur est survenue.' }
     }
   })
   ipcMain.on('etabli:depart', (e) => {

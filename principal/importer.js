@@ -7,6 +7,8 @@ import { cheminLibre, ecrireFichier, nomSur } from './dossier.js'
 import { ficheDe } from '../interface/outils/candidatures/modele.js'
 import { resume as resumeCourrier } from '../interface/outils/courriers/resume.js'
 import { resume as resumeCV } from '../interface/outils/cv/resume.js'
+import { resume as resumePdf } from '../interface/outils/pdf/resume.js'
+import { normaliser as normaliserTexte, resume as resumeTexte } from '../interface/outils/textes/modele.js'
 import { cleTexte, empreinte, identiteDe, nomCite } from './import.js'
 
 /** Les empreintes et les identifiants de ce qui est déjà là. */
@@ -85,7 +87,7 @@ export async function importer(lignes, services, suivreProgres = () => {}) {
 
   await chacun(parType('document'), async (l) => {
     const d = l.donnees
-    const r = d.outil === 'cv' ? resumeCV(d.titre, d.donnees.cv) : resumeCourrier(d.donnees)
+    const r = { cv: () => resumeCV(d.titre, d.donnees.cv), pdf: () => resumePdf(d.donnees), textes: () => resumeTexte(normaliserTexte(d.donnees)) }[d.outil]?.() ?? resumeCourrier(d.donnees)
     await bibliotheque.creer(d.outil, { ...r, titre: d.titre, donnees: d.donnees, source: { nom: l.nom, empreinte: d.id }, cree: d.cree, modifie: d.modifie })
     compte.documents++
   })

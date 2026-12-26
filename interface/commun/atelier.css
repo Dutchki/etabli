@@ -50,6 +50,12 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .at-alerte { flex: none; display: flex; align-items: center; gap: var(--px-4); margin: 0 var(--px-5) var(--px-2); padding: 9px var(--px-4); border-left: 3px solid var(--line-filet); background: var(--surface-appui); font-size: 14px; }
 .at-alerte p { flex: 1; }
 
+/* Une fenêtre étroite : les boutons du haut passent sur leur propre ligne, sans qu'aucun ne disparaisse. */
+@media (max-width: 1180px) {
+  .at-barre { flex-wrap: wrap; row-gap: 0; }
+  .at-nom { flex-basis: 260px; }
+  .at-barre .et-actions { flex: 0 1 auto; margin-left: auto; }
+}
 @media (max-width: 1080px) {
   .at-poste { grid-template-columns: minmax(360px, 1fr) minmax(0, 1fr); }
   .at-formulaire { padding-inline: var(--px-4); }

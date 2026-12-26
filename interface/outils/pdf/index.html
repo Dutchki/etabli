@@ -3,26 +3,28 @@
 <head>
 <meta charset="utf-8">
 <title>PDF</title>
+<script src="pont-coffre.js"></script>
 <script src="../../commun/theme.js"></script>
 <link rel="stylesheet" href="../../asalas/css/asalas.css">
 <link rel="stylesheet" href="../../commun/etabli.css">
 <link rel="stylesheet" href="../../commun/atelier.css">
 <link rel="stylesheet" href="../../polices/polices.css">
 <link rel="stylesheet" href="pdf.css">
+<link rel="stylesheet" href="poses.css">
 <link rel="stylesheet" href="signature.css">
 <script type="module" src="ecran.js"></script>
 </head>
 <body>
 <header class="at-barre">
-  <button class="at-marque" type="button" data-faire="accueil" title="Revenir à l’accueil d’Établi"><span class="as-logotype as-logotype--petit">Établi<span class="as-point">.</span></span></button>
+  <button class="at-marque pd-ordinaire" type="button" data-faire="accueil" title="Revenir à l’accueil d’Établi"><span class="as-logotype as-logotype--petit">Établi<span class="as-point">.</span></span></button>
   <div class="at-nom"><h1 id="nom">Nouveau PDF</h1><p id="etat" role="status"></p></div>
   <div class="et-actions">
-    <details class="et-menu"><summary class="et-lien">Plus</summary><div class="et-menu__volet">
+    <details class="et-menu pd-ordinaire"><summary class="et-lien">Plus</summary><div class="et-menu__volet">
       <button type="button" data-faire="dupliquer">Dupliquer<small>Le même dossier, pour quelqu’un d’autre</small></button><hr>
       <button type="button" data-faire="versions">Versions gardées</button>
       <button type="button" data-faire="montrer">Montrer le fichier</button>
     </div></details>
-    <button class="as-bouton" type="button" data-faire="pdf" id="b-pdf">Enregistrer en PDF</button>
+    <button class="as-bouton" type="button" data-faire="pdf" id="b-pdf"><span class="pd-ordinaire">Enregistrer en PDF</span><span class="pd-coffre">Enregistrer</span></button>
   </div>
 </header>
 
@@ -32,7 +34,7 @@
   <div id="avis"></div>
 
   <details class="at-bloc" open><summary>Pages <small id="r-pages"></small></summary><div>
-    <div class="et-actions"><button class="as-bouton as-bouton--ouvert as-bouton--petit" type="button" data-faire="ajouter">Ajouter des fichiers</button><button class="et-lien" type="button" data-faire="etabli">Prendre dans Établi</button></div>
+    <div class="et-actions"><button class="as-bouton as-bouton--ouvert as-bouton--petit pd-coffre" type="button" data-faire="coffre">Prendre dans le coffre</button><button class="as-bouton as-bouton--ouvert as-bouton--petit" type="button" data-faire="ajouter">Ajouter des fichiers</button><button class="et-lien" type="button" data-faire="etabli">Prendre dans Établi</button><button class="et-lien pd-ordinaire" type="button" data-faire="coffre">Prendre dans le coffre</button><button class="et-lien" type="button" data-faire="blanche">Page blanche</button></div>
     <ul class="pd-grille" id="grille" role="listbox" aria-multiselectable="true" aria-label="Pages, dans l’ordre du PDF"></ul>
     <div class="pd-choix" id="choix"></div>
   </div></details>
@@ -63,6 +65,7 @@
       <button class="et-lien" type="button" data-faire="outil" data-outil="croix">Cocher</button>
       <button class="et-lien" type="button" data-faire="outil" data-outil="date">Dater</button>
       <button class="et-lien" type="button" data-faire="outil" data-outil="signature">Signer</button>
+      <details class="et-menu pd-valeurs" id="remplir"><summary class="et-lien">Remplir</summary><div class="et-menu__volet" id="valeurs"></div></details>
       <button class="et-lien et-lien--doux" type="button" data-faire="signature">Ma signature</button>
     </span>
     <span class="at-zoom"><button type="button" data-faire="reduire" aria-label="Réduire">−</button><span id="zoom">100 %</span><button type="button" data-faire="agrandir" aria-label="Agrandir">+</button></span>
@@ -73,7 +76,7 @@
     <div class="pd-depot" id="depot">
       <p class="pd-depot__titre">Déposez ici vos PDF et vos photos</p>
       <p>Réunissez-les, mettez les pages dans l’ordre, remplissez, signez. Vos fichiers d’origine ne changent pas.</p>
-      <div class="et-actions"><button class="as-bouton" type="button" data-faire="ajouter">Choisir des fichiers</button><button class="as-bouton as-bouton--ouvert" type="button" data-faire="etabli">Prendre dans Établi</button></div>
+      <div class="et-actions"><button class="as-bouton pd-coffre" type="button" data-faire="coffre">Prendre dans le coffre</button><button class="as-bouton pd-ordinaire" type="button" data-faire="ajouter">Choisir des fichiers</button><button class="as-bouton as-bouton--ouvert pd-coffre" type="button" data-faire="ajouter">Choisir des fichiers</button><button class="as-bouton as-bouton--ouvert pd-ordinaire" type="button" data-faire="etabli">Prendre dans Établi</button></div>
     </div>
     <ol class="pd-feuilles" id="feuilles"></ol>
   </div>

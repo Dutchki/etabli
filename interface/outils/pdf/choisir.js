@@ -3,10 +3,10 @@
 import { appeler, quand } from '../../commun/api.js'
 import { tenter } from '../../commun/dialogue.js'
 import { $, $$, boutons, html, pluriel, poser } from '../../commun/html.js'
-import { cherche, sansAccents } from '../candidatures/modele.js'
+import { cherche, sansAccents } from '../../commun/texte.js'
 
-const RANGS = { courriers: 0, cv: 1, joint: 2, pdf: 3, fichier: 4 }
-const TITRES = { courriers: 'Courriers', cv: 'CV', joint: 'Joints aux candidatures', pdf: 'PDF', fichier: 'Fichiers' }
+const RANGS = { courriers: 0, cv: 1, textes: 2, joint: 3, pdf: 4, fichier: 5 }
+const TITRES = { courriers: 'Courriers', cv: 'CV', textes: 'Textes', joint: 'Joints aux candidatures', pdf: 'PDF', fichier: 'Fichiers' }
 
 /**
  * Ce qu'on coche d'avance pour une candidature : son dernier courrier, puis le CV du dernier dossier envoyé
@@ -27,7 +27,7 @@ export async function choisir({ moi = '', candidature = null, dernierCv = null }
   return new Promise((repondre) => {
     let reponse = []
     const d = document.createElement('dialog')
-    d.className = 'as-fenetre et-fenetre-large pd-prendre'
+    d.className = 'as-fenetre et-fenetre-large et-prendre'
     d.setAttribute('aria-labelledby', 'pd-prendre-titre')
     poser(d, html`<div class="as-fenetre__barre"><p class="as-fenetre__chemin">${candidature?.org ?? 'dans Établi'}</p><button class="as-fenetre__fermer" type="button" data-faire="fermer">Fermer (Échap)</button></div>
       <div class="as-fenetre__corps"><h2 id="pd-prendre-titre" class="as-titre as-titre--section-ecran">Que mettre dans ce PDF</h2>

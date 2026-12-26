@@ -1,12 +1,14 @@
 // L'atelier d'un courrier.
 
+import { depuisCourrier } from '../../coffre/carnet.js'
 import { appeler, sur } from '../../commun/api.js'
 import { Atelier, Feuille } from '../../commun/atelier.js'
 import { confirmer, message, tenter } from '../../commun/dialogue.js'
 import { $, $$, boutons, html, pluriel, poser } from '../../commun/html.js'
 import { versions } from '../../documents/actions.js'
-import { aujourdhui, cherche, sansAccents } from '../candidatures/modele.js'
-import { DESTINATAIRE, POSTE, PX_PAR_MM, aCompleter, appelSelon, cssImpression, depuisFiche, estCandidature, lieuEtDate, nombreMots, normaliser, nouveauCourrier, pourCandidature, rendre, sansCivilite, texteBrut } from './lettre.js'
+import { cherche, sansAccents } from '../../commun/texte.js'
+import { aujourdhui } from '../candidatures/modele.js'
+import { DESTINATAIRE, POSTE, PX_PAR_MM, aCompleter, appelSelon, cssImpression, depuisFiche, estCandidature, lieuEtDate, nombreMots, normaliser, nouveauCourrier, pourCandidature, rendre, sansCivilite, styleFeuille, texteBrut } from './lettre.js'
 import { dateFR, nomAuto, nomPdf, phrasesCoupees, recoller, resume } from './resume.js'
 import { APPELS, MENTIONS, MODELES, POLITESSES } from './textes.js'
 
@@ -22,6 +24,18 @@ const atelier = new Atelier('courriers', () => ({ ...resume(S), donnees: S, cand
   id: demande.id ?? null,
   surEtat: (t) => { etat.textContent = [candidature && `Candidature : ${candidature.org}`, t].filter(Boolean).join(' · ') },
   recevoir: (donnees) => { S = normaliser(donnees); remplir(); redessiner() },
+  dossier: demande.dossier,
+  sorties: {
+    quoi: 'Le courrier', nom: () => nomPdf(S), renommer: (nom) => { S.pdf_nom = nom; remplir(); change() }, pages: () => mesurer().pages,
+    pret: async () => {
+      const reste = aCompleter(S)
+      return !reste.length || confirmer({ titre: 'Des passages sont à compléter', texte: [`${pluriel(reste.length, 'passage')} entre crochets : ${reste.slice(0, 3).map((t) => `${t.slice(0, 60)}${t.length > 60 ? '…]' : ''}`).join(' ')}`, 'Continuer quand même ?'], oui: 'Continuer' })
+    },
+    suite: () => (candidature ? [['Noter l’envoi', tenter(async () => {
+      const r = await appeler('candidatures.noterEnvoi', candidature.id, `Courrier envoyé (${nomPdf(S)}.pdf)`)
+      message(`Envoi noté dans la candidature ${r.org}`)
+    })]] : []),
+  },
 })
 const feuille = new Feuille({ scene: $('#scene'), boite: $('#boite'), echelle: $('#echelle'), feuille: $('#sheet'), zoom: $('#zoom') })
 
@@ -44,6 +58,7 @@ async function charger() {
     for (const k of [...DESTINATAIRE, 'pdf_nom']) S[k] = ''
   }
   if (demande.candidature) await lier(demande.candidature)
+  if (demande.contact) for (const [k, v] of Object.entries(JSON.parse(demande.contact))) if (DESTINATAIRE.includes(k)) S[k] = String(v)
 }
 async function fiche(id) {
   const c = (await appeler('candidatures.lire')).candidatures.find((x) => x.id === id)
@@ -57,7 +72,7 @@ async function lier(id) {
 // ---------- la feuille ----------
 function rendreFeuille() {
   const f = $('#sheet'), g = $('#guides')
-  Object.assign(f.style, { padding: `${S.mt}mm ${S.mx}mm ${S.mb}mm ${S.mx}mm`, fontFamily: S.font, fontSize: `${S.fs}pt`, lineHeight: S.lh })
+  Object.assign(f.style, styleFeuille(S))
   g.style.display = S.guides ? 'block' : 'none'
   $('.gl', g).style.left = `${S.mx}mm`
   $('.gr', g).style.right = `${S.mx}mm`
@@ -193,25 +208,26 @@ $('form').addEventListener('input', (e) => {
   if (el.type === 'range') el.parentElement.querySelector('output').textContent = valeurDe(k, S[k])
   if (k === 'appel_custom') rendrePolitesses()
   // Le nom commence par une civilité : la formule d'appel suit, si elle est encore celle du départ.
-  if (k === 'dst_attn' && [0, 1, 2].includes(S.appel_idx)) {
-    const suit = appelSelon(el.value)
-    if (suit !== null && suit !== S.appel_idx) { S.appel_idx = suit; $('#appel').value = String(suit); rendrePolitesses() }
-  }
+  if (k === 'dst_attn') accorder()
   change()
 })
+function accorder() {
+  const suit = [0, 1, 2].includes(S.appel_idx) ? appelSelon(S.dst_attn) : null
+  if (suit !== null && suit !== S.appel_idx) { S.appel_idx = suit; $('#appel').value = String(suit); rendrePolitesses() }
+}
+
+/** Un contact du carnet, choisi dans la fenêtre du coffre : il remplit le destinataire, et rien d'autre. */
+function recevoirContact(c) {
+  const avant = structuredClone(S)
+  for (const k of DESTINATAIRE) S[k] = String(c[k] ?? '')
+  accorder()
+  remplir()
+  change()
+  message('Le destinataire est rempli', ['Annuler', () => { S = avant; remplir(); change() }])
+}
+sur('contact', recevoirContact)
 
 // ---------- les commandes ----------
-const pdf = tenter(async () => {
-  const reste = aCompleter(S)
-  if (reste.length && !await confirmer({ titre: 'Des passages sont à compléter', texte: [`${pluriel(reste.length, 'passage')} entre crochets : ${reste.slice(0, 3).map((t) => `${t.slice(0, 60)}${t.length > 60 ? '…]' : ''}`).join(' ')}`, 'Enregistrer le PDF quand même ?'], oui: 'Enregistrer' })) return
-  const suite = candidature ? [['Noter l’envoi', tenter(async () => {
-    const r = await appeler('candidatures.noterEnvoi', candidature.id, `Courrier envoyé (${nomPdf(S)}.pdf)`)
-    message(`Envoi noté dans la candidature ${r.org}`)
-  })]] : []
-  await atelier.pdf(nomPdf(S), suite)
-})
-sur('pdf', pdf)
-
 async function choisirAdresse() {
   const carnet = await appeler('documents.carnet')
   const d = document.createElement('dialog')
@@ -256,9 +272,10 @@ async function appliquer(modele) {
 const enregistre = (action) => tenter(async () => { await atelier.enregistrer(); if (atelier.id) await action(atelier.id); else message('Ce courrier est encore vide') })
 boutons(document.body, {
   accueil: () => appeler('app.accueil'),
-  pdf,
   modele: tenter((b) => appliquer(MODELES[b.dataset.i])),
   carnet: tenter(choisirAdresse),
+  contact: tenter(() => appeler('documents.contact', 'courrier')),
+  'au-carnet': tenter(async () => { if (!DESTINATAIRE.some((k) => S[k]?.trim())) return message('Remplissez d’abord le destinataire.'); await appeler('documents.auCarnet', depuisCourrier(S)); message('Le coffre s’ouvre : gardez-y ce contact.') }),
   fiche: tenter(async () => { Object.assign(S, depuisFiche(await appeler('fiche.lire'))); remplir(); change(); message('Votre fiche est reprise') }),
   recoller: () => { S.corps = recoller(S.corps); remplir(); change(); message('Phrases recollées') },
   copier: tenter(async () => { await appeler('app.copier', texteBrut(S)); message('Texte copié') }),
@@ -283,6 +300,7 @@ remplir()
 redessiner()
 if (!S.exp_nom) $('#b-expediteur').open = true
 atelier.surEtat(depart)
-if (demande.candidature || demande.modele) atelier.touche()
-document.fonts.ready.then(redessiner)
+if (demande.contact) accorder()
+if (demande.candidature || demande.modele || demande.contact) atelier.touche()
+document.fonts.ready.then(() => { redessiner(); atelier.faire(demande.faire) })
 document.fonts.addEventListener('loadingdone', () => rendreFeuille())

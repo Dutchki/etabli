@@ -42,13 +42,18 @@ export async function servirInterface(requete) {
 
 // Le coffre a ses adresses, dans une session à part. La visionneuse ouvre les documents, qui peuvent être piégés : elle ne
 // voit ni la liste, ni la clé, ni le pont. Il y en a une par document, chacune à une adresse au hasard (« v » et 32
-// chiffres) : pour Chromium, ce sont des sites différents, et ils ne se voient pas entre eux. Rien ne sort d'ici.
+// chiffres) : pour Chromium, ce sont des sites différents, et ils ne se voient pas entre eux. L'atelier PDF du coffre est
+// isolé de la même façon (« a » et 32 chiffres). Rien ne sort d'ici.
+const CADRE = ["default-src 'none'", "script-src 'self' 'wasm-unsafe-eval'", "worker-src 'self'", "style-src 'self' 'unsafe-inline'", "font-src 'self'", 'img-src blob: data:', "connect-src 'self'", "base-uri 'none'", "form-action 'none'", 'frame-ancestors etabli://coffre'].join('; ')
 const ADRESSES = {
-  coffre: { dossiers: ['coffre', 'commun', 'asalas', 'polices', 'outils/cv/qr.js'], regles: ["default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "font-src 'self'", "img-src 'self' data: blob:", 'frame-src etabli:', "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"].join('; ') },
-  visionneuse: { dossiers: ['coffre', 'moteur-pdf', 'outils/pdf', 'commun/html.js'], regles: ["default-src 'none'", "script-src 'self' 'wasm-unsafe-eval'", "worker-src 'self'", "style-src 'self' 'unsafe-inline'", "font-src 'self'", 'img-src blob: data:', "connect-src 'self'", "base-uri 'none'", "form-action 'none'", 'frame-ancestors etabli://coffre'].join('; ') },
+  // De l'atelier PDF, elle n'a que de quoi dessiner ce qui est posé sur les pages.
+  coffre: { dossiers: ['coffre', 'commun', 'asalas', 'polices', 'outils/cv/qr.js', 'outils/pdf/poses.js', 'outils/pdf/poses.css', 'outils/pdf/donnees.js'], regles: ["default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "font-src 'self'", "img-src 'self' data: blob:", 'frame-src etabli:', "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"].join('; ') },
+  visionneuse: { dossiers: ['coffre', 'moteur-pdf', 'outils/pdf', 'commun/html.js'], regles: CADRE },
+  atelier: { dossiers: ['outils/pdf', 'moteur-pdf', 'commun', 'asalas', 'polices', 'coffre/marque.js'], regles: CADRE },
 }
+const adresseDe = (hote) => (hote === 'coffre' ? ADRESSES.coffre : /^[av][0-9a-f]{32}$/.test(hote) ? ADRESSES[hote[0] === 'a' ? 'atelier' : 'visionneuse'] : null)
 export async function servirCoffre(requete) {
-  const url = new URL(requete.url), adresse = url.host === 'coffre' ? ADRESSES.coffre : /^v[0-9a-f]{32}$/.test(url.host) ? ADRESSES.visionneuse : null
+  const url = new URL(requete.url), adresse = adresseDe(url.host)
   if (!adresse) return introuvable()
   let chemin
   try { chemin = normalize(resolve(INTERFACE, `.${decodeURIComponent(url.pathname)}`)) } catch { return introuvable() }

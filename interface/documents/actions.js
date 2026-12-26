@@ -1,50 +1,88 @@
-// Ce qu'on peut faire d'un document, partout où il apparaît : accueil, recherche, liste, fiche d'une candidature.
+// Ce qu'on peut faire d'un document ou d'un fichier, partout où il apparaît : accueil, recherche, Documents, fiche d'une candidature.
 
-import { appeler, quand } from '../commun/api.js'
+import { appeler, quand, taille } from '../commun/api.js'
 import { confirmer, message, saisir, tenter } from '../commun/dialogue.js'
 import { choisirDossier, nomsDe } from '../commun/dossiers.js'
+import { lisible } from '../commun/chemins.js'
 import { $, boutons, html, pluriel, poser } from '../commun/html.js'
-import { sansAccents } from '../outils/candidatures/modele.js'
-import { dossierDuDocument, dossierDuFichier } from './rangement.js'
+import { enBoutons, volet } from '../commun/menu.js'
+import { sansAccents } from '../commun/texte.js'
+import { creer, dossierDuDocument, dossierDuFichier } from './rangement.js'
 
-export const GENRES = { courriers: 'Courrier', cv: 'CV', pdf: 'PDF' }
+export const GENRES = { textes: 'Texte', courriers: 'Courrier', cv: 'CV', pdf: 'PDF' }
+/** Ce que l'atelier PDF ouvre. */
+export const pourPdf = (nom) => /\.(pdf|jpe?g|png|webp)$/i.test(nom)
 
 export const ouvrir = tenter((d) => appeler('documents.ouvrir', d.outil, { id: d.id }))
 export const nouveau = tenter((outil, params = {}) => appeler('documents.ouvrir', outil, { nouveau: 1, ...params }))
+/** Une autre sortie que le PDF ordinaire se fait dans l'atelier du document : lui seul sait le dessiner. */
+const dansSonAtelier = (faire) => (d) => appeler('documents.ouvrir', d.outil, { id: d.id, faire })
 
-export async function nouveauCV() {
+export async function nouveauCV(params = {}) {
   const { choisirModele } = await import('../outils/cv/choisir.js')
   const base = await choisirModele()
-  if (base) nouveau('cv', { base })
+  if (base) nouveau('cv', { base, ...params })
 }
 
-/** `dossier` : son nom, s'il faut le dire ; `glisse` : de quoi le reconnaître quand on le glisse sur un dossier. */
+// ---------- ce qu'on peut en faire : [action, nom, détail, impossible], ou null pour un trait ----------
+const actionsDocument = (d) => [
+  ['ouvrir', 'Modifier'],
+  d.pdf && ['pdf', 'Ouvrir le PDF', `Fait ${quand(d.pdf.date)}`],
+  d.outil !== 'pdf' && ['signer', 'Signer ou compléter', 'Son PDF, dans l’atelier PDF'],
+  ['imprimer', 'Imprimer'],
+  ['enregistrer-sous', 'Enregistrer le PDF ailleurs', 'Un autre dossier, l’ordinateur, le coffre'],
+  null,
+  ['ranger', 'Ranger dans un dossier'],
+  d.outil === 'courriers' ? ['repartir', 'Repartir de ce courrier', 'Le même texte, pour quelqu’un d’autre'] : ['dupliquer', 'Dupliquer', { cv: 'Pour une autre version de ce CV', pdf: 'Le même dossier, pour quelqu’un d’autre' }[d.outil] ?? ''],
+  ['exemplaire', 'En faire un exemplaire suivi', d.pdf ? 'Avec sa référence : le coffre retient à qui il est' : 'Faites d’abord son PDF', !d.pdf],
+  ['versions', 'Versions gardées', [d.exports && `${d.exports} PDF`, d.copies && pluriel(d.copies, 'autre version', 'autres versions')].filter(Boolean).join(', ') || 'Une à chaque PDF', !(d.exports || d.copies)],
+  ['montrer', 'Montrer le fichier', 'Là où il est, sur l’ordinateur'],
+  null,
+  ['supprimer', 'Supprimer', d.outil === 'pdf' ? 'Le PDF et les copies de ses pages vont à la corbeille' : 'Le document et ses PDF vont à la corbeille'],
+]
+const actionsFichier = (f) => [
+  pourPdf(f.nom) && ['modifier-fichier', 'Modifier', 'Écrire dessus, signer, réunir'],
+  ['ouvrir-fichier', pourPdf(f.nom) ? 'Ouvrir dans une autre application' : 'Ouvrir', 'Celle que l’ordinateur choisit'],
+  pourPdf(f.nom) && ['imprimer-fichier', 'Imprimer'],
+  null,
+  ['ranger-fichier', 'Ranger dans un dossier'],
+  ['coffre-fichier', 'Mettre au coffre', 'Chiffré ; celui-ci part ensuite à la corbeille, si vous le dites'],
+  ['montrer-fichier', 'Montrer le fichier', 'Là où il est, sur l’ordinateur'],
+  null,
+  ['supprimer-fichier', 'Supprimer', 'Le fichier va à la corbeille'],
+]
+const actionsDe = (x) => (x.doc ? actionsDocument(x.doc) : actionsFichier(x.fichier))
+/** Le menu « Plus » d'un élément de Documents ; et les mêmes actions en toutes lettres, à droite des colonnes. */
+export const menuDe = (x) => volet(actionsDe(x))
+export const fichesDe = (x) => enBoutons(actionsDe(x))
+export const attributsDe = (x) => (x.doc ? html`data-doc="${x.doc.id}"` : html`data-relatif="${x.fichier.relatif}"`)
+export const ouvreDe = (x) => (x.doc ? 'ouvrir' : pourPdf(x.nom) ? 'modifier-fichier' : 'ouvrir-fichier')
+export const sousDe = (x) => html`<span class="et-genre">${x.doc ? GENRES[x.doc.outil] : 'Fichier'}</span> · ${x.doc?.par === 'claude' ? 'par Claude, à relire' : quand(x.date, { heure: false })}`
+
+/** `dossier` : son chemin, s'il faut le dire ; `glisse` : de quoi le reconnaître quand on le glisse sur un dossier. */
 export const ligne = (d, { date = true, dossier = '', glisse = null } = {}) => html`
   <li class="et-ligne" data-doc="${d.id}" ${glisse && html`draggable="true" data-glisse="${glisse}"`}>
-    <button class="et-ligne__texte" type="button" data-faire="ouvrir"><b>${d.titre}</b><span><span class="et-genre" style="display:inline">${GENRES[d.outil]}</span>${d.par === 'claude' && ' · par Claude, à relire'}${d.sousTitre && ` · ${d.sousTitre}`}${dossier && ` · dans ${dossier}`}</span></button>
+    <button class="et-ligne__texte" type="button" data-faire="ouvrir"><b>${d.titre}</b><span><span class="et-genre" style="display:inline">${GENRES[d.outil]}</span>${d.par === 'claude' && ' · par Claude, à relire'}${d.sousTitre && ` · ${d.sousTitre}`}${dossier && ` · dans ${lisible(dossier)}`}</span></button>
     <div class="et-ligne__actions">
       ${date && html`<span class="et-ligne__date">${quand(d.modifie, { heure: false })}</span>`}
       <button class="et-lien" type="button" data-faire="pdf" ${d.pdf ? html`title="Ouvrir le PDF, fait ${quand(d.pdf.date)}"` : html`style="visibility:hidden"`}>PDF</button>
-      <details class="et-menu"><summary class="et-lien et-lien--doux">Plus</summary><div class="et-menu__volet">
-        <button type="button" data-faire="montrer">Montrer le fichier<small>Là où il est, sur l’ordinateur</small></button>
-        <button type="button" data-faire="ranger">Ranger dans un dossier</button>
-        ${d.outil === 'courriers' && html`<button type="button" data-faire="repartir">Repartir de ce courrier<small>Le même texte, pour quelqu’un d’autre</small></button>`}
-        ${d.outil === 'cv' && html`<button type="button" data-faire="dupliquer">Dupliquer<small>Pour une autre version de ce CV</small></button>`}
-        ${d.outil === 'pdf' && html`<button type="button" data-faire="dupliquer">Dupliquer<small>Le même dossier, pour quelqu’un d’autre</small></button>`}
-        <button type="button" data-faire="exemplaire" ${d.pdf ? '' : 'disabled'}>En faire un exemplaire suivi<small>${d.pdf ? 'Avec sa référence : le coffre retient à qui il est' : 'Faites d’abord son PDF'}</small></button>
-        <button type="button" data-faire="versions" ${d.exports || d.copies ? '' : 'disabled'}>Versions gardées<small>${[d.exports && `${d.exports} PDF`, d.copies && pluriel(d.copies, 'autre version', 'autres versions')].filter(Boolean).join(', ') || 'Une à chaque PDF'}</small></button>
-        <hr>
-        <button type="button" data-faire="supprimer">Supprimer<small>${d.outil === 'pdf' ? 'Le PDF et les copies de ses pages vont à la corbeille' : 'Le document et ses PDF vont à la corbeille'}</small></button>
-      </div></details>
+      ${volet(actionsDocument(d))}
     </div>
   </li>`
+export const ligneFichier = ({ fichier: f, cle, dossier }, { dedans = false } = {}) => html`
+  <li class="et-ligne" data-relatif="${f.relatif}" ${dedans && html`draggable="true" data-glisse="${cle}"`}><button class="et-ligne__texte" type="button" data-faire="${ouvreDe({ nom: f.nom })}"><b>${f.nom}</b><span><span class="et-genre" style="display:inline">Fichier</span>${(!dedans || dossier !== f.groupe) && ` · ${f.groupe}`} · ${taille(f.taille)}${!dedans && dossier && dossier !== f.groupe && ` · dans ${lisible(dossier)}`}</span></button>
+    <div class="et-ligne__actions"><span class="et-ligne__date">${quand(f.date, { heure: false })}</span>${volet(actionsFichier(f))}</div></li>`
 
-/** Branche les boutons d'une zone qui contient des lignes. `trouver` rend le document d'un identifiant. */
+/** Branche les boutons d'une zone qui contient des documents ou des fichiers. `trouver` rend le document d'un identifiant. */
 export function brancher(racine, trouver) {
   const pour = (action) => tenter(async (b) => { const d = trouver(b.closest('[data-doc]').dataset.doc); if (d) await action(d) })
+  const fichier = (action) => tenter(async (b) => { const relatif = b.closest('[data-relatif]').dataset.relatif; await action(relatif, relatif.split('/').at(-1)) })
   boutons(racine, {
     ouvrir: pour(ouvrir),
     pdf: pour((d) => appeler('documents.ouvrirPdf', d.id)),
+    signer: pour(dansSonAtelier('signer')),
+    imprimer: pour(dansSonAtelier('imprimer')),
+    'enregistrer-sous': pour(dansSonAtelier('enregistrer-sous')),
     montrer: pour((d) => appeler('documents.montrer', d.id)),
     ranger: pour((d) => ranger({ sorte: 'documents', id: d.id }, d.titre, (x) => x.doc?.id === d.id)),
     repartir: pour((d) => nouveau('courriers', { modele: d.id })),
@@ -52,11 +90,31 @@ export function brancher(racine, trouver) {
     dupliquer: pour(dupliquer),
     versions: pour(versions),
     supprimer: pour(supprimer),
+    'modifier-fichier': fichier((r) => appeler('fichiers.modifier', r)),
+    'ouvrir-fichier': fichier((r) => appeler('fichiers.ouvrir', r)),
+    'imprimer-fichier': fichier(async (r, nom) => { const { imprimer } = await import('../commun/imprimer.js'); await imprimer({ nom, fichier: r }) }),
+    'montrer-fichier': fichier((r) => appeler('fichiers.montrer', r)),
+    'coffre-fichier': fichier((r) => appeler('coffre.ranger', { fichier: r })),
+    'ranger-fichier': fichier((r, nom) => ranger({ sorte: 'fichiers', id: r }, nom, (x) => x.fichier?.relatif === r)),
+    'supprimer-fichier': fichier(async (r, nom) => {
+      if (!await confirmer({ titre: 'Supprimer ce fichier', texte: `« ${nom} » va à la corbeille.`, oui: 'Supprimer', danger: true })) return
+      await appeler('fichiers.supprimer', r)
+      message('Le fichier est à la corbeille')
+    }),
   })
 }
 
+// ---------- « Nouveau » ----------
+const NEUFS = [['textes', 'Texte', 'Une page blanche, à écrire'], ['courriers', 'Courrier', 'L’adresse, l’objet et les formules sont en place'], ['cv', 'CV', 'Depuis votre fiche, avec un modèle'], ['pdf', 'PDF', 'Réunir des fichiers, remplir, signer']]
+/** Tout ce qu'on peut créer, au même endroit. `dossiers` : y ajouter de quoi créer un dossier et apporter un fichier. */
+export const menuNouveau = ({ dossiers = false } = {}) => html`<details class="et-menu et-menu--neuf"><summary class="as-bouton">Nouveau</summary><div class="et-menu__volet">
+  ${NEUFS.map(([outil, nom, dit]) => html`<button type="button" data-faire="neuf" data-outil="${outil}">${nom}<small>${dit}</small></button>`)}
+  ${dossiers && html`<hr><button type="button" data-faire="dossier-neuf">Dossier</button><button type="button" data-faire="apporter">Fichier de l’ordinateur<small>Une copie, rangée ici</small></button>`}</div></details>`
+/** Commence un document ; `dossier` : là où il se rangera à son premier enregistrement. */
+export const neuf = (outil, dossier = '') => (outil === 'cv' ? tenter(nouveauCV)({ dossier }) : nouveau(outil, { dossier }))
+
 // ---------- les dossiers ----------
-/** Tout ce qui se range, chacun avec son dossier, le plus récent d'abord : { tous: [{ cle, genre, nom, date, dossier, recherche, doc | fichier }], rangement }. */
+/** Tout ce qui se range, chacun avec son dossier, le plus récent d'abord : { tous: [{ cle, genre, nom, date, dossier, recherche, doc | fichier }], crees, rangement }. */
 export async function lireRanges() {
   const [docs, fichiers, rangement, suivi] = await Promise.all(['documents.lister', 'fichiers.lister', 'dossiers.lire', 'candidatures.lire'].map((a) => appeler(a)))
   const orgs = new Map(suivi.candidatures.map((c) => [c.id, c.org]))
@@ -64,19 +122,19 @@ export async function lireRanges() {
     ...docs.map((d) => ({ cle: `document/${d.id}`, genre: d.outil, nom: d.titre, date: d.modifie, dossier: dossierDuDocument(d, rangement, orgs), recherche: d.recherche, doc: d })),
     ...fichiers.map((f) => ({ cle: `fichier/${f.relatif}`, genre: 'fichiers', nom: f.nom, date: f.date, dossier: dossierDuFichier(f, rangement), recherche: sansAccents(`${f.nom} ${f.groupe}`), fichier: f })),
   ].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
-  return { tous, rangement }
+  return { tous, crees: Object.keys(rangement.crees), rangement }
 }
-/** Écrit un rangement, le dit, et permet d'y revenir. */
-export async function deplacer(entrees, nom, dit = nom ? `Rangé dans « ${nom} »` : 'Sorti de son dossier') {
-  const avant = await appeler('dossiers.ranger', entrees)
-  message(dit, ['Annuler', tenter(() => appeler('dossiers.ranger', avant))])
+export const entreeDe = (x) => (x.doc ? { sorte: 'documents', id: x.doc.id } : { sorte: 'fichiers', id: x.fichier.relatif })
+/** Écrit un rangement, le dit, et permet d'y revenir. Un dossier où l'on range existe ensuite même vide. */
+export async function deplacer(entrees, chemin, dit = chemin ? `Rangé dans « ${lisible(chemin)} »` : 'Sorti de son dossier') {
+  const avant = await appeler('dossiers.ranger', chemin ? [...entrees, creer(chemin)] : entrees)
+  message(dit, ['Annuler', tenter(() => appeler('dossiers.ranger', avant.toReversed()))])
 }
 async function ranger(entree, titre, celui) {
-  const { tous } = await lireRanges(), actuel = tous.find(celui)?.dossier ?? ''
-  const nom = await choisirDossier({ titre: `Ranger « ${titre} »`, actuel, noms: nomsDe(tous) })
+  const { tous, crees } = await lireRanges(), actuel = tous.find(celui)?.dossier ?? ''
+  const nom = await choisirDossier({ titre: `Ranger « ${titre} »`, actuel, noms: nomsDe(tous, crees) })
   if (nom !== null && nom !== actuel) await deplacer([{ ...entree, nom }], nom)
 }
-export const rangerFichier = (relatif) => ranger({ sorte: 'fichiers', id: relatif }, relatif.split('/').at(-1), (x) => x.fichier?.relatif === relatif)
 
 async function dupliquer(d) {
   const titre = await saisir({ titre: `Dupliquer ce ${GENRES[d.outil]}`, libelle: `Nom du nouveau ${GENRES[d.outil]}`, valeur: `${d.titre} (copie)`, oui: 'Dupliquer' })

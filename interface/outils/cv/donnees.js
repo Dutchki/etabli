@@ -160,7 +160,7 @@ export function normQr(q) {
 export function normaliser(d, base) {
   const s = squelette(base)
   if (!d || typeof d !== 'object') return s
-  const depart = { theme: s.theme, font: s.font, sections: s.sections }
+  const depart = { theme: s.theme, font: s.font, accent: s.accent, sections: s.sections }
   for (const k of ['theme', 'cols', 'accent', 'font', 'density', 'skillStyle', 'titlesLang', 'profil', 'interets']) if (d[k] !== undefined) s[k] = d[k]
   for (const k of ['photo', 'ident', 'contact']) Object.assign(s[k], objet(d[k]))
   for (const k of Object.keys(LISTES)) if (Array.isArray(d[k])) s[k] = d[k].map((i) => ({ ...VIDE[k], ...i }))
@@ -178,6 +178,7 @@ export function normaliser(d, base) {
   Object.assign(s, { zones: normZones(d.zones), blk: normBlocs(d.blk), qr: normQr(d.qr) })
   if (!THEMES.some(([t]) => t === s.theme)) s.theme = depart.theme
   if (!POLICES.some(([p]) => p === s.font)) s.font = POLICES_REMPLACEES[s.font] ?? depart.font
+  if (!/^#[0-9a-f]{6}$/i.test(s.accent)) s.accent = depart.accent
   s.cols = s.cols === 1 ? 1 : 2
   s.density = Math.min(5, Math.max(1, parseInt(s.density, 10) || 3))
   return s

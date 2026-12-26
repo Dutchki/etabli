@@ -4,9 +4,9 @@
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { basename, dirname, extname, join } from 'node:path'
+import { sansAccents } from '../interface/commun/texte.js'
 import { phrasesCoupees, resume as resumeCourrier } from '../interface/outils/courriers/resume.js'
 import { resume as resumeCV } from '../interface/outils/cv/resume.js'
-import { sansAccents } from './documents.js'
 import { ouvrirZip } from './zip.js'
 
 const MAX = 25 * 1024 * 1024

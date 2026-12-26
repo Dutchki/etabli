@@ -29,6 +29,9 @@ export function horodatage(d = new Date()) {
   return `${d.getFullYear()}-${n(d.getMonth() + 1)}-${n(d.getDate())}T${n(d.getHours())}-${n(d.getMinutes())}-${n(d.getSeconds())}-${n(d.getMilliseconds(), 3)}`
 }
 
+/** Ce que le disque refuse, dit simplement. */
+export const PANNES = { ENOSPC: 'Le disque est plein : rien n’a été enregistré.', EDQUOT: 'Il n’y a plus de place pour votre compte : rien n’a été enregistré.', EROFS: 'Ce disque est en lecture seule : rien n’a été enregistré.', EACCES: 'Établi n’a pas le droit d’écrire ici : rien n’a été enregistré.', EPERM: 'Établi n’a pas le droit d’écrire ici : rien n’a été enregistré.', EIO: 'Le disque a une erreur : rien n’a été enregistré.', EFBIG: 'Ce disque refuse un fichier aussi gros : rien n’a été enregistré.' }
+
 export async function existe(chemin) {
   try { await stat(chemin); return true } catch { return false }
 }

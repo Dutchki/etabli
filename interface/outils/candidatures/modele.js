@@ -1,6 +1,8 @@
 // Le suivi des candidatures : ses règles et ses calculs, sans rien d'affiché.
 // Sert à l'écran, au processus principal (import, envoi noté depuis un courrier) et aux essais.
 
+import { sansAccents } from '../../commun/texte.js'
+
 export const STATUTS = {
   echange: 'En discussion',
   entretien: 'Entretien',
@@ -183,10 +185,8 @@ export function trier(liste, tri) {
   return [...liste].sort(par[tri] ?? par.suivi)
 }
 
-export const sansAccents = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 export const texteRecherche = (c) => sansAccents([c.org, c.entite, c.code, c.categorie, c.destinataire.nom, c.destinataire.fonction, c.adresse, c.canal, c.notes, c.prochaine.texte,
   ...c.tels.flatMap((t) => [t.num, t.label]), ...c.emails.map((m) => m.addr), ...c.documents].join(' '))
-export const cherche = (texte, demande) => sansAccents(demande).split(/\s+/).filter(Boolean).every((m) => texte.includes(m))
 
 /** « Jeanne MARTIN » → « Jeanne Martin », pour l'affichage courant. */
 export const nomPropre = (n) => String(n).replace(/(^|[^\p{L}])(\p{Lu})([\p{Lu}'’-]+)(?!\p{L})/gu, (_, a, b, c) => a + b + c.toLowerCase().replace(/([-'’])(\p{L})/gu, (x, s, l) => s + l.toUpperCase()))

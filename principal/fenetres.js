@@ -1,9 +1,10 @@
 // Les fenêtres : l'accueil, une par document, une par page.
 
-import { BrowserWindow, Menu, WebContentsView, app, ipcMain, nativeTheme, screen, session, shell } from 'electron'
-import { readFileSync } from 'node:fs'
-import { basename, extname, join, resolve } from 'node:path'
-import { ecrireFichier, ecrireJSON } from './dossier.js'
+import { BrowserWindow, Menu, WebContentsView, app, dialog, ipcMain, nativeTheme, screen, session, shell } from 'electron'
+import { existsSync, readFileSync } from 'node:fs'
+import { stat } from 'node:fs/promises'
+import { basename, dirname, extname, join, resolve } from 'node:path'
+import { cheminLibre, ecrireFichier, ecrireJSON } from './dossier.js'
 import { servirPage } from './protocole.js'
 
 const RACINE = resolve(import.meta.dirname, '..')
@@ -22,6 +23,24 @@ export function ouvrirDehors(url) {
 export const imprimer = (wc) => new Promise((ok, ko) => {
   wc.print({ silent: false, printBackground: true, margins: { marginType: 'none' } }, (fait, raison) => (fait || /cancell?ed/i.test(raison) ? ok(fait) : ko(new Error('L’impression n’est pas partie. Vérifiez l’imprimante, ou recopiez les mots à la main.'))))
 })
+
+/**
+ * Où enregistrer une copie hors d'Établi : { chemin, remplacer }, ou null. Le nom proposé est toujours libre. Remplacer un
+ * fichier se demande ici : toutes les fenêtres d'enregistrement ne le font pas, et seul un oui permet de l'écraser.
+ * `sauf` : un fichier qui ne se remplace pas, celui dont vient la copie. `ici` : le dossier de la dernière fois.
+ */
+export async function choisirOu(fenetre, nom, { titre = 'Enregistrer une copie', sauf = null, ici = null } = {}) {
+  const n = basename(String(nom)), x = extname(n), autre = (message, detail, ...plus) => dialog.showMessageBox(fenetre, { type: 'warning', title: titre, message, detail, buttons: ['Choisir un autre nom', ...plus], defaultId: 0, cancelId: 0 })
+  for (let la = ici && existsSync(ici) ? ici : app.getPath('downloads'); ;) {
+    const r = await dialog.showSaveDialog(fenetre, { title: titre, defaultPath: await cheminLibre(la, n.slice(0, n.length - x.length), x), filters: x ? [{ name: x.slice(1).toUpperCase(), extensions: [x.slice(1)] }] : [] }), c = r.filePath
+    if (r.canceled || !c) return null
+    la = dirname(c)
+    const deja = await stat(c).catch(() => null), source = sauf && deja && await stat(String(sauf)).catch(() => null)
+    if (source && source.dev === deja.dev && source.ino === deja.ino) { await autre('C’est le fichier d’origine.', 'L’exemplaire prendrait sa place, et vous ne l’auriez plus. Donnez-lui un autre nom.'); continue }
+    if (deja && (await autre(`« ${basename(c)} » existe déjà.`, 'Le remplacer efface ce qu’il contient.', 'Le remplacer')).response !== 1) continue
+    return { chemin: c, remplacer: !!deja }
+  }
+}
 
 export class Fenetres {
   /** `surFermeture` reçoit l'outil dont une fenêtre vient de se fermer. */
@@ -94,7 +113,7 @@ export class Fenetres {
   /** `params` : { id } pour un document existant, ou de quoi en commencer un : { nouveau, candidature, modele, base }. */
   ouvrirDocument(outil, params) {
     const deja = params.id && this.documents.get(params.id)
-    if (deja && !deja.isDestroyed()) { montrer(deja); return deja }
+    if (deja && !deja.isDestroyed()) { montrer(deja); if (params.faire) deja.webContents.send('etabli:faire', params.faire); return deja }
     const requete = new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== ''))
     const f = this.nouvelle(outil, `outils/${outil}/index.html?${requete}`, { largeur: 1360, hauteur: 920, min: [900, 600], decalage: (this.documents.size % 5) * 28 })
     f.documentId = params.id ?? null
@@ -105,8 +124,8 @@ export class Fenetres {
   }
 
   /** Des PDF ou des photos donnés à Établi : une fenêtre d'assemblage, qui vient les chercher. */
-  ouvrirPdf(chemins) {
-    const f = this.ouvrirDocument('pdf', { nouveau: 1, recus: chemins.length || null })
+  ouvrirPdf(chemins, params = {}) {
+    const f = this.ouvrirDocument('pdf', { nouveau: 1, recus: chemins.length || null, ...params })
     f.recus = chemins
     return f
   }
@@ -236,16 +255,42 @@ function montrer(f) {
   f.focus()
 }
 
-/** Avant de fermer, l'interface finit d'enregistrer ce qui vient d'être tapé (deux secondes au plus, sauf pour un gros PDF). */
-function fermerProprement(f, delai = 2000) {
-  let pret = false
+/**
+ * Avant de fermer, l'interface finit d'enregistrer ce qui vient d'être tapé, et ce qu'elle est en train de sortir. Si le disque refuse,
+ * ou si elle ne dit rien pendant `delai`, la personne choisit : ce qu'elle a tapé n'est peut-être que dans cette fenêtre.
+ */
+function fermerProprement(f, delai = 5000) {
+  let oui = false, attente = null, question = null
+  const demander = async (o) => {
+    question = new AbortController()
+    const { signal } = question, { response } = await dialog.showMessageBox(f, { type: 'warning', title: 'Établi', defaultId: 0, cancelId: 0, signal, ...o })
+    if (signal.aborted) return null // elle vient de répondre
+    question = null
+    return response === 1
+  }
+  const fermer = () => { oui = true; question?.abort(); if (!f.isDestroyed()) f.close() }
+  const attendre = () => {
+    attente = setTimeout(async () => {
+      const r = await demander({ message: 'Établi n’a pas fini d’enregistrer cette fenêtre.', detail: 'Le disque est lent, ou la fenêtre ne répond plus.', buttons: ['Attendre', 'Fermer quand même'] })
+      if (r) fermer()
+      else if (r === false) attendre()
+    }, delai)
+  }
+  /** Elle a fini. `souci` : pourquoi ce qui y est tapé n'est pas sur le disque. */
+  f.fini = async (souci = '') => {
+    if (oui || !attente) return
+    clearTimeout(attente)
+    if (!souci) return fermer()
+    question?.abort()
+    if (await demander({ message: 'Ce que vous venez d’écrire n’est pas enregistré.', detail: `${souci}\n\nRevenez à la fenêtre pour le copier ailleurs, ou faites de la place sur le disque.`, buttons: ['Revenir', 'Fermer quand même'] })) return fermer()
+    attente = null
+  }
   f.on('close', (e) => {
-    if (pret || f.webContents.isCrashed()) return
+    if (oui || f.webContents.isCrashed()) return
     e.preventDefault()
-    const finir = () => { if (!pret) { pret = true; if (!f.isDestroyed()) f.close() } }
-    f.fini = finir
+    if (attente) return
+    attendre()
     f.webContents.send('etabli:avant-fermeture')
-    setTimeout(finir, delai)
   })
 }
 

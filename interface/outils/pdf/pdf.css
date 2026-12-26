@@ -2,6 +2,9 @@
 .pd-nom { max-width: none; padding: var(--px-5) 0; border-bottom: 1px solid var(--line-hairline); }
 #avis > .et-note { margin-top: var(--px-4); font-size: 14.5px; }
 
+/* Le même écran dans la fenêtre du coffre : ce qui n'a de sens que dans l'une ou dans l'autre. */
+[data-coffre] .pd-ordinaire, html:not([data-coffre]) .pd-coffre { display: none; }
+
 /* ---------- une page, à toute échelle ----------
    <div class="pd-cadre" data-theme="jour" data-tour="90" style="--l:595;--h:842"><div class="pd-feuille"><canvas>, .annotationLayer, .pd-poses */
 .pd-cadre { position: relative; width: calc(var(--l) * var(--k) * 1px); height: calc(var(--h) * var(--k) * 1px); overflow: hidden; background: var(--asalas-blanc); color: var(--asalas-encre); }
@@ -34,6 +37,11 @@
 /* ---------- les outils ---------- */
 .pd-outils { display: flex; align-items: baseline; gap: var(--px-4); }
 .pd-outils button[aria-pressed='true'] { border-bottom: 2px solid var(--line-filet); }
+/* « Remplir » : les valeurs de la fiche, ou d'un contact. */
+.pd-valeurs[inert] { opacity: var(--etat-desactive-opacite); }
+.pd-valeurs .et-menu__volet { left: 0; right: auto; max-height: min(520px, 70vh); overflow-y: auto; overscroll-behavior: contain; }
+.pd-valeurs__titre { padding: 6px 16px 2px; color: var(--text-muted); font-size: 12.5px; }
+.pd-valeurs .et-menu__volet button { overflow-wrap: anywhere; }
 /* Par-dessus les pages, sans les pousser : ce qu'on vient de choisir ne bouge pas sous la main. */
 .pd-reglages, .pd-astuce { position: absolute; left: 0; right: 0; top: 44px; z-index: 5; }
 .pd-reglages { gap: var(--px-2) var(--px-4); border-top: 1px solid var(--line-hairline); border-bottom: 1px solid var(--line-hairline); background: var(--surface-bloc); }
@@ -52,22 +60,13 @@
 .pd-scene--pose .pd-cadre { cursor: crosshair; }
 .pd-manque { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--px-6); color: var(--gris-600); font-size: 14px; text-align: center; }
 
-/* ---------- ce qui est posé dessus ---------- */
-.pd-pose { position: absolute; transform-origin: 0 0; text-rendering: geometricPrecision; white-space: pre; font-kerning: normal; }
-.pd-pose :is(svg, img) { display: block; width: 100%; height: 100%; }
+/* ---------- ce qui est posé dessus, quand on le tient (le reste : poses.css) ---------- */
 .pd-page .pd-pose { pointer-events: auto; outline: 1px dashed transparent; outline-offset: 3px; cursor: move; touch-action: none; }
 .pd-page .pd-pose:hover { outline-color: var(--gris-400); }
 .pd-page .pd-pose--prise, .pd-page .pd-pose:focus-visible { outline: 1px solid var(--line-filet); }
 .pd-page .pd-pose--ecrite { cursor: text; }
 .pd-texte { display: block; min-width: 0.4em; outline: none; }
 .pd-poignee { position: absolute; right: -9px; bottom: -9px; width: 12px; height: 12px; border: 2px solid var(--asalas-blanc); background: var(--line-filet); cursor: nwse-resize; touch-action: none; }
-.pd-filigrane { position: absolute; overflow: hidden; rotate: -32deg; color: var(--asalas-encre); font-family: Arial, 'Liberation Sans', sans-serif; font-weight: 700; opacity: 0.2; white-space: pre; pointer-events: none; }
-.pd-filigrane p { margin: 0; overflow: hidden; }
-
-/* Une réponse de formulaire, écrite par Établi dans le PDF. */
-.pd-reponse { position: absolute; display: grid; align-content: center; padding: 0 calc(2px * var(--k)); font-family: Arial, 'Liberation Sans', sans-serif; line-height: 1.2; white-space: pre; }
-.pd-reponse--lignes { align-content: start; padding-top: calc(1px * var(--k)); white-space: pre-wrap; overflow-wrap: anywhere; }
-.pd-reponse b { position: absolute; top: 0; bottom: 0; display: grid; place-content: center; font-weight: 400; }
 
 /* ---------- les champs d'un formulaire (la couche de PDF.js) ---------- */
 .annotationLayer { --champ: color-mix(in srgb, var(--surface-appui) 75%, transparent); position: absolute; left: 0; top: 0; pointer-events: none; transform-origin: 0 0; color-scheme: only light; }
@@ -94,7 +93,8 @@
 .annotationLayer .textWidgetAnnotation input.comb { --comb-width: 0px; --comb-letter-spacing: calc(var(--comb-width) - 1ch); padding: 0; overflow-x: hidden; font-family: monospace; letter-spacing: var(--comb-letter-spacing); text-indent: calc(var(--comb-offset, 0) * var(--comb-width) + var(--comb-letter-spacing) / 2); }
 .annotationLayer .hasOwnCanvas:not(.sandboxModified) :is(input, textarea) { display: none; }
 .annotationLayer .hasOwnCanvas.sandboxModified canvas.annotationContent { display: none; }
-.pd-scene--pose .annotationLayer section { pointer-events: none; }
+/* Un texte se pose par-dessus une case ; une valeur de la fiche, elle, va dedans. */
+.pd-scene--pose:not(.pd-scene--valeur) .annotationLayer section { pointer-events: none; }
 
 /* ---------- rien encore ---------- */
 .pd-depot { display: grid; gap: var(--px-3); justify-items: center; max-width: 560px; margin: 12vh auto 0; padding: var(--px-10) var(--px-6); border: 1px dashed var(--bordure-champ); background: var(--surface-page); text-align: center; }
@@ -104,21 +104,5 @@
 .pd-depot .et-actions { justify-content: center; margin-top: var(--px-2); }
 .pd-survol .pd-scene, .pd-survol .pd-depot { outline: 2px dashed var(--line-filet); outline-offset: -6px; }
 
-/* ---------- la fenêtre « Prendre dans Établi » ---------- */
-.pd-prendre li label { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 0 var(--px-3); align-items: baseline; padding: 9px 0; border-bottom: 1px solid var(--line-hairline); cursor: pointer; }
-.pd-prendre li label:hover { background: var(--etat-survol-surface); }
-.pd-prendre input[type='checkbox'] { width: 17px; height: 17px; margin: 0; translate: 0 3px; accent-color: var(--asalas-rouge-profond); }
-.pd-prendre small { display: block; color: var(--text-muted); }
-.pd-prendre .pd-refaire { color: var(--text-accent-actif); }
-.pd-prendre h3 { margin: var(--px-4) 0 0; }
-
-/* ---------- à l'impression : seulement ce qui est posé sur les pages ---------- */
-#couches { display: none; }
-@media print {
-  html, body { display: block; height: auto; overflow: visible; background: none; }
-  body > *:not(#couches) { display: none !important; }
-  #couches { display: block; print-color-adjust: exact; }
-  /* `contain` : une couche est d'un seul tenant. Sans lui, les lignes en biais du filigrane se décalent au bord de la page. */
-  .pd-couche { position: relative; contain: strict; break-after: page; break-inside: avoid; }
-  .pd-couche:last-child { break-after: auto; }
-}
+/* Un document sans PDF à jour, dans la fenêtre « Prendre dans Établi ». */
+.et-prendre .pd-refaire { color: var(--text-accent-actif); }

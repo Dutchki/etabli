@@ -1,6 +1,6 @@
 // L'atelier d'un CV.
 
-import { appeler, sur } from '../../commun/api.js'
+import { appeler } from '../../commun/api.js'
 import { Atelier, Feuille } from '../../commun/atelier.js'
 import { confirmer, message, saisir, tenter } from '../../commun/dialogue.js'
 import { $, $$, attendre, boutons, html, pluriel, poser } from '../../commun/html.js'
@@ -15,7 +15,19 @@ import { resume } from './resume.js'
 const demande = Object.fromEntries(new URLSearchParams(location.search))
 let nom = ''
 const donnees = () => ({ nom, base, cv: S })
-const atelier = new Atelier('cv', () => ({ ...resume(nom, S), donnees: donnees() }), { id: demande.id ?? null, surEtat: (t) => { $('#etat').textContent = t }, recevoir: (d) => { ouvrir(d); remplir(); rendreFeuille() } })
+const atelier = new Atelier('cv', () => ({ ...resume(nom, S), donnees: donnees() }), {
+  id: demande.id ?? null, dossier: demande.dossier,
+  surEtat: (t) => { $('#etat').textContent = t },
+  recevoir: (d) => { ouvrir(d); remplir(); rendreFeuille() },
+  sorties: {
+    quoi: 'Le CV', pages: () => pagesDuCV,
+    pret: async () => {
+      rendreFeuille() // ce qui vient d'être tapé y est
+      const n = rendre().aCompleter
+      return !n || confirmer({ titre: 'Des passages sont à compléter', texte: `${pluriel(n, 'passage')} entre crochets, en jaune sur la feuille. Continuer quand même ?`, oui: 'Continuer' })
+    },
+  },
+})
 const feuille = new Feuille({ scene: $('#scene'), boite: $('#boite'), echelle: $('#echelle'), feuille: $('#sheet'), zoom: $('#zoom') })
 
 function ouvrir(d) {
@@ -25,7 +37,7 @@ function ouvrir(d) {
 }
 
 // ---------- la feuille ----------
-let hauteurPage = 0
+let hauteurPage = 0, pagesDuCV = 1
 function rendreFeuille() {
   const f = $('#sheet'), r = rendre()
   f.className = `sheet t-${S.theme}`
@@ -53,6 +65,7 @@ function mesurer() {
   const bas = Math.max(0, ...$$('.cv-sec, .head, .band, .contact, .ph, .cv-row, .sb-top, .qr-box', f).map((x) => (x.getBoundingClientRect().bottom - cadre.top) / k))
   const marge = (hauteurPage * 6) / 297
   const pages = bas <= hauteurPage - marge ? 1 : Math.ceil((bas + marge) / hauteurPage)
+  pagesDuCV = pages
   if (pages === 1) Object.assign(f.style, { height: '297mm', overflow: 'hidden' })
   else {
     f.style.minHeight = `${pages * 297}mm`
@@ -247,13 +260,6 @@ $('form').addEventListener('input', (e) => {
 })
 
 // ---------- les commandes ----------
-const pdf = tenter(async () => {
-  rendreFeuille()
-  const n = $$('mark.todo', $('#sheet')).length
-  if (n && !await confirmer({ titre: 'Des passages sont à compléter', texte: `${pluriel(n, 'passage')} entre crochets, en jaune sur la feuille. Enregistrer le PDF quand même ?`, oui: 'Enregistrer' })) return
-  await atelier.pdf(resume(nom, S).nomFichier)
-})
-sur('pdf', pdf)
 const enregistre = (action) => tenter(async () => { atelier.change ||= !atelier.id; await atelier.enregistrer(); if (atelier.id) await action(atelier.id) })
 const deplacerBloc = (pas) => (b) => {
   const i = +b.closest('[data-i]').dataset.i, j = i + pas
@@ -265,7 +271,6 @@ const deplacerBloc = (pas) => (b) => {
 
 boutons(document.body, {
   accueil: () => appeler('app.accueil'),
-  pdf,
   agrandir: () => feuille.changer(0.1),
   reduire: () => feuille.changer(-0.1),
   copier: tenter(async () => { await appeler('app.copier', texteBrut()); message('CV copié en texte') }),
@@ -329,5 +334,5 @@ if (!S) poserCV(normaliser(null, 'it'), 'it')
 remplir()
 rendreFeuille()
 if (!demande.id) $('#nom-cv').select()
-document.fonts.ready.then(rendreFeuille)
+document.fonts.ready.then(() => { rendreFeuille(); atelier.faire(demande.faire) })
 document.fonts.addEventListener('loadingdone', mesurer)

@@ -5,10 +5,12 @@ import { $, boutons, html, poser } from '../../commun/html.js'
 import { dessinSignature } from './poses.js'
 
 /**
- * @param {{ fiche?: boolean }} options  `fiche` : on est déjà dans la fiche, la question de l'y garder ne se pose pas
+ * @param {{ ou?: 'atelier' | 'fiche' | 'coffre' }} options  `fiche` : on y est déjà, la question de l'y garder ne se pose pas ;
+ *   `coffre` : l'atelier du coffre n'écrit rien dans Établi, la signature ne sert que cette fois
  * @returns {Promise<{ signature: object | null, garder: boolean } | null>}  null : on a renoncé
  */
-export function demanderSignature(actuelle, { fiche = false } = {}) {
+export function demanderSignature(actuelle, { ou = 'atelier' } = {}) {
+  const fiche = ou === 'fiche', garder = ou === 'atelier'
   return new Promise((repondre) => {
     let traits = [], enCours = null, faite = actuelle ?? null, reponse = null
     const d = document.createElement('dialog')
@@ -18,8 +20,8 @@ export function demanderSignature(actuelle, { fiche = false } = {}) {
       <div class="as-fenetre__corps"><h2 id="pd-signer-titre" class="as-titre as-titre--section-ecran">Votre signature</h2><p id="pd-signer-aide"></p>
         <div class="pd-signer" data-theme="jour" id="pd-signer"></div>
         <div class="et-actions"><button class="et-lien" type="button" data-faire="effacer">Recommencer</button><button class="et-lien" type="button" data-faire="photo">Prendre sur une photo</button></div>
-        <label class="as-case" style="font-size:14.5px" ${fiche && 'hidden'}><input type="checkbox" id="pd-garder" checked>La garder dans votre fiche, pour les prochaines fois</label>
-        <div class="et-question__choix"><button class="as-bouton" type="button" data-faire="prendre" id="pd-prendre-signature">${fiche ? 'Garder cette signature' : 'Utiliser cette signature'}</button>${actuelle && html`<button class="et-lien et-lien--doux" type="button" data-faire="oublier">L’enlever de ma fiche</button>`}</div></div>`)
+        <label class="as-case" style="font-size:14.5px" ${!garder && 'hidden'}><input type="checkbox" id="pd-garder" ${garder && 'checked'}>La garder dans votre fiche, pour les prochaines fois</label>
+        <div class="et-question__choix"><button class="as-bouton" type="button" data-faire="prendre" id="pd-prendre-signature">${fiche ? 'Garder cette signature' : 'Utiliser cette signature'}</button>${actuelle && ou !== 'coffre' && html`<button class="et-lien et-lien--doux" type="button" data-faire="oublier">L’enlever de ma fiche</button>`}</div></div>`)
     document.body.append(d)
     const zone = $('#pd-signer', d)
     let toile = null, dessin = null

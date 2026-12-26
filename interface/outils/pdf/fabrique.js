@@ -1,8 +1,10 @@
 // Du plan au fichier : remplir, réunir, poser ce qui est écrit dessus, fondre le filigrane, alléger.
 
+import { appeler } from '../../commun/api.js'
+import { $ } from '../../commun/html.js'
 import { groupes, rempli } from './donnees.js'
 import { assembler, calques, enImages, fermer, mesure, ouvrir, travailler } from './moteur.js'
-import { imprimerCouches } from './poses.js'
+import { dessinerCouches } from './poses.js'
 import { resume } from './resume.js'
 
 // Un site qui demande « 2 Mo au plus » compte parfois en millions : la plus petite des deux façons passe partout.
@@ -35,6 +37,17 @@ export async function fabriquer(S, fichiers, { dire = () => {}, limite = S.limit
   if (!limite || avant <= enOctets(limite)) return { octets, avant, atteint: true, images: 0 }
   dire('Allègement…')
   return { avant, ...await travailler('alleger', { octets, limite: enOctets(limite) }, (e) => dire(`Allègement. ${e}`)) }
+}
+
+/** Imprime ce qui est posé sur les pages : { couches, places }, `couches` étant un PDF, ou null s'il n'y a rien. */
+async function imprimerCouches({ pages, poses, filigrane }, mesures, reponses) {
+  // Dans le coffre, un cadre ne s'imprime pas seul : la fenêtre qui l'entoure dessine les couches à sa place, avec le même code.
+  if (window.etabli.depart.coffre) return appeler('coffre.couches', { pages: pages.map(({ id }) => ({ id })), poses, filigrane, mesures, reponses })
+  const zone = $('#couches')
+  try {
+    const places = await dessinerCouches(zone, { pages, poses, filigrane }, mesures, reponses)
+    return places.length ? { couches: new Uint8Array(await appeler('pdf.couches')), places } : { couches: null, places }
+  } finally { zone.replaceChildren() }
 }
 
 /** Les pages au filigrane deviennent des images : il ne peut plus en être retiré. Les autres restent comme elles sont. */
