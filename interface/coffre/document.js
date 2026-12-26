@@ -2,13 +2,13 @@
 
 import { confirmer, message, tenter } from '../commun/dialogue.js'
 import { $, boutons, html, poser } from '../commun/html.js'
-import { nomsDe } from '../commun/dossiers.js'
+import { cheminPropre, lisible } from '../commun/chemins.js'
+import { connu } from '../commun/dossiers.js'
+import { imprimerPapier, sortirOriginal } from './dehors.js'
 import { direPreuve, faireExemplaire, prouver, sortirPreuve } from './exemplaires.js'
 import { tenir, uneSeule } from './fiche.js'
 import { GENRES, deviner, genreDuDossier, titreDuGenre } from './genres.js'
-import { demander, gardien, le, poids, visionneuse } from './liens.js'
-
-const VISIBLES = /^(application\/pdf|image\/(jpeg|png|webp|gif|bmp|avif))$/
+import { gardien, le, poids, pourPdf, visible, visionneuse } from './liens.js'
 
 /**
  * Un texte à modifier, et de quoi le rendre tel quel : ses fins de ligne, sa marque de début. Ce qui ne reviendrait pas à
@@ -23,13 +23,14 @@ export function lireTexte(octets) {
   return { texte: seul, rendre: (x) => new TextEncoder().encode(crlf ? x.replaceAll('\n', '\r\n') : x) }
 }
 
-export const ouvrirDocument = uneSeule(async (id, { docs, rafraichir }) => {
+/** `noms` : les dossiers qui existent ; `ouvrirAtelier` : l'atelier PDF du coffre (atelier.js). */
+export const ouvrirDocument = uneSeule(async (id, { noms, rafraichir, ouvrirAtelier }) => {
   const doc = (await gardien('lister', {})).find((x) => x.id === id)
   if (!doc) throw new Error('Ce document n’est plus dans le coffre.')
   const note = doc.type === 'text/plain' && doc.taille < 1024 * 1024
   // Trop gros, ou d'un genre qu'Établi ne montre pas : il ne vient pas jusqu'ici. Abîmé ou absent, sa fiche s'ouvre quand même.
   let octets = null, souci = null
-  if (note || (VISIBLES.test(doc.type) && doc.taille < 200 * 1024 * 1024)) try { ({ octets } = await gardien('lire', id)) } catch (e) { if (e.code !== 'abime' && e.code !== 'manque') throw e; souci = e.message }
+  if (note || (visible(doc) && doc.taille < 200 * 1024 * 1024)) try { ({ octets } = await gardien('lire', id)) } catch (e) { if (e.code !== 'abime' && e.code !== 'manque') throw e; souci = e.message }
   const d = document.createElement('dialog')
   d.className = 'as-fenetre co-document'
   d.setAttribute('aria-labelledby', 'co-nom')
@@ -38,16 +39,16 @@ export const ouvrirDocument = uneSeule(async (id, { docs, rafraichir }) => {
   poser(d, html`<div class="as-fenetre__barre"><p class="as-fenetre__chemin">coffre</p><button class="as-fenetre__fermer" type="button" data-faire="fermer">Fermer (Échap)</button></div>
     <div class="as-fenetre__corps"><div class="co-vue" id="co-vue"></div>
       <form class="co-fiche" autocomplete="off"><h2 id="co-nom" class="as-masque">${doc.nom}</h2>
+        <div class="et-actions">${octets && pourPdf(doc) && html`<button class="as-bouton as-bouton--petit" type="button" data-faire="atelier" title="Dans l’atelier PDF du coffre : écrire dessus, signer, réunir">Modifier</button><button class="et-lien" type="button" data-faire="imprimer">Imprimer</button>`}<button class="et-lien" type="button" data-faire="sortir" title="En clair, là où vous le dites">Sortir une copie</button></div>
         <label class="as-champ"><span class="as-champ__libelle">Nom</span><input class="as-champ__saisie" name="nom" value="${doc.nom}" required></label>
-        <label class="as-champ"><span class="as-champ__libelle">Dossier</span><input class="as-champ__saisie" name="dossier" value="${doc.dossier}" list="co-dossiers"><datalist id="co-dossiers">${nomsDe(docs).map((x) => html`<option value="${x}"></option>`)}</datalist></label>
+        <label class="as-champ"><span class="as-champ__libelle">Dossier</span><input class="as-champ__saisie" name="dossier" value="${lisible(doc.dossier)}" list="co-dossiers"><datalist id="co-dossiers">${noms.map((x) => html`<option value="${lisible(x)}"></option>`)}</datalist></label>
         <label class="as-champ"><span class="as-champ__libelle">Type</span><select class="as-champ__saisie" name="genre"><option value="">${seul ? `${titreDuGenre(seul)} (deviné)` : 'Non classé'}</option>${GENRES.map((g) => html`<option value="${g.id}" ${g.id === doc.choisi ? 'selected' : ''}>${g.titre}</option>`)}</select></label>
         <label class="as-champ"><span class="as-champ__libelle">Expire le <small>Pour une pièce d’identité, une assurance</small></span><input class="as-champ__saisie" type="date" name="expire" value="${doc.expire}"></label>
         <label class="as-champ"><span class="as-champ__libelle">Note</span><textarea class="as-champ__saisie" name="note">${doc.note}</textarea></label>
         <p class="co-etat" role="status">${poids(doc.taille)}, ajouté ${le(doc.ajoute)}${doc.preuve && ` · ${direPreuve(doc.preuve)}`}</p>
         <p class="co-donnes" id="co-donnes"></p>
         <div class="co-fiche__actions">
-          ${octets && VISIBLES.test(doc.type) && html`<button class="et-lien" type="button" data-faire="exemplaire">En faire un exemplaire pour quelqu’un</button>`}
-          <button class="et-lien" type="button" data-faire="sortir">Sortir l’original</button>
+          ${octets && visible(doc) && html`<button class="et-lien" type="button" data-faire="exemplaire">En faire un exemplaire pour quelqu’un</button>`}
           ${!note && html`<button class="et-lien" type="button" data-faire="ailleurs">Ouvrir dans une autre application</button>`}
           <span id="co-preuve"></span>
           <button class="et-lien et-lien--doux" type="button" data-faire="jeter">Mettre à la corbeille du coffre</button></div></form></div>`)
@@ -60,6 +61,7 @@ export const ouvrirDocument = uneSeule(async (id, { docs, rafraichir }) => {
     enregistrer: async (quoi) => {
       const c = Object.fromEntries(new FormData(f))
       if (!c.nom.trim()) c.nom = doc.nom
+      c.dossier = connu(cheminPropre(c.dossier), noms)
       const r = quoi.has('texte') ? await gardien('remplacer', id, rendre($('textarea', zone).value), c) : await gardien('modifier', id, c)
       doc.nom = c.nom
       if (r.gardee) { doc.preuve = null; message(`La preuve de date ne vaut que pour la version d’avant : elle reste à côté, sous le nom « ${r.gardee} ».`); montrerPreuve() }
@@ -82,7 +84,7 @@ export const ouvrirDocument = uneSeule(async (id, { docs, rafraichir }) => {
     v = visionneuse(zone)
     v.demander({ sorte: 'theme', nuit: document.documentElement.dataset.theme === 'nuit' }, 'theme').catch(() => {})
     v.demander({ sorte: 'montrer', octets, type: doc.type, nom: doc.nom }, 'montre').catch((e) => { v.retirer(); v = null; poser(zone, html`<div class="co-vue__rien"><p>${e.message}</p></div>`) })
-  } else poser(zone, html`<div class="co-vue__rien"><p>${VISIBLES.test(doc.type) ? 'Ce document est trop gros pour être montré ici.' : 'Établi ne montre pas ce genre de fichier.'}</p><p>« Ouvrir dans une autre application » en fait une copie en lecture seule, en mémoire vive, qui disparaît au verrouillage.</p></div>`)
+  } else poser(zone, html`<div class="co-vue__rien"><p>${visible(doc) ? 'Ce document est trop gros pour être montré ici.' : 'Établi ne montre pas ce genre de fichier.'}</p><p>« Ouvrir dans une autre application » en fait une copie en lecture seule, en mémoire vive, qui disparaît au verrouillage.</p></div>`)
 
   // ---------- à droite ----------
   f.addEventListener('input', (e) => {
@@ -103,19 +105,14 @@ export const ouvrirDocument = uneSeule(async (id, { docs, rafraichir }) => {
     const l = await gardien('exemplaires', { source: id })
     poser($('#co-donnes', d), l.length ? html`Donné à ${l.slice(0, 6).map((x, i) => html`${i > 0 && ', '}${x.pour} (${le(x.le)})`)}${l.length > 6 && ` et ${l.length - 6} de plus`}` : '')
   }
-  const sorti = (chemin, nom) => message(`« ${nom} » est sorti du coffre, en clair`, ['Montrer', () => demander('montrer', chemin)])
   boutons(d, {
     fermer,
     exemplaire: tenter(async () => { await garder(); await faireExemplaire({ nom: doc.nom, type: doc.type, octets, source: id, prudent: (f.genre.value || seul) === 'identite' }, { rafraichir: async () => { await Promise.all([donnes(), rafraichir()]) } }) }),
     prouver: tenter(async () => { await garder(); d.close(); await prouver(id, rafraichir) }),
     preuve: tenter(() => sortirPreuve(id, doc.nom, doc.preuve)),
-    sortir: tenter(async () => {
-      await garder()
-      const ou = await demander('ou', doc.nom)
-      if (!ou) return
-      const r = await gardien('exporter', id, ou)
-      sorti(ou.chemin, r.nom)
-    }),
+    sortir: tenter(async () => { await garder(); await sortirOriginal(id, doc.nom) }),
+    atelier: tenter(async () => { await garder(); d.close(); await ouvrirAtelier({ document: { ...doc } }) }),
+    imprimer: tenter(async () => { await garder(); await imprimerPapier({ id, nom: doc.nom, type: doc.type }) }),
     ailleurs: tenter(async () => { await gardien('montrerAilleurs', id); message('Une copie en lecture seule s’ouvre. Elle disparaîtra quand le coffre se verrouillera.') }),
     jeter: tenter(async () => {
       if (!await confirmer({ titre: `Mettre « ${doc.nom} » à la corbeille`, texte: 'Il y reste trente jours, toujours chiffré, puis il est effacé.', oui: 'Mettre à la corbeille' })) return

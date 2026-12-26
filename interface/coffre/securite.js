@@ -1,9 +1,10 @@
 // Le panneau « Sécurité » : le verrouillage, la phrase, la feuille de secours, la clé, la vérification, le journal.
 
+import { lisible } from '../commun/chemins.js'
 import { confirmer, message, saisir, tenter } from '../commun/dialogue.js'
 import { $, boutons, fin, html, pluriel, poser } from '../commun/html.js'
 import { creerSignature } from './exemplaires.js'
-import { demander, gardien, le, longuement, poids } from './liens.js'
+import { SORTES, demander, gardien, le, longuement, poids } from './liens.js'
 import { GARDER, nouvellePhrase } from './phrase.js'
 import { feuilleDeSecours, marquerFaite } from './secours.js'
 
@@ -102,7 +103,7 @@ export async function securite({ infos, etat, rafraichir }) {
       f.setAttribute('aria-labelledby', 'co-ancien')
       poser(f, html`<div class="as-fenetre__barre"><p class="as-fenetre__chemin">coffre d’avant</p><button class="as-fenetre__fermer" type="button" data-faire="fermer">Fermer (Échap)</button></div>
         <form class="as-fenetre__corps"><h2 id="co-ancien" class="as-titre as-titre--section-ecran">${l.every((d) => !d.preuve) ? pluriel(l.length, 'document qui n’est plus ici', 'documents qui ne sont plus ici') : pluriel(l.length, 'document à reprendre', 'documents à reprendre')}</h2>
-          <ul class="et-liste co-journal">${l.map((d) => html`<li class="et-ligne"><label class="as-case"><input type="checkbox" name="id" value="${d.id}" ${d.corbeille ? '' : 'checked'}><span><b>${d.nom}</b><br><small>${[d.preuve && 'il est ici, mais sans sa preuve de date', d.pour && `exemplaire pour ${d.pour}`, d.dossier, poids(d.taille), `ajouté ${le(d.ajoute)}`, d.corbeille && 'était dans la corbeille'].filter(Boolean).join(' · ')}</small></span></label></li>`)}</ul>
+          <ul class="et-liste co-journal">${l.map((d) => html`<li class="et-ligne"><label class="as-case"><input type="checkbox" name="id" value="${d.id}" ${d.corbeille ? '' : 'checked'}><span><b>${d.nom}</b><br><small>${[d.preuve && 'il est ici, mais sans sa preuve de date', d.pour ? `exemplaire pour ${d.pour}` : SORTES[d.sorte]?.toLowerCase(), d.dossier && lisible(d.dossier), poids(d.taille), `ajouté ${le(d.ajoute)}`, d.corbeille && 'était dans la corbeille'].filter(Boolean).join(' · ')}</small></span></label></li>`)}</ul>
           <div class="et-actions"><button class="as-bouton" type="submit">Remettre ceux qui sont cochés</button></div></form>`)
       document.body.append(f)
       boutons(f, { fermer: () => f.close() })

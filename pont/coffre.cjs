@@ -20,7 +20,8 @@ ipcRenderer.once('coffre:port', (e, infos) => {
 
 contextBridge.exposeInMainWorld('etabli', {
   depart,
-  sur: (evenement, action) => { if (evenement === 'theme') ipcRenderer.on('etabli:theme', (_e, nuit) => action(nuit)) },
+  // Le thème, et les raccourcis du menu, pour l'atelier PDF.
+  sur: (evenement, action) => { if (['theme', 'pdf', 'imprimer', 'enregistrer-sous'].includes(evenement)) ipcRenderer.on(`etabli:${evenement}`, (_e, donnees) => action(donnees)) },
 })
 contextBridge.exposeInMainWorld('coffre', {
   /** Attend la ligne ; rend le délai de verrouillage et la raison du dernier. */
@@ -35,6 +36,6 @@ contextBridge.exposeInMainWorld('coffre', {
   surMessage: (action) => { ipcRenderer.on('coffre:dire', (_e, texte) => action(texte)) },
   /** Le gardien annonce quelque chose : une preuve de date arrivée. */
   surEvenement: (action) => { evenements.push(action) },
-  /** Le reste d'Établi propose un document, dont faire un exemplaire. */
+  /** Le reste d'Établi propose quelque chose (fenetre.js, `proposer`). */
   surProposition: (action) => { ipcRenderer.on('coffre:proposition', () => action()) },
 })

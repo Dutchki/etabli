@@ -60,6 +60,18 @@ function demander(texte) {
   return new Promise((ok) => { f.addEventListener('submit', (e) => { e.preventDefault(); ok(c.value) }) })
 }
 
+/** La première page, en petit, pour la liste : des points, et non un fichier, que la fenêtre du coffre n'a pas à ouvrir. */
+async function vignette({ octets, type }, large = 380) {
+  if (type.startsWith('image/')) {
+    const i = await createImageBitmap(new Blob([octets], { type })), k = Math.min(1, large / Math.max(i.width, i.height))
+    return createImageBitmap(i, { resizeWidth: Math.max(1, Math.round(i.width * k)), resizeHeight: Math.max(1, Math.round(i.height * k)), resizeQuality: 'high' })
+  }
+  const doc = await ouvrir(octets), toile = new OffscreenCanvas(1, 1)
+  // « print » : dans un cadre caché, le dessin d'écran attendrait une image qui ne vient jamais.
+  try { await dessiner((await mesure(doc, 0)).page, toile, large, { reponses: true, intent: 'print' }).promise } finally { fermer(doc) }
+  return toile.transferToImageBitmap()
+}
+
 // ---------- un exemplaire pour quelqu'un ----------
 const MOT_DE_PASSE = 'Ce PDF a son propre mot de passe : ouvrez-le d’abord dans l’atelier PDF, qui en fait une copie sans.'
 /** Ce qu'il faut savoir d'un document avant d'en faire un exemplaire. */
@@ -203,6 +215,9 @@ addEventListener('message', async ({ origin, source, data }) => {
   try {
     if (data.sorte === 'montrer') { await montrer(data); dire('montre', { pages: actuel?.numPages ?? 1 }) }
     if (data.sorte === 'lire') { const r = estPdf(data.octets) ? await preparer(data) : null; if (r) fermer(r.doc); dire('lu', { id: data.id, texte: r?.source.texte ?? '' }) }
+    if (data.sorte === 'vignette') { const image = await vignette(data); dire('vignette', { image }, [image]) }
+    // Une photo, mise en page pour l'imprimante.
+    if (data.sorte === 'enPdf') { const r = await preparer(data); if (!r) throw new Error(MOT_DE_PASSE); fermer(r.doc); dire('enPdf', { octets: r.octets, pages: r.source.pages }) }
     if (data.sorte === 'examiner') dire('examine', await examiner(data))
     if (data.sorte === 'exemplaire') { const r = await exemplaire(data); dire('fait', r, [r.octets.buffer]) }
     if (data.sorte === 'trouve') dire('trouve', await ouvrirTrouve(data))

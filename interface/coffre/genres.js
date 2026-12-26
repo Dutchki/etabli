@@ -20,8 +20,11 @@ const MOTIFS = GENRES.map((t) => ({ id: t.id, motif: new RegExp(`(^| )(${t.nom.s
 // « Codes de la banque » sont des codes, « Permis moto » une pièce d'identité : le plus parlant d'abord.
 const ORDRE = ['codes', 'identite', 'sante', 'vehicule', 'travail', 'logement', 'etudes', 'banque', 'famille']
 
-/** Un dossier « Identité » dit de quel genre est ce qu'il contient. */
-export const genreDuDossier = (dossier) => GENRES.find((t) => plat(t.titre) === plat(dossier))?.id ?? ''
+/** Un dossier « Identité » dit de quel genre est ce qu'il contient, et ce que contiennent les dossiers qui sont dedans. */
+export function genreDuDossier(dossier) {
+  for (const nom of String(dossier ?? '').split('/').reverse()) { const g = GENRES.find((t) => plat(t.titre) === plat(nom)); if (g) return g.id }
+  return ''
+}
 
 /** @param {{ nom: string, dossier?: string, texte?: string }} d  `texte` : les mots du document */
 export function deviner({ nom, dossier = '', texte = '' }) {

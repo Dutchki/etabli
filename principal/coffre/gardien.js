@@ -8,6 +8,9 @@ import { randomBytes } from 'node:crypto'
 import { basename, dirname, join } from 'node:path'
 import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
+import { capacites, imprimantes, imprimer } from '../impression.js'
+import { Ateliers } from './ateliers.js'
+import { Carnet } from './carnet.js'
 import { Coffre, MONTRABLE, sortir, typeDe } from './coffre.js'
 import { Exemplaires } from './exemplaires.js'
 import { couper, normaliser, recoller, tirer } from './mots.js'
@@ -22,6 +25,7 @@ const parent = process.parentPort
 const demandes = new Map()
 let numero = 0
 const exemplaires = new Exemplaires(coffre, (quoi, ...donnees) => new Promise((ok, ko) => { demandes.set(++numero, { ok, ko }); parent.postMessage({ demande: numero, quoi, donnees }) }))
+const carnet = new Carnet(coffre), ateliers = new Ateliers(coffre)
 // Un changement de clé coupé net par un verrouillage ou une panne : il se termine, ou s'efface, avant toute réponse.
 const pret = Coffre.reparer(racine).catch(() => {})
 
@@ -38,8 +42,11 @@ async function suivre() {
   suite = setTimeout(suivre, 30 * 60 * 1000)
 }
 let dehors = null // la ligne de la fenêtre
-/** Ce que la fenêtre ne peut pas dire d'un document : qu'il est l'exemplaire de quelqu'un, qu'il a sa preuve, ni depuis quand il est là. */
-const ORDINAIRE = { exemplaire: null, preuve: null, ajoute: undefined }
+/**
+ * Ce que la fenêtre ne peut pas dire d'un papier : qu'il est l'exemplaire de quelqu'un, un contact, un mot de passe, un travail de
+ * l'atelier, qu'il a sa preuve, ni depuis quand il est là.
+ */
+const PAPIER = { exemplaire: null, contact: null, secret: null, atelier: null }, ORDINAIRE = { ...PAPIER, preuve: null, ajoute: undefined }
 /** Où enregistrer, tel que la fenêtre l'a demandé (« ou », dans fenetre.js) : { chemin, remplacer }. */
 const place = (p) => [String(p.chemin), { remplacer: p.remplacer === true }]
 
@@ -62,11 +69,52 @@ const actions = {
   exporter: (id, p) => coffre.exporter(id, ...place(p)),
   modifier: (id, champs) => coffre.modifier(id, champs),
   classer: (liste) => coffre.classer(liste),
-  remplacer: (id, octets, champs) => coffre.remplacer(id, Buffer.from(octets), champs),
+  ranger: (quoi) => coffre.ranger(quoi),
+  remplacer: (id, octets, champs, options) => coffre.remplacer(id, Buffer.from(octets), { ...champs, ...PAPIER }, options),
   jeter: (id) => coffre.jeter(id),
   reprendre: (id) => coffre.reprendre(id),
   effacer: (id) => coffre.effacer(id),
   verifier: (dire) => coffre.verifier(dire),
+
+  // ---------- le carnet d'adresses et les mots de passe (carnet.js) ----------
+  contacts: (options) => carnet.contacts(options),
+  garderContact: (id, contact, groupe, options) => carnet.garderContact(id, contact, groupe, options),
+  importerContacts: (chemin, dire) => carnet.importerContacts(String(chemin), dire),
+  sortirContacts: (p, ids) => { const [chemin, options] = place(p); return carnet.sortirContacts({ chemin, ...options }, ids) },
+  secrets: (options) => carnet.secrets(options),
+  secret: (id) => carnet.secret(id),
+  motDePasse: (id, rang) => carnet.motDePasse(id, rang),
+  garderSecret: (id, champs, options) => carnet.garderSecret(id, champs, options),
+  lireExport: (chemin) => carnet.lireExport(String(chemin)),
+  garderExport: (dire) => carnet.garderExport(dire),
+  sortirSecrets: (p, phrase) => { const [chemin, options] = place(p); return avecPhrase(() => carnet.sortirSecrets({ chemin, ...options }, phrase)) },
+  /** Des mots au hasard, faciles à taper ailleurs : une clé Wi-Fi, une session. */
+  tirerMots: (combien = 6) => tirer(Math.min(12, Math.max(4, Math.trunc(combien) || 6))),
+  /** Dans le presse-papiers, sans passer par la fenêtre : elle ne voit pas ce qu'elle copie. */
+  copierSecret: async (id, quoi, rang) => { const s = carnet.secrets().find((x) => x.id === id), t = quoi === 'motdepasse' ? await carnet.aCopier(id, rang) : s?.[quoi === 'identifiant' ? 'identifiant' : 'adresse']; if (!t) throw new Error('Il n’y a rien à copier.'); parent.postMessage({ copier: String(t), secret: quoi === 'motdepasse' }) },
+
+  // ---------- l'atelier PDF (ateliers.js) ----------
+  travaux: () => ateliers.lister(),
+  travailNeuf: () => ateliers.neuf(),
+  travail: (id) => ateliers.lire(id),
+  garderTravail: (id, quoi) => ateliers.garder(id, quoi),
+  lierTravail: (id, resultat) => ateliers.lier(id, resultat),
+  page: (id, octets, plus) => ateliers.page(id, Buffer.from(octets), plus),
+  garderPages: (id, document) => ateliers.garderPages(id, document),
+  pages: (id, cle) => ateliers.pages(id, cle),
+
+  /** Ce que l'atelier vient de faire, hors du coffre, là où la personne l'a dit. */
+  sortirFait: async (p, octets, nom) => { const [chemin, options] = place(p); await sortir(chemin, [Buffer.from(octets)], options); await coffre.changer(() => coffre.noter('PDF sorti, en clair', String(nom))).catch(() => {}) },
+
+  // ---------- imprimer : le document va d'ici au service d'impression, sans passer ailleurs ni sur le disque d'Établi ----------
+  imprimantes: () => imprimantes(),
+  capacites: (nom) => capacites(String(nom)),
+  /** Un document, ou ce que la fenêtre en a fait (`octets` : une photo mise en page). Son nom n'est pas dans la file d'impression. */
+  imprimer: async ({ id = null, octets = null }, o) => {
+    const d = id && coffre.trouver(id), r = await imprimer(octets ? Buffer.from(octets) : (await coffre.lire(id)).octets, { ...o, titre: 'Établi' })
+    await coffre.changer(() => coffre.noter('Imprimé', d?.nom ?? '')).catch(() => {})
+    return r
+  },
 
   // ---------- les exemplaires, la signature, la date (exemplaires.js) ----------
   /** Un fichier hors du coffre, dont on veut un exemplaire, ou dont on cherche à qui il est. Il n'y entre pas. */
@@ -112,7 +160,7 @@ const actions = {
     parent.postMessage({ montrer: c })
   },
 }
-const LONGUES = new Set(['verifier', 'renouveler'])
+const LONGUES = new Set(['verifier', 'renouveler', 'importerContacts', 'garderExport'])
 /**
  * D'un programme à l'autre, des octets partent avec tout le bloc de mémoire où ils sont : Node range les petits à plusieurs dans le
  * même. Ceux d'un document ont donc le leur, sans rien autour.
@@ -122,11 +170,11 @@ const seuls = (v) => (v?.octets?.buffer && v.octets.byteLength !== v.octets.buff
 function brancher(port) {
   dehors = port
   port.on('message', async ({ data: { id, action, donnees = [] } }) => {
-    const vivant = setInterval(() => parent.postMessage('occupe'), 5000)
+    const vivre = () => parent.postMessage(LONGUES.has(action) ? 'long' : 'occupe'), vivant = setInterval(vivre, 5000)
     try {
       if (!Object.hasOwn(actions, action)) throw new Error('Action inconnue.')
       await pret
-      const dire = (etape) => { parent.postMessage('occupe'); port.postMessage({ id, etape }) }
+      const dire = (etape) => { vivre(); port.postMessage({ id, etape }) }
       port.postMessage({ id, valeur: seuls(await actions[action](...donnees, ...(LONGUES.has(action) ? [dire] : []))) })
     } catch (e) {
       port.postMessage({ id, erreur: e?.message ?? String(e), code: e?.code ?? null })

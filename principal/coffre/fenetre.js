@@ -6,24 +6,25 @@
 // La fenêtre a sa propre session, sans disque et sans réseau, et sa propre adresse : une page HTML ajoutée, l'atelier
 // PDF ou le connecteur de Claude ne peuvent pas lui parler. Chaque document s'ouvre à une adresse au hasard, à lui seul.
 
-import { BrowserWindow, MessageChannelMain, app, dialog, ipcMain, nativeTheme, powerMonitor, session, shell, utilityProcess } from 'electron'
+import { BrowserWindow, MessageChannelMain, app, dialog, ipcMain, nativeTheme, powerMonitor, screen, session, shell, utilityProcess } from 'electron'
 import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { rm, stat, writeFile } from 'node:fs/promises'
-import { basename, dirname, extname, join, resolve } from 'node:path'
+import { rm, writeFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
-import { imprimer } from '../fenetres.js'
+import { vuePropre } from '../../interface/commun/explorateur-vues.js'
+import { choisirOu, imprimer } from '../fenetres.js'
+import { copier, effacer } from '../presse-papiers.js'
 import { servirCoffre } from '../protocole.js'
 import { Coffre, provisoireDe } from './coffre.js'
-import { cheminLibre } from '../dossier.js'
 import { Horodatage } from './horodatage.js'
 import { fichiersDe, oublierVignettes } from './originaux.js'
+import { MINUTE, Presence } from './presence.js'
 
 const lancer = promisify(execFile)
 const ADRESSE = 'etabli://coffre/coffre/index.html'
 const PONT = resolve(import.meta.dirname, '..', '..', 'pont', 'coffre.cjs')
 const GARDIEN = join(import.meta.dirname, 'gardien.js')
-const MINUTE = 60 * 1000
 /** Ce qu'on laisse au gardien pour finir d'écrire une note avant de l'arrêter. */
 const PATIENCE = 5000
 const pause = (ms) => new Promise((ok) => { setTimeout(ok, ms) })
@@ -33,7 +34,7 @@ export class FenetreCoffre {
   constructor({ dossier, fenetres, reglages, prevenir, chercher }) {
     this.horodatage = new Horodatage(chercher)
     this.propositions = []
-    Object.assign(this, { dossier, fenetres, reglages, prevenir, racine: dossier.chemin('Coffre'), fenetre: null, gardien: null, deverrouille: false, reste: false, dernier: 0, arrets: 0, permis: new Set(), sorties: new Set() })
+    Object.assign(this, { dossier, fenetres, reglages, prevenir, racine: dossier.chemin('Coffre'), fenetre: null, gardien: null, deverrouille: false, reste: false, presence: new Presence(), arrets: 0, permis: new Set(), sorties: new Set() })
     // Une copie ouverte ailleurs reste en mémoire vive : /run/user/<id> n'est jamais sur le disque.
     this.voir = join(process.env.XDG_RUNTIME_DIR || join('/run/user', String(process.getuid())), 'etabli-coffre')
     ipcMain.handle('coffre', async (e, action, ...donnees) => {
@@ -43,10 +44,17 @@ export class FenetreCoffre {
       try { return { valeur: await this.actions[action](...donnees) } } catch (x) { return { erreur: x?.message ?? String(x) } }
     })
     ipcMain.on('coffre:depart', (e) => { e.returnValue = e.sender === this.fenetre?.webContents ? { nuit: nativeTheme.shouldUseDarkColors } : null })
-    for (const quand of ['suspend', 'lock-screen', 'shutdown']) powerMonitor.on(quand, () => this.verrouiller('L’ordinateur s’est mis en veille ou a été verrouillé.'))
+    sansImage(process.pid) // ce qu'on imprime, ce qu'on copie passe par lui
+    for (const quand of ['suspend', 'lock-screen', 'shutdown']) powerMonitor.on(quand, () => { this.verrouiller('L’ordinateur s’est mis en veille ou a été verrouillé.') })
     Coffre.reparer(this.racine).catch(() => {})
     this.oublierCopies()
   }
+
+  /**
+   * Ce que le reste d'Établi laisse prendre au coffre, sur un geste fait ici : { disponibles, prendre, fiche, donner }. Rien n'en
+   * sort par là, sauf `donner` : un contact, celui sur lequel on vient de cliquer, au courrier qui l'attend.
+   */
+  relierA(etabli) { this.etabli = etabli }
 
   get delai() { const d = this.reglages.lire('coffre.delai', 5); return DELAIS.includes(d) ? d : 5 }
   /** Ce que le reste d'Établi peut savoir : s'il y a un coffre, et s'il est ouvert. */
@@ -69,6 +77,8 @@ export class FenetreCoffre {
     this.fenetre = f
     f.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp') // le seul chemin qui ne passe pas par la session
     f.webContents.on('did-finish-load', () => { f.webContents.navigationHistory.clear(); this.relier() })
+    f.webContents.on('input-event', (_e, { type }) => this.presence.evenement(type))
+    f.webContents.on('before-input-event', (_e, { type }) => this.presence.evenement(type))
     f.webContents.on('render-process-gone', () => { if (!this.arret) this.verrouiller('La fenêtre du coffre s’est arrêtée.') })
     // Si l'un de ces programmes plantait, le système ne doit pas écrire sa mémoire sur le disque.
     f.webContents.on('did-frame-finish-load', () => { for (const p of this.programmes()) sansImage(p) })
@@ -110,8 +120,10 @@ export class FenetreCoffre {
     g.on('message', (m) => {
       if (this.gardien !== g) return // verrouillé entre-temps
       if (m === 'ouvert') this.ouvert()
-      if (m === 'occupe') this.dernier = Date.now()
+      if (m === 'occupe') this.presence.annonce()
+      if (m === 'long') this.presence.geste() // ce que la personne a lancé, et qui doit finir : une nouvelle clé, une vérification
       if (m?.demande) this.porter(g, m)
+      if (typeof m?.copier === 'string') copier(m.copier, { secret: m.secret }).then(() => f.webContents.send('coffre:dire', m.secret ? 'Mot de passe copié. Il s’efface du presse-papiers dans trente secondes.' : 'Copié'), () => f.webContents.send('coffre:dire', 'La copie n’a pas marché. Affichez-le, puis copiez-le vous-même.'))
       if (m?.montrer) shell.openPath(m.montrer).then((e) => { if (e) f.webContents.send('coffre:dire', 'Aucune application n’ouvre ce genre de fichier.') })
     })
     g.once('exit', () => {
@@ -137,22 +149,36 @@ export class FenetreCoffre {
   }
 
   /**
-   * Un document d'Établi dont on veut un exemplaire : { nom, chemin, octets, pour }. Ce n'est qu'une proposition : la fenêtre la
-   * montre une fois ouverte, et rien ne se fait sans qu'on le dise. Plusieurs attendent leur tour ; un document proposé deux
-   * fois ne l'est qu'une, dans son dernier état.
+   * Ce que le reste d'Établi propose au coffre. `sorte` dit quoi : « exemplaire », un document dont en faire un ; « ranger », un
+   * document à y mettre ; « atelier », un travail à continuer dans l'atelier PDF du coffre ; « contact », quelqu'un à garder dans
+   * le carnet. Ce n'est qu'une proposition : la fenêtre la montre une fois ouverte, et rien ne se fait sans qu'on le dise.
+   * Plusieurs attendent leur tour ; la même (`cle`), proposée deux fois, ne l'est qu'une, dans son dernier état.
    */
   proposer(p) {
-    this.propositions = [...this.propositions.filter((x) => x.chemin !== p.chemin), { ...p, id: ++this.derniere, quand: Date.now() }]
+    this.propositions = [...this.propositions.filter((x) => x.sorte !== p.sorte || x.cle !== p.cle), { ...p, id: ++this.derniere, quand: Date.now() }]
     const la = this.deverrouille
     this.ouvrir()
     if (la) this.fenetre.webContents.send('coffre:proposition')
   }
   derniere = 0
 
+  /**
+   * Un document d'Établi demande un contact : le coffre s'ouvre et montre son carnet. `cle` : quel document, et `titre`, son nom ;
+   * `pour` : « courrier », « valeurs » ou « candidature », ce que la fenêtre en donnera ; `recevoir` est appelé si la personne en
+   * choisit un. Chaque demande garde le sien : un contact choisi pour l'un ne va jamais à un autre qui l'a demandé entre-temps.
+   */
+  demanderContact({ cle, pour, titre }, recevoir) {
+    const la = this.propositions.find((x) => x.sorte === 'choisir-contact' && x.cle === cle)
+    if (!la) return this.proposer({ sorte: 'choisir-contact', cle, pour, titre, recevoir })
+    Object.assign(la, { recevoir, quand: Date.now() }) // demandé deux fois : le carnet est peut-être déjà ouvert pour lui
+    this.ouvrir()
+    if (this.deverrouille) this.fenetre.webContents.send('coffre:proposition')
+  }
+
   ouvert() {
     this.deverrouille = true
     this.arrets = 0
-    this.dernier = Date.now()
+    this.presence.geste()
     this.prevenir('coffre')
     this.retenirVeille()
     clearInterval(this.ronde)
@@ -161,7 +187,10 @@ export class FenetreCoffre {
       const saut = Date.now() - tic
       tic = Date.now()
       if (saut > 60000) return this.verrouiller('L’ordinateur s’est mis en veille.') // l'horloge a sauté : la veille est passée par là
-      if (Date.now() - this.dernier > this.delai * MINUTE) return this.verrouiller(`Verrouillé après ${this.delai} minutes sans activité.`)
+      const f = this.fenetre
+      if (f && !f.isDestroyed()) this.presence.systeme({ devant: f.isFocused(), curseur: screen.getCursorScreenPoint(), oisif: powerMonitor.getSystemIdleTime() })
+      const partie = this.presence.partie(this.delai)
+      if (partie) return this.verrouiller(`Verrouillé après ${partie} minutes sans activité.`)
       if (await sessionFermee()) this.verrouiller('L’écran a été verrouillé.')
     }, 3000)
   }
@@ -195,6 +224,7 @@ export class FenetreCoffre {
 
   /** Verrouille : le gardien s'arrête, et la fenêtre aussi, avec tout ce qu'elle montrait. Une neuve la remplace. Même pendant une ouverture. */
   async verrouiller(motif = '') {
+    effacer().catch(() => {}) // un mot de passe copié part avec le reste
     if (this.enVerrouillage || !(this.gardien || this.deverrouille)) return
     this.enVerrouillage = true
     try { await this.couper(motif) } finally { this.enVerrouillage = false }
@@ -230,14 +260,18 @@ export class FenetreCoffre {
 
   // ---------- ce que la fenêtre peut demander ici ----------
   actions = {
-    activite: () => { this.dernier = Date.now() },
+    activite: () => { this.presence.annonce() },
     sauve: () => { this.sauve?.() },
     /** Ce qui est tapé et pas encore rangé : y en a-t-il ? */
     reste: (oui) => { this.reste = !!oui },
     verrouiller: () => { this.verrouiller() },
+    /** La disposition de la liste : un mot parmi quatre, qui ne dit rien de ce qu'elle contient. */
+    vue: async (v) => { if (v) await this.reglages.ecrire('coffre.vue', vuePropre(v)); return vuePropre(this.reglages.lire('coffre.vue', 'grille')) },
     delai: async (d) => { if (DELAIS.includes(d)) await this.reglages.ecrire('coffre.delai', d); return this.delai },
-    choisir: async () => {
-      const r = await dialog.showOpenDialog(this.fenetre, { title: 'Mettre au coffre', properties: ['openFile', 'multiSelections'] })
+    /** Des fichiers à lire. `sorte` : « contacts » (.vcf), « secrets » (.csv), « atelier » (ce qu'un PDF peut réunir), ou n'importe lesquels. */
+    choisir: async (sorte = '') => {
+      const [titre, nom, extensions] = { contacts: ['Des contacts à apporter', 'Contacts (vCard)', ['vcf']], secrets: ['Des mots de passe à apporter', 'Export en CSV', ['csv', 'txt']], atelier: ['Ajouter à ce PDF', 'PDF et photos', ['pdf', 'jpg', 'jpeg', 'png', 'webp']] }[sorte] ?? ['Mettre au coffre']
+      const r = await dialog.showOpenDialog(this.fenetre, { title: titre, properties: ['openFile', 'multiSelections'], ...(nom ? { filters: [{ name: nom, extensions }, { name: 'Tous les fichiers', extensions: ['*'] }] } : {}) })
       for (const c of r.filePaths) this.permis.add(c)
       return r.filePaths.map((chemin) => ({ chemin }))
     },
@@ -247,7 +281,10 @@ export class FenetreCoffre {
     proposition: () => {
       this.propositions = this.propositions.filter((x) => Date.now() - x.quand < 60 * MINUTE)
       const [p] = this.propositions
-      return p ? { id: p.id, nom: p.nom, chemin: p.chemin, octets: p.octets, pour: p.pour, reste: this.propositions.length - 1 } : null
+      if (!p) return null
+      if (p.sorte === 'ranger' && p.chemin) this.permis.add(p.chemin) // un fichier de Documents : une fois chiffré, il peut aller à la corbeille
+      const { quand, cle, recevoir, ...donnees } = p
+      return { ...donnees, reste: this.propositions.length - 1 }
     },
     propositionVue: (id) => { this.propositions = this.propositions.filter((x) => x.id !== id) },
     /** Un coffre d'avant, sorti d'une sauvegarde : son dossier, ou celui qui le contient. */
@@ -263,24 +300,11 @@ export class FenetreCoffre {
       for (const { chemin } of l) this.permis.add(chemin)
       return l
     },
-    /**
-     * Où enregistrer une copie en clair : { chemin, remplacer }, ou null. Le nom proposé est toujours libre. Remplacer un fichier
-     * se demande ici : toutes les fenêtres d'enregistrement ne le font pas, et seul un oui permet de l'écraser. `sauf` : le
-     * fichier dont vient la copie, qui ne se remplace pas.
-     */
+    /** Où enregistrer une copie en clair : { chemin, remplacer }, ou null. `sauf` : le fichier dont vient la copie, qui ne se remplace pas. */
     ou: async (nom, { sauf = null } = {}) => {
-      const n = basename(String(nom)), x = extname(n), autre = (message, detail, ...plus) => dialog.showMessageBox(this.fenetre, { type: 'warning', title: 'Coffre', message, detail, buttons: ['Choisir un autre nom', ...plus], defaultId: 0, cancelId: 0 })
-      for (let ici = app.getPath('downloads'); ;) {
-        const r = await dialog.showSaveDialog(this.fenetre, { title: 'Enregistrer une copie', defaultPath: await cheminLibre(ici, n.slice(0, n.length - x.length), x), filters: x ? [{ name: x.slice(1).toUpperCase(), extensions: [x.slice(1)] }] : [] }), c = r.filePath
-        if (r.canceled || !c) return null
-        ici = dirname(c)
-        const la = await stat(c).catch(() => null), source = sauf && la && await stat(String(sauf)).catch(() => null)
-        if (source && source.dev === la.dev && source.ino === la.ino) { await autre('C’est le fichier d’origine.', 'L’exemplaire prendrait sa place, et vous ne l’auriez plus. Donnez-lui un autre nom.'); continue }
-        if (la && (await autre(`« ${basename(c)} » existe déjà.`, 'Le remplacer efface ce qu’il contient.', 'Le remplacer')).response !== 1) continue
-        this.permis.add(c)
-        this.sorties.add(c)
-        return { chemin: c, remplacer: !!la }
-      }
+      const r = await choisirOu(this.fenetre, nom, { sauf })
+      if (r) { this.permis.add(r.chemin); this.sorties.add(r.chemin) }
+      return r
     },
     montrer: (chemin) => { if (this.permis.has(chemin)) shell.showItemInFolder(chemin) },
     /** Les originaux restés en clair sur le disque : à la corbeille du bureau, seulement ceux qu'on vient d'ajouter. Sans corbeille, ils restent où ils sont. */
@@ -293,9 +317,29 @@ export class FenetreCoffre {
         this.permis.delete(c)
         jetes++
       }
+      if (jetes) this.prevenir('fichiers') // l'un d'eux était peut-être dans Documents
       return { jetes, restent }
     },
     imprimer: () => imprimer(this.fenetre.webContents),
+    /** `secret` : un mot de passe affiché, puis copié à la main. Il s'efface comme les autres. */
+    copier: (texte, secret = false) => copier(String(texte).slice(0, 10000), { secret: !!secret }),
+
+    // ---------- l'atelier PDF du coffre ----------
+    /**
+     * Ce qui est posé sur les pages, dessiné par la fenêtre dans sa zone d'impression : un PDF, sans fond. Il ne fait que passer :
+     * une fois parti, ses octets sont remis à zéro ici.
+     */
+    couches: async () => { const o = await this.fenetre.webContents.printToPDF({ preferCSSPageSize: true, printBackground: false }), r = new Uint8Array(o); setTimeout(() => o.fill(0), 1000); return r },
+    /** Les documents d'Établi qui peuvent entrer dans ce PDF, et l'un d'eux. Ils viennent au coffre : rien ne va dans l'autre sens. */
+    disponibles: () => this.etabli?.disponibles() ?? [],
+    prendre: (quoi) => this.etabli.prendre(quoi),
+    fiche: () => this.etabli?.fiche() ?? {},
+
+    // ---------- le carnet ----------
+    /** Le contact choisi, pour le document d'Établi dont c'était la demande (`id`) : lui seul le reçoit. La fenêtre n'y a laissé que ce qui lui sert. */
+    donner: (id, contact) => { const p = this.propositions.find((x) => x.id === id && x.recevoir); if (!p) throw new Error('Plus rien n’attend ce contact : recommencez depuis le document.'); return p.recevoir(contact) },
+    /** Un courrier neuf, à ce contact. */
+    ecrireA: (contact) => this.etabli.ecrireA(contact),
     ordinateur: () => etatOrdinateur(this.racine),
   }
 }

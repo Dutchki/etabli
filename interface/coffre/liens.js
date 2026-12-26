@@ -8,6 +8,13 @@ export const gardien = async (action, ...donnees) => rendre(await window.coffre.
 export const longuement = async (dire, action, ...donnees) => rendre(await window.coffre.gardien(action, donnees, dire))
 export const demander = async (action, ...donnees) => rendre(await window.coffre.demander(action, ...donnees))
 
+/** Ce que la visionneuse montre, et ce que l'atelier PDF ouvre. */
+export const visible = (d) => /^(application\/pdf|image\/(jpeg|png|webp|gif|bmp|avif))$/.test(d.type)
+export const pourPdf = (d) => /^(application\/pdf|image\/(jpeg|png|webp))$/.test(d.type)
+
+/** Ce qui n'est pas un papier se dit : dans la corbeille, dans un coffre d'avant. */
+export const SORTES = { contact: 'Contact', secret: 'Mot de passe', exemplaire: 'Exemplaire', projet: 'PDF commencé' }
+
 export const poids = (o) => (o < 1024 * 1024 ? `${Math.max(1, Math.round(o / 1024))} Ko` : `${(o / 1024 / 1024).toFixed(1).replace('.', ',')} Mo`)
 /** Une date, telle qu'on la dit. */
 const MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.']
@@ -21,12 +28,10 @@ export function le(date, { heure = false } = {}) {
 }
 
 /**
- * La personne est là : le coffre ne se verrouille pas. Un travail qu'elle attend (un long scan à regarder) compte aussi, mais un
- * quart d'heure au plus après son dernier geste : partie, elle ne laisserait pas le coffre ouvert.
+ * La personne est là, ou attend un travail (un long scan à regarder) : le coffre ne se verrouille pas. Ce n'est que ce qu'une page en
+ * dit : le processus principal ne la croit qu'un quart d'heure après le dernier geste qu'il a vu lui-même (presence.js).
  */
-let geste = Date.now()
-export const actif = () => { geste = Date.now(); demander('activite').catch(() => {}) }
-const travaille = () => { if (Date.now() - geste < 15 * 60 * 1000) demander('activite').catch(() => {}) }
+export const actif = () => { demander('activite').catch(() => {}) }
 
 // ---------- la visionneuse ----------
 /**
@@ -36,6 +41,7 @@ const travaille = () => { if (Date.now() - geste < 15 * 60 * 1000) demander('act
 export function visionneuse(ou, { cache = false } = {}) {
   const c = document.createElement('iframe'), adresse = `etabli://v${crypto.randomUUID().replaceAll('-', '')}`
   c.title = 'Le document'
+  c.name = cache ? 'apercu' : 'papier' // les essais les distinguent ainsi
   c.setAttribute('sandbox', 'allow-scripts allow-same-origin')
   if (cache) { c.hidden = true; c.setAttribute('aria-hidden', 'true') }
   let pret
@@ -59,7 +65,7 @@ export function visionneuse(ou, { cache = false } = {}) {
       await prete
       return new Promise((ok, ko) => {
         let minuteur
-        const veiller = () => { if (attendu) travaille(); clearTimeout(minuteur); if (patience) minuteur = setTimeout(() => ko(Object.assign(new Error('Ce document ne répond plus : il est peut-être abîmé, ou trop lourd pour être lu ici.'), { code: 'muet' })), patience) }
+        const veiller = () => { if (attendu) actif(); clearTimeout(minuteur); if (patience) minuteur = setTimeout(() => ko(Object.assign(new Error('Ce document ne répond plus : il est peut-être abîmé, ou trop lourd pour être lu ici.'), { code: 'muet' })), patience) }
         ecoutes.set(reponse, (d) => { clearTimeout(minuteur); ok(d) })
         ecoutes.set('erreur', (d) => { clearTimeout(minuteur); ko(new Error(d.texte)) })
         ecoutes.set('avance', (d) => { veiller(); avance(d.texte) })
