@@ -2,9 +2,12 @@ import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { FICHE, FICHES, courrier, cv, dossierJetable, formulaire } from '../exemples.mjs'
+import { FICHE, FICHES, courrier, cv, dossierJetable, fausseImprimante, formulaire } from '../exemples.mjs'
 import { depuisTexte, normaliser as normaliserTexte } from '../../interface/outils/textes/modele.js'
 import { lancer } from './lancer.mjs'
+
+// Pas les imprimantes de l'ordinateur où l'on essaie : il n'en a peut-être pas.
+process.env.PATH = `${fausseImprimante().dossier}:${process.env.PATH}`
 
 // De jour comme de nuit : tout texte se lit (4,5:1), rien ne dépasse, tout bouton a un nom.
 const LUISANCE = `(() => {
